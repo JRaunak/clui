@@ -255,6 +255,8 @@ export interface MonitorRecord {
   costUsd: number
   /** Some counted wake was priced at list. */
   estimated: boolean
+  /** The user pressed Stop on it. The CLI reports a socket close or a timeout as killed too. */
+  byUser?: boolean
 }
 
 /** How a finished turn ended, for its footer. Its presence also closes the message, so whatever
@@ -3993,7 +3995,8 @@ export const useSession = create<SessionStore>((set, get) => ({
           }
           const mon = monitorOfTask(slice.monitors, e.taskId)
           if (mon && e.status && e.status !== 'running') {
-            patch.monitors = { ...slice.monitors, [mon]: { ...slice.monitors[mon], status: narrowTaskStatus(e.status) } }
+            const rec = slice.monitors[mon]
+            patch.monitors = { ...slice.monitors, [mon]: { ...rec, status: narrowTaskStatus(e.status), byUser: rec.byUser ?? !!prev?.stopping } }
           }
           break
         }
@@ -4034,20 +4037,23 @@ export const useSession = create<SessionStore>((set, get) => ({
             }
             const mon = monitorOfTask(slice.monitors, e.taskId)
             const rec = mon ? slice.monitors[mon] : undefined
-            if (mon && rec) patch.monitors = { ...slice.monitors, [mon]: { ...rec, status } }
+            const byUser = rec?.byUser ?? !!prev.stopping
+            if (mon && rec) patch.monitors = { ...slice.monitors, [mon]: { ...rec, status, byUser } }
+            // A Monitor the user didn't stop ended some other way (its server, its timeout, the model), so it reads as ended.
+            const shown = mon && status === 'killed' && !byUser ? 'completed' : status
             const description = rec?.description ?? prev.description
             patch.endedTasks = [
               ...slice.endedTasks,
               mon
-                ? { kind: 'monitor', id: mon, description, status }
+                ? { kind: 'monitor', id: mon, description, status: shown }
                 : { kind: prev.taskType === 'local_agent' ? 'agent' : 'command', description, status }
             ]
             const kind = mon ? 'Monitor' : prev.taskType === 'local_agent' ? 'Background subagent' : 'Background task'
             // Tone tracks the terminal outcome so a killed or failed task isn't announced as success.
-            const verb = status === 'killed' ? 'stopped' : status === 'failed' ? 'failed' : mon ? 'ended' : 'finished'
+            const verb = shown === 'killed' ? 'stopped' : shown === 'failed' ? 'failed' : mon ? 'ended' : 'finished'
             topLevelNotice = {
               message: `${kind} ${verb}: ${description}`,
-              tone: status === 'killed' ? 'warn' : status === 'failed' ? 'error' : 'success'
+              tone: shown === 'killed' ? 'warn' : shown === 'failed' ? 'error' : 'success'
             }
           }
           break

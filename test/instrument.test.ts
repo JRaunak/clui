@@ -105,7 +105,8 @@ equal(summarizeInput({ skill: 'create-cso-pr', args: '--help' }), 'create-cso-pr
   equal(monitorRowState(mon('bad', true), false, false, rec('running')), 'failed', 'monitor row: an error result failed')
   equal(monitorRowState(mon('ok'), false, false, rec('running')), 'watching', 'monitor row: running reads watching')
   equal(monitorRowState(mon('ok'), false, false, rec('completed')), 'ended', 'monitor row: completed reads ended')
-  equal(monitorRowState(mon('ok'), false, false, rec('killed')), 'stopped', 'monitor row: killed reads stopped')
+  equal(monitorRowState(mon('ok'), false, false, { ...rec('killed'), byUser: true }), 'stopped', 'monitor row: killed by the user reads stopped')
+  equal(monitorRowState(mon('ok'), false, false, rec('killed')), 'ended', 'monitor row: killed by anything else reads ended')
   equal(monitorRowState(mon('ok'), false, false, undefined), 'ended', 'monitor row: no record reads ended')
 }
 

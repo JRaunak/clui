@@ -47,7 +47,9 @@ export function rowState(tool: ToolCall, needsYou: boolean, checking = false): R
 export function monitorRowState(tool: ToolCall, needsYou: boolean, checking: boolean, rec: MonitorRecord | undefined): RowState {
   if (tool.result === undefined || tool.isError) return rowState(tool, needsYou, checking)
   if (!rec) return 'ended'
-  return rec.status === 'running' ? 'watching' : rec.status === 'completed' ? 'ended' : rec.status === 'killed' ? 'stopped' : 'failed'
+  if (rec.status === 'running') return 'watching'
+  if (rec.status === 'failed') return 'failed'
+  return rec.status === 'killed' && rec.byUser ? 'stopped' : 'ended'
 }
 
 /** "no wakes yet", "1 wake · $0.0040", "3 wakes, 1 shared · $0.02". */

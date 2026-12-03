@@ -770,6 +770,36 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   ok(cur().backgroundTasks.a.status === 'killed' && !cur().backgroundTasks.a.stopping, 'bg task: an exit marks a running task killed')
   equal(cur().backgroundTasks.b.status, 'completed', 'bg task: and leaves a finished one alone')
 }
+// A Monitor reads stopped only when the user stopped it; the CLI reports a closed socket or a timeout as killed too.
+{
+  const call = { id: 'm1', name: 'Monitor', input: { description: 'feed' }, result: 'Monitor started' }
+  const start = (): void => {
+    reset({ busy: false, messages: [{ id: 'a', role: 'assistant', text: '', thinking: '', tools: [call], blocks: [], turnEnd: {} }] })
+    st().applyEvent('h1', { type: 'bg-task-started', taskId: 't1', toolUseId: 'm1', description: 'ws', taskType: 'local_bash' })
+  }
+  const notice = (): string => `${st().notice?.message} ${st().notice?.tone}`
+  replies.stopTask = () => true
+  start()
+  await st().stopBackgroundTask('h1', 't1')
+  st().applyEvent('h1', { type: 'bg-task-updated', taskId: 't1', status: 'killed' })
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't1', status: 'stopped' })
+  equal(notice(), 'Monitor stopped: feed warn', 'monitor: a user stop toasts stopped')
+  ok(cur().monitors.m1.byUser === true, 'monitor: and records the user')
+  equal(cur().endedTasks.at(-1)?.status, 'killed', 'monitor: and its wake reads stopped')
+  start()
+  st().applyEvent('h1', { type: 'bg-task-updated', taskId: 't1', status: 'killed' })
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't1', status: 'stopped' })
+  equal(notice(), 'Monitor ended: feed success', 'monitor: a kill nobody asked for toasts ended')
+  ok(cur().monitors.m1.byUser === false && cur().monitors.m1.status === 'killed', 'monitor: and records no user')
+  equal(cur().endedTasks.at(-1)?.status, 'completed', 'monitor: and its wake reads ended')
+  start()
+  await st().stopBackgroundTask('h1', 't1')
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't1', status: 'stopped' })
+  st().applyEvent('h1', { type: 'bg-task-updated', taskId: 't1', status: 'killed' })
+  ok(cur().monitors.m1.byUser === true, 'monitor: a notification before the update still records the user')
+  equal(notice(), 'Monitor stopped: feed warn', 'monitor: and toasts stopped')
+  delete replies.stopTask
+}
 equal(wakeCandidates(undefined, [], { m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }).join(), 'm', 'monitor: a wake with no streamed reply goes to the running monitors')
 equal(wakeCandidates(undefined, [{ kind: 'agent', description: 'a', status: 'completed' }], {}).length, 0, 'monitor: a subagent\'s wake is no monitor\'s')
 ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }, ['m'], { costUSD: 1, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, thinkingTokens: 0, models: [{ model: 'x' }] }).m.estimated, 'monitor: an unpriced wake is an estimate')
