@@ -89,6 +89,22 @@ const st = useSession.getState
   ok(cur().lastError === 'spawn claude ENOENT' && st().notice === null, 'pre-init error: a resumed slice shows it in-chat only')
 }
 
+// The CLI inits every turn: an init clears a respawn's status notice and leaves a task's end toast up.
+{
+  const init = { type: 'session-init', sessionId: 'sess-1', model: 'm', permissionMode: 'default', tools: [], mcpServers: [], cwd: '/tmp/w' } as const
+  reset({ sessionId: 'sess-1' })
+  st().applyEvent('h1', { type: 'error', severity: 'info', message: 'Reconnecting to apply "high"…' })
+  ok(st().notice?.message === 'Reconnecting to apply "high"…', 'init: the respawn status shows')
+  st().applyEvent('h1', init)
+  ok(st().notice === null, 'init: it clears the respawn status')
+  reset({ sessionId: 'sess-1', busy: false, backgroundTasks: { t1: { taskId: 't1', description: 'sleep', taskType: 'local_bash', toolUseId: 'tu', status: 'running', startMs: 0 } } })
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't1', status: 'completed' })
+  const toast = st().notice
+  ok(toast !== null, 'init: a task end toasts')
+  st().applyEvent('h1', init)
+  ok(st().notice === toast, 'init: the toast outlives the turn its task woke')
+}
+
 // An attach or send on a stopped session offers Resume, focused only from the keyboard; a Quick one has nothing to resume.
 {
   reset({ exited: true, sessionId: 'sess-1' })

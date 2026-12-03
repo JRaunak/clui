@@ -715,6 +715,8 @@ export interface Notice {
   message: string
   tone: NoticeTone
   action?: NoticeAction
+  /** A status the next session-init resolves, such as a respawn's "Reconnecting…". */
+  untilInit?: true
 }
 
 export interface NoticeAction {
@@ -3493,8 +3495,6 @@ export const useSession = create<SessionStore>((set, get) => ({
       // Top-level (store-wide) notice to set, if any; survives a slice drop.
       let topLevelNotice: Notice | null = null
       const top: Partial<SessionStore> = {}
-      // Set true to CLEAR the app-level notice (e.g. a fresh session-init resolves the
-      // transient "Reconnecting…" notice from an effort/ultracode respawn).
       let clearNotice = false
       if (slice.apiRetry && (ENDS_RETRY.has(e.type) || (e.type === 'result' && endsUserTurn(e)))) {
         Object.assign(patch, NO_RETRY)
@@ -3560,11 +3560,10 @@ export const useSession = create<SessionStore>((set, get) => ({
           // makes the live session group with its on-disk siblings instead of
           // spawning a duplicate group under the unresolved path (macOS /tmp).
           if (e.cwd) patch.cwd = e.cwd
-          // A fresh init means any prior transient notice (e.g. the effort/ultracode
-          // respawn "reconnecting…" message) is now resolved, so clear both the per-slice
-          // error and the app-level notice.
+          // The CLI inits every turn, so only a notice marked untilInit clears; a background
+          // task's end toast must outlive the turn its end wakes.
           patch.lastError = null
-          clearNotice = true
+          clearNotice = !!state.notice?.untilInit
           break
         case 'session-ready':
           patch.apiProvider = e.provider ?? null
@@ -4233,11 +4232,11 @@ export const useSession = create<SessionStore>((set, get) => ({
           break
         }
         case 'error':
-          // 'info' severity = transient status (e.g. "Reconnecting to exit ultracode…"
-          // during an effort respawn) → top notice/toast, NOT the red in-chat error
-          // box. It auto-clears on the next session-init after the respawn completes.
+          // An info error is transient status, like "Reconnecting to exit ultracode…" during a
+          // respawn, so it shows as the top notice instead of the in-chat error box. The next
+          // session-init clears it.
           if (e.severity === 'info') {
-            topLevelNotice = { message: e.message, tone: 'warn' }
+            topLevelNotice = { message: e.message, tone: 'warn', untilInit: true }
             break
           }
           // A fresh launch that fails before init has its slice dropped on the coming process-exit (the same test
