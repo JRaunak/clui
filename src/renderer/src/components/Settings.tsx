@@ -120,7 +120,7 @@ export function Settings({ covered }: { covered: boolean }): JSX.Element {
           {loaded ? (
             <>
               <Pane section="general" active={section === 'general'} className="flex flex-col gap-5">
-                <GeneralSection />
+                <GeneralSection modelList={modelList} />
               </Pane>
               <Pane section="sessions" active={section === 'sessions'} className="flex flex-col gap-10">
                 <SessionsSection modelList={modelList} />

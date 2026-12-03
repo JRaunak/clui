@@ -46,6 +46,7 @@ import {
   PERMISSION_MODE_LABELS,
   PERMISSION_MODE_COLORS,
   PERMISSION_MODE_DESCRIPTIONS,
+  contextWindowForModel,
   deriveModelInfo
 } from '../../../shared/settings'
 import type { PermissionModeChoice } from '../../../shared/ipc'
@@ -117,7 +118,10 @@ export function Composer(): JSX.Element {
     : `Permissions: ${effectLabel}`
   const contextPercent = useActive((s) => s?.contextPercent ?? null)
   const contextTokens = useActive((s) => s?.contextTokens ?? null)
-  const contextWindow = useActive((s) => s?.contextWindow ?? null)
+  // Before the first turn measures it, the id-derived window still places the compact point.
+  const contextWindow = useActive((s) => (s ? (s.contextWindow ?? contextWindowForModel(s.modelChoice)) : null))
+  const acw = useActive((s) => s?.acw ?? null)
+  const acwPinned = useActive((s) => !!s && s.acwPin !== 'auto')
   const sendMessage = useSession((s) => s.sendMessage)
   const interrupt = useSession((s) => s.interrupt)
   const setPermissionMode = useSession((s) => s.setPermissionMode)
@@ -501,6 +505,8 @@ export function Composer(): JSX.Element {
                 percent={contextPercent}
                 usedTokens={contextTokens}
                 contextWindow={contextWindow}
+                acw={acw}
+                pinned={acwPinned}
               />
               <SendStop
                 busy={busy}

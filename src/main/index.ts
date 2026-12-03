@@ -27,8 +27,10 @@ import {
   type StartSideResult
 } from '../shared/ipc'
 import type { ElicitationResponse } from '../shared/events'
-import { HOOKS_TOKEN, PERMISSION_MODES, effectiveDisabled, type EffortChoice, type ModelChoice } from '../shared/settings'
+import { HOOKS_TOKEN, PERMISSION_MODES, effectiveDisabled, isAutoCompactWindow, type EffortChoice, type ModelChoice } from '../shared/settings'
+import { probeAutoCompact } from './cli/autocompact'
 import { detectCli } from './cli/detect'
+import { childEnv } from './cli/session'
 import { loginShellAuthEnv } from './cli/shell-env'
 import { SessionManager } from './sessions/manager'
 import { listSessions, deleteSession, renameSession } from './sessions/store'
@@ -809,6 +811,7 @@ function registerIpc(): void {
       effort: opts.effort ?? settings.effort,
       enableTaskTools: settings.enableTaskTools,
       blockOutsideWrites: settings.blockOutsideWrites,
+      autoCompactWindow: settings.autoCompactWindow === 'auto' ? undefined : settings.autoCompactWindow,
       disabledConfig: disabled,
       // Always open the stdio approval channel so any tool the CLI asks about can
       // be answered in the UI (inert when the mode never asks).
@@ -824,7 +827,20 @@ function registerIpc(): void {
     trackSession(handleId, { quick: !!opts.ephemeral, sessionId: opts.fork ? null : (opts.resumeSessionId ?? null), seed: opts.fork ? saved : null })
     if (withBrowser) browser.enable(handleId, saved?.browserTabs)
     const surfaces: SurfacesRestore = saved ? { status: 'ok', entry: { ...saved, browserTabs: withBrowser ? browser.records(handleId) : null } } : restore
-    return { handleId, browser: withBrowser, surfaces, disabled }
+    return { handleId, browser: withBrowser, surfaces, disabled, autoCompactWindow: settings.autoCompactWindow }
+  })
+
+  // The same binary, env and cwd a spawn gets, so the answer is the window that session would run with.
+  handle(IpcChannels.probeAutoCompact, async (_e, model: unknown, cwd: unknown, pin: unknown) => {
+    if (typeof model !== 'string' || !model || model.length > 256 || !isAutoCompactWindow(pin)) return null
+    if (cwd !== null && (typeof cwd !== 'string' || !isAbsolute(cwd))) return null
+    const settings = await getSettings()
+    const cli = (await detectCli(settings.cliPath || null)).path
+    if (!cli) return null
+    const dir = cwd ?? chatDirOf(settings)
+    if (cwd === null) await mkdir(dir, { recursive: true }).catch(() => {})
+    const env = childEnv({ enableTaskTools: settings.enableTaskTools, env: await loginShellAuthEnv() })
+    return probeAutoCompact({ cli, env, cwd: dir, model, pin: pin === 'auto' ? null : pin })
   })
 
   // The fork is the parent's live launch, cloned: the prompt cache keys on the tool list, MCP tools, system prompt,

@@ -92,6 +92,35 @@ export interface CluiSettings {
   quickPermissionMode: CluiSettings['permissionMode']
   /** Config switched off in the Configuration panel, as CLI tokens (see DisabledConfig). Read at spawn. */
   disabledConfig: DisabledConfig
+  /** Tokens the CLI lets context grow to before it auto-compacts, sent as `--settings` at spawn and resume
+   *  only, since the CLI ignores a live change. 'auto' sends nothing and leaves the CLI's per-model pick. */
+  autoCompactWindow: 'auto' | number
+}
+
+/** The slider's range: 200K to 1M in 100K steps. The floor is the smallest model window, so those models always
+ *  compact at their full window. */
+export const AUTO_COMPACT_STEP = 100_000
+export const AUTO_COMPACT_MIN = 2 * AUTO_COMPACT_STEP
+export const AUTO_COMPACT_MAX = 10 * AUTO_COMPACT_STEP
+
+export function isAutoCompactWindow(v: unknown): v is CluiSettings['autoCompactWindow'] {
+  return v === 'auto' || (typeof v === 'number' && Number.isInteger(v / AUTO_COMPACT_STEP) && v >= AUTO_COMPACT_MIN && v <= AUTO_COMPACT_MAX)
+}
+
+/** A stored window snapped to the slider's range, or undefined to drop it. */
+export function sanitizeAutoCompactWindow(v: unknown): CluiSettings['autoCompactWindow'] | undefined {
+  if (v === 'auto') return v
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  return Math.min(AUTO_COMPACT_MAX, Math.max(AUTO_COMPACT_MIN, Math.round(v / AUTO_COMPACT_STEP) * AUTO_COMPACT_STEP))
+}
+
+/** The auto-compact window the CLI reports for a session: a token figure, or 'full' for the model's whole window. */
+export type CompactWindow = number | 'full'
+
+/** The probe's answer. `fromSettings` marks a window the user pinned in their Claude Code settings, not the CLI's own pick. */
+export interface CompactProbe {
+  window: CompactWindow
+  fromSettings: boolean
 }
 
 /**
@@ -646,7 +675,9 @@ export const DEFAULT_SETTINGS: CluiSettings = {
   // be cheap and, by default, still ask before acting.
   quickModelFamily: 'haiku',
   quickPermissionMode: 'default',
-  disabledConfig: { global: [], projects: {} }
+  disabledConfig: { global: [], projects: {} },
+  // The CLI caps it at each model's own window, so a 200K model runs with all of its window.
+  autoCompactWindow: 1_000_000
 }
 
 // Ordered by the risk ramp (safest concrete mode → riskiest), with System Default

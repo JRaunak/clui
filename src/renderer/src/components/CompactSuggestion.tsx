@@ -5,31 +5,31 @@
  * as Claude advising you, offers manual `/compact` on your terms, and is dismissible.
  *
  * Trigger + dismiss logic lives in `lib/compaction.ts` (shared with the ContextRing so
- * they never disagree): 90% on 1M / 70% on 200K, re-arming ONCE near auto-compact.
+ * they never disagree): offered at `suggestAt(C)`, re-arming ONCE near auto-compact.
  *
  * Framing is SOFT: `/compact` only shrinks the model's context; the transcript here +
  * the on-disk jsonl survive (verified). So: info-blue base, escalate to amber for the
  * one "last-call" re-arm, NEVER red (red in-transcript reads as "something broke").
- * Copy states the model's REAL auto-compact % (never a constant). Accent-scarcity: the
+ * Copy states the session's REAL auto-compact point in tokens (never a constant). Accent-scarcity: the
  * action button is info-blue-tinted (never terracotta/purple); Dismiss is a ghost.
  */
 import { useActive, useSession } from '../store'
-import { compactSuggestion } from '../lib/compaction'
+import { compactPoint, compactSuggestion } from '../lib/compaction'
 import { fmtTokens } from '../lib/formatTokens'
 
 export function CompactSuggestion(): JSX.Element | null {
-  const percent = useActive((s) => s?.contextPercent ?? null)
   const tokens = useActive((s) => s?.contextTokens ?? null)
   const window = useActive((s) => s?.contextWindow ?? null)
+  const acw = useActive((s) => s?.acw ?? null)
   const dismissedAtRunway = useActive((s) => s?.compactDismissedAtRunway ?? null)
   const busy = useActive((s) => s?.busy ?? false)
   const sendMessage = useSession((s) => s.sendMessage)
   const dismiss = useSession((s) => s.dismissCompactSuggestion)
 
-  const sug = compactSuggestion(percent, tokens, window, dismissedAtRunway)
+  const sug = compactSuggestion(tokens, compactPoint(window, acw), dismissedAtRunway)
   // Hide while a turn is streaming: the tail is owned by WorkingStatus then, and
   // firing /compact mid-turn is nonsensical. It reappears once the turn settles.
-  if (!sug || busy) return null
+  if (!sug || busy || tokens == null) return null
 
   const warn = sug.tone === 'warn'
   // info-blue base → amber for the last-call re-arm. Tokens only (never red).
@@ -40,11 +40,7 @@ export function CompactSuggestion(): JSX.Element | null {
     ? 'border-warn/50 text-warn hover:bg-warn/10'
     : 'border-info/50 text-info hover:bg-info/10'
 
-  const runway = fmtTokens(sug.runwayTokens)
-  // Human-facing prose gets a rounded threshold ("near 97%"): the one-decimal
-  // 96.7 reads as machine false-precision next to the approximating word "near".
-  // The exact value still lives on the ContextRing tooltip.
-  const autoPct = Math.round(sug.autoPercent)
+  const at = fmtTokens(sug.compactTokens)
 
   return (
     <div
@@ -55,16 +51,15 @@ export function CompactSuggestion(): JSX.Element | null {
       <div className="text-sm leading-relaxed text-dim">
         {warn ? (
           <>
-            <span className={`font-medium ${accentText}`}>About to auto-compact.</span> Context is{' '}
-            <span className="text-content">{percent}% full</span> ({runway} tokens left before I
-            summarize near {autoPct}%). Compact now to keep control of the timing. Your
-            transcript here stays intact.
+            <span className={`font-medium ${accentText}`}>About to auto-compact.</span>{' '}
+            {fmtTokens(sug.runwayTokens)} tokens left before I summarize at {at}. Compact now to keep
+            control of the timing. Your transcript here stays intact.
           </>
         ) : (
           <>
-            Context is <span className="text-content">{percent}% full</span>. I'll auto-compact near{' '}
-            {autoPct}%, or you can compact now to free up room. Older messages get
-            summarized, but your transcript here stays intact.
+            Context has reached <span className="text-content">{fmtTokens(tokens)}</span> of the {at}{' '}
+            where I auto-compact. Compact now to free up room, or I'll do it when it fills. Older
+            messages get summarized, but your transcript here stays intact.
           </>
         )}
       </div>

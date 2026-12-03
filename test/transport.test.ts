@@ -1,6 +1,7 @@
 // Boundary: the CLI transport (`ClaudeSession`) driven against a fake child.
 // Covers reconnect, generation, settlement, and the child's env.
 import { ClaudeSession, childEnv } from '../src/main/cli/session.ts'
+import { parseAutoCompact } from '../src/main/cli/autocompact.ts'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { CHANGE_READ_TOOL } from '../src/shared/context.ts'
 import { HOOKS_TOKEN } from '../src/shared/settings.ts'
@@ -62,8 +63,25 @@ reset()
     'transport: ultracode and the fence merge into one --settings'
   )
   equal(flags({ blockOutsideWrites: true, ephemeral: true }).length, 0, 'transport: an ephemeral session gets no fence')
+  equal(
+    JSON.stringify(flags({ ultracode: true, autoCompactWindow: 600_000 })),
+    JSON.stringify([JSON.stringify({ ultracode: true, autoCompactWindow: 600_000 })]),
+    'transport: a pinned auto-compact window rides the same --settings'
+  )
   equal(flags({}).length, 0, 'transport: no settings, no flag')
   equal(JSON.stringify(flags({ disabledConfig: ['hooks', 'mcp__a'] })), JSON.stringify([JSON.stringify({ disableAllHooks: true })]), 'transport: hooks off rides --settings')
+}
+
+// /autocompact's first line names the window; a bare "auto" is the model's full window, anything else no claim.
+{
+  const r = (result: string, is_error = false): string => JSON.stringify({ type: 'result', is_error, result })
+  equal(JSON.stringify(parseAutoCompact(r('Auto-compact window for Opus 5.5: auto (400k tokens)\nAuto-compact summarizes...'))), JSON.stringify({ window: 400_000, fromSettings: false }), 'autocompact: auto with a figure')
+  equal(JSON.stringify(parseAutoCompact(r('Auto-compact window for Opus 5.5: 1m tokens (from settings)'))), JSON.stringify({ window: 1_000_000, fromSettings: true }), 'autocompact: a settings pin says so')
+  equal(JSON.stringify(parseAutoCompact(r('Auto-compact window for Opus 5.5: 600k tokens (from CLAUDE_CODE_AUTO_COMPACT_WINDOW)'))), JSON.stringify({ window: 600_000, fromSettings: false }), 'autocompact: an env pin is not a settings pin')
+  equal(parseAutoCompact(r('Auto-compact window for Haiku 4.5: auto\nAuto-compact summarizes...'))?.window, 'full', 'autocompact: bare auto is the full window')
+  equal(parseAutoCompact(r('Auto-compact window for Haiku 4.5: disabled')), null, 'autocompact: an unknown state makes no claim')
+  equal(parseAutoCompact(r('Auto-compact window for Opus 5.5: auto (400k tokens)', true)), null, 'autocompact: an error result makes no claim')
+  equal(parseAutoCompact('not json'), null, 'autocompact: garbage makes no claim')
 }
 
 // One --disallowedTools carries Quick's set and the switched-off config; hooks never lands in it.

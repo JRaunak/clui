@@ -13,6 +13,7 @@
  */
 import { Fragment } from 'react'
 import type { UsageReport } from '../lib/usageReport'
+import { contextFillTone } from '../lib/compaction'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // /context report: parsed into a native card with a fill gauge + category bars
@@ -74,10 +75,7 @@ function catColor(name: string): string {
 
 export function ContextCard({ report }: { report: ContextReport }): JSX.Element {
   const pct = report.percent ?? 0
-  // The fill gauge tone escalates like the ContextRing: calm, amber near the 80% warning,
-  // red near the ~96.7% auto-compact point, so the card carries the same meaning as the
-  // composer's ring (state by position + tone, not color alone).
-  const fillTone = pct >= 90 ? 'bg-err' : pct >= 80 ? 'bg-warn' : 'bg-ok'
+  const fillTone = contextFillTone(report.usedLabel, report.totalLabel, pct)
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border bg-tool">
       <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2">

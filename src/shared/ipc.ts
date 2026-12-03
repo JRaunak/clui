@@ -26,6 +26,7 @@ import type { PaneKind, SurfacesRestore, SurfacesSave } from './surfaces'
 import type { SurfaceCommand, SurfaceReply } from './surface-tools'
 import type {
   CluiSettings,
+  CompactProbe,
   EffortChoice,
   ModelChoice,
   ResolvedSettings,
@@ -95,6 +96,8 @@ export interface StartSessionResult {
   surfaces: SurfacesRestore
   /** The DisabledConfig tokens this process launched without. */
   disabled: string[]
+  /** The auto-compact window setting this process launched with. */
+  autoCompactWindow: CluiSettings['autoCompactWindow']
 }
 
 /**
@@ -231,6 +234,9 @@ export interface CluiApi {
   isMac: boolean
   /** Start a session; returns a local handle. */
   startSession: (opts: StartSessionOptions) => Promise<StartSessionResult>
+  /** The auto-compact window the CLI resolves for a model in `cwd` (null: the chat dir) under `pin`.
+   *  Null when the CLI didn't answer. */
+  probeAutoCompact: (model: string, cwd: string | null, pin: CluiSettings['autoCompactWindow']) => Promise<CompactProbe | null>
   /** Fork a live session into a hidden read-only side chat that runs with the parent's own launch options. */
   startSide: (opts: StartSideOptions) => Promise<StartSideResult>
   /** Validate, serialize and write one user message. Main re-checks every reference first; a stale one sends
@@ -581,6 +587,7 @@ export const IpcChannels = {
   getFullscreen: 'clui:getFullscreen',
   startSession: 'clui:startSession',
   startSide: 'clui:startSide',
+  probeAutoCompact: 'clui:probeAutoCompact',
   sendMessage: 'clui:sendMessage',
   validateRefs: 'clui:validateRefs',
   syncAnnotationOrder: 'clui:syncAnnotationOrder',

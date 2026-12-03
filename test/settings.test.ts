@@ -268,6 +268,13 @@ ok(effortLabel('turbo') === 'turbo', 'settings: effortLabel passes an unknown le
   ok(r.values.quickPermissionMode === 'default', 'settings: non-quick quickPermissionMode dropped')
 }
 
+// A stored auto-compact window snaps into 200K..1M in 100K steps; anything else falls back to the default.
+for (const [stored, want] of [['auto', 'auto'], [350_000, 400_000], [50_000, 200_000], [5_000_000, 1_000_000], ['big', 1_000_000], [Number.NaN, 1_000_000]] as const) {
+  writeFileSync(SP, JSON.stringify({ schemaVersion: 1, autoCompactWindow: stored }))
+  const r = await (await fresh()).getResolvedSettings()
+  equal(r.values.autoCompactWindow, want, `settings: stored autoCompactWindow ${String(stored)} reads as ${want}`)
+}
+
 // Two independent updates in flight at once both land, on disk and in the cache.
 {
   writeFileSync(SP, JSON.stringify({ schemaVersion: 1 }))

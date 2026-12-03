@@ -12,6 +12,8 @@ import { MAX_TEXT_BYTES, toWireAttachment } from '../src/renderer/src/lib/images
 import { sessionStatusOf } from '../src/renderer/src/lib/sessionStatus.ts'
 import { noticeCopy } from '../src/renderer/src/lib/denialNotice.ts'
 import { EventMapper } from '../src/main/cli/event-mapper.ts'
+import { compactPoint, compactStage, compactSuggestion, contextFillTone, suggestAt } from '../src/renderer/src/lib/compaction.ts'
+import { parseTokens } from '../src/renderer/src/lib/formatTokens.ts'
 
 // The store's IPC is stubbed: each call is recorded and resolves true unless `replies` overrides it.
 const calls: { name: string; args: unknown[] }[] = []
@@ -1905,4 +1907,34 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   equal(peerSenderOf(cur(), { ...peer, senderTaskId: 'a0000000000000bogus' }).label, 'general-purpose agent', 'peer label: an unplaced subagent reads by its type')
   equal(JSON.stringify(peerSenderOf(cur(), { from: 'a0000000000000bogus', senderTaskId: 'a0000000000000bogus' })), JSON.stringify({ label: 'Agent', toolId: null }), 'peer label: a subagent with no type reads Agent')
   equal(JSON.stringify(peerSenderOf(cur(), { from: 'other' })), JSON.stringify({ label: '@other', toolId: null }), 'peer label: a peer session keeps its @name')
+}
+
+// The compact point is min(model window, auto-compact window) less the 33K reserve; the ring and the suggestion share its stages.
+{
+  equal(compactPoint(1_000_000, 400_000), 367_000, 'compaction: Auto 400K on a 1M model')
+  equal(compactPoint(200_000, 1_000_000), 167_000, 'compaction: a pin above the window is capped by it')
+  equal(compactPoint(200_000, 'full'), 167_000, 'compaction: bare auto is the full window')
+  equal(compactPoint(1_000_000, null), null, 'compaction: no claim while the probe is out')
+  equal(suggestAt(367_000), 293_600, 'compaction: 80% on a large window')
+  equal(suggestAt(100_000), 75_000, 'compaction: never under 25K of runway')
+  equal(compactStage(293_000, 367_000), 'ok', 'compaction: below the offer')
+  equal(compactStage(294_000, 367_000), 'suggest', 'compaction: offered')
+  equal(compactStage(331_000, 367_000), 'last-call', 'compaction: inside the last-call band')
+  const info = compactSuggestion(294_000, 367_000, null)
+  ok(info?.tone === 'info' && info.compactTokens === 367_000 && info.runwayTokens === 73_000, 'compaction: first offer names C and the runway')
+  equal(compactSuggestion(340_000, 367_000, 73_000)?.tone, 'warn', 'compaction: a dismissed offer re-arms once at last call')
+  equal(compactSuggestion(340_000, 367_000, 30_000), null, 'compaction: a last-call dismissal silences it')
+  equal(compactSuggestion(294_000, null, null), null, 'compaction: no compact point, no suggestion')
+}
+
+// /context's total is the auto-compact window, so its card takes the ring's stages from total less the reserve.
+{
+  const card = (used: string, total: string, pct: number): string => contextFillTone(used, total, pct)
+  equal(parseTokens('16.9k'), 16_900, 'context card: a k label')
+  equal(parseTokens('1m'), 1_000_000, 'context card: an m label')
+  equal(parseTokens('lots'), null, 'context card: not a label')
+  equal(card('14.6k', '250k', 6), 'bg-ok', 'context card: low fill is ok')
+  equal(card('175k', '250k', 70), 'bg-warn', 'context card: past suggestAt(217K) warns at 70%')
+  equal(card('200k', '250k', 80), 'bg-err', 'context card: inside the last-call band is red')
+  equal(contextFillTone(undefined, '1m', 85), 'bg-warn', 'context card: a missing label keeps the percent ramp')
 }

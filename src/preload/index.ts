@@ -34,6 +34,7 @@ const api: CluiApi = {
   startSession: (opts: StartSessionOptions) =>
     ipcRenderer.invoke(IpcChannels.startSession, opts),
   startSide: (opts) => ipcRenderer.invoke(IpcChannels.startSide, opts),
+  probeAutoCompact: (model, cwd, pin) => ipcRenderer.invoke(IpcChannels.probeAutoCompact, model, cwd, pin),
   sendMessage: (handleId, packet) => ipcRenderer.invoke(IpcChannels.sendMessage, handleId, packet),
   validateRefs: (handleId, refs) => ipcRenderer.invoke(IpcChannels.validateRefs, handleId, refs),
   syncAnnotationOrder: (handleId, order) => ipcRenderer.invoke(IpcChannels.syncAnnotationOrder, handleId, order),

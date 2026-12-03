@@ -22,10 +22,10 @@ import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, Projec
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
 import { recordOf, workflowSummary } from './lib/workflow'
 import type { CurrentTurn } from './lib/instrument'
-import { autoCompactPercent, suggestCompactPercent } from './lib/compaction'
+import { compactPoint, suggestAt } from './lib/compaction'
 import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, EffortCaps, PermissionModeChoice, PermissionVerdict, SessionRuns, WireAttachment } from '../../shared/ipc'
 import { loadFailureOf, siteKeyOf, type BrowserEvent, type BrowserPaneState, type BrowserState, type TabState } from '../../shared/browser'
-import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, clampEffort, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, EFFORT_CHOICES, type EffortChoice, type ModelChoice } from '../../shared/settings'
+import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, clampEffort, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, EFFORT_CHOICES, type CluiSettings, type CompactWindow, type EffortChoice, type ModelChoice } from '../../shared/settings'
 import { MAX_TEXT_BYTES, type ProcessedAttachment, type SideMeta } from './lib/images'
 import { pinWords, clipName, type AnnotateEvent, type PointAt } from '../../shared/annotate'
 import {
@@ -391,6 +391,10 @@ export interface PerSessionState {
   contextTokens: number | null
   /** The model's context window in tokens, for the ring's tooltip. */
   contextWindow: number | null
+  /** The auto-compact window setting the process launched with. A live change never reaches it. */
+  acwPin: CluiSettings['autoCompactWindow']
+  /** The auto-compact window the CLI resolved for this session's model, or null while unknown. */
+  acw: CompactWindow | null
   /**
    * The token-runway level at which the user last dismissed the compact suggestion,
    * or null if not dismissed this fill-cycle. The suggestion re-arms once at the
@@ -1871,6 +1875,8 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     contextPercent: null,
     contextTokens: null,
     contextWindow: null,
+    acwPin: 'auto',
+    acw: null,
     compactDismissedAtRunway: null,
     costUsd: null,
     resumed: false,
@@ -1974,6 +1980,26 @@ function flushEarly(handleId: string, applyEvent: (handleId: string, e: DomainEv
 function concreteMode(p: PerSessionState): StartSideOptions['permissionMode'] {
   const { mode } = effectiveMode(p)
   return mode === 'inherit' ? 'default' : mode
+}
+
+/** The latest probe per handle, so a slow answer for a model the user already switched away from can't land. */
+const acwProbes = new Map<string, number>()
+let acwSeq = 0
+
+/** Fills `acw` from the CLI's answer for the session's current model, cwd and launch pin. */
+function probeAcw(set: (fn: (s: SessionStore) => Partial<SessionStore>) => void, get: () => SessionStore, handleId: string): void {
+  const s = get().sessions[handleId]
+  if (!s) return
+  const n = ++acwSeq
+  acwProbes.set(handleId, n)
+  void window.clui.probeAutoCompact(s.modelChoice, s.cwd, s.acwPin).then(
+    (r) => {
+      if (acwProbes.get(handleId) !== n) return
+      acwProbes.delete(handleId)
+      if (get().sessions[handleId]) set((st) => patchSlice(st, handleId, { acw: r?.window ?? null }))
+    },
+    () => {}
+  )
 }
 
 /** Shared start/resume: seed a slice, spawn the process, wire it up. */
@@ -2099,7 +2125,7 @@ async function beginSession(
   // values (from the sidecar). Verified: --model/--effort ARE honored on a --resume
   // spawn, and the CLI otherwise reverts to the settings.json default (dropping the
   // user's mid-session switch). On a fresh session they're the Settings default.
-  const { handleId, browser, surfaces, disabled } = await window.clui.startSession({
+  const { handleId, browser, surfaces, disabled, autoCompactWindow } = await window.clui.startSession({
     ...opts,
     permissionMode: choice,
     model: modelChoice,
@@ -2120,6 +2146,7 @@ async function beginSession(
     contextPercent: seededPercent,
     contextTokens: seededTokens,
     contextWindow: seededTokens != null ? seededWindow : null,
+    acwPin: autoCompactWindow,
     costUsd: resumedCostUsd,
     resumed: Boolean(opts.resumeSessionId),
     ephemeral: Boolean(opts.ephemeral),
@@ -2135,6 +2162,7 @@ async function beginSession(
   // Main rebuilds a resume's changes from its transcripts. A push that lands before the slice
   // exists is dropped, so pull once the slice is in.
   if (opts.resumeSessionId) void get().refreshChanges(handleId)
+  probeAcw(set, get, handleId)
   return handleId
 }
 
@@ -2871,6 +2899,8 @@ export const useSession = create<SessionStore>((set, get) => ({
       insertSide(set, get().applyEvent, {
         ...blankSlice({ handleId: r.handleId, cwd: p.cwd, now, modeChoice: permissionMode, modelChoice: p.modelChoice, effortChoice: p.effortChoice }),
         ultracode: p.ultracode,
+        acwPin: p.acwPin,
+        acw: p.acw,
         side: { parent: parentHandleId, openedAt: now, readOnly: readOnlyLine(sideToolsAtFork(p.apiProvider)), readOnlySent: false, ready: false, firstRequest: null, cacheMiss: null }
       })
       get().openSurface(parentHandleId, { kind: 'side', key: '', title: SIDE_TITLE }, 'focus', 'user', 'user')
@@ -3042,7 +3072,8 @@ export const useSession = create<SessionStore>((set, get) => ({
       effortChoice: active.effortChoice,
       ultracode: active.ultracode,
       contextWindow: active.contextWindow,
-      contextPercent: active.contextPercent
+      contextPercent: active.contextPercent,
+      acw: active.acw
     }
     set((s) =>
       patchSlice(s, active.handleId, {
@@ -3053,9 +3084,11 @@ export const useSession = create<SessionStore>((set, get) => ({
         // Only reflect the window in the ring once we have tokens to scale against
         // (mirrors beginSession, which leaves window null until the first usage).
         contextWindow: active.contextTokens != null ? nextWindow : active.contextWindow,
-        contextPercent: nextPercent
+        contextPercent: nextPercent,
+        acw: null
       })
     )
+    acwProbes.delete(active.handleId)
     // Remember the switch per-session so it survives a resume (the CLI reverts to
     // the settings.json default on --resume). Keyed by the CLI sessionId.
     if (active.sessionId) rememberModelPrefs(active.sessionId, { model, effort: nextEffort, ultracode: nextUltra })
@@ -3082,6 +3115,7 @@ export const useSession = create<SessionStore>((set, get) => ({
             }
           : { message: `Couldn't switch to ${target}.${reason ? ` ${reason}` : ''} The session is still on ${current}.`, tone: 'error' }
       }))
+      probeAcw(set, get, active.handleId)
       if (active.sessionId)
         rememberModelPrefs(active.sessionId, {
           model: prev.modelChoice,
@@ -3091,6 +3125,7 @@ export const useSession = create<SessionStore>((set, get) => ({
       return
     }
     set((s) => patchSlice(s, active.handleId, { modelPending: false }))
+    probeAcw(set, get, active.handleId)
     // A session spawned in auto on a model that can't run it fell back to default; the new model
     // may run it, so offer the pick again. A refusal leaves the chip on the mode in effect.
     const now = get().sessions[active.handleId]
@@ -3736,12 +3771,9 @@ export const useSession = create<SessionStore>((set, get) => ({
           if (slice.side && !slice.side.firstRequest && e.cacheRead !== undefined)
             patch.side = { ...slice.side, firstRequest: { read: e.cacheRead, write: e.cacheWrite ?? 0 } }
           // Reset the compact-suggestion dismissal when context drops back below the
-          // trigger (a fresh fill-cycle after a manual/auto compact) so the row can
-          // offer again. Uses the same window-class threshold as the suggestion.
-          if (
-            slice.compactDismissedAtRunway != null &&
-            patch.contextPercent < suggestCompactPercent(window)
-          ) {
+          // trigger (a fresh fill-cycle after a manual/auto compact) so the row can offer again.
+          const c = compactPoint(window, slice.acw)
+          if (slice.compactDismissedAtRunway != null && c != null && e.usedTokens < suggestAt(c)) {
             patch.compactDismissedAtRunway = null
           }
           break
@@ -4341,11 +4373,8 @@ export const useSession = create<SessionStore>((set, get) => ({
       if (!active) return {}
       // Record the runway (tokens-until-auto-compact) at dismissal, so the suggestion
       // can re-arm ONCE when runway shrinks into the last-call band (see compaction.ts).
-      const auto = active.contextWindow ? autoCompactPercent(active.contextWindow) : null
-      const runway =
-        auto != null && active.contextTokens != null && active.contextWindow
-          ? Math.max(0, Math.round((auto / 100) * active.contextWindow) - active.contextTokens)
-          : 0
+      const c = compactPoint(active.contextWindow, active.acw)
+      const runway = c != null && active.contextTokens != null ? Math.max(0, c - active.contextTokens) : 0
       return patchSlice(s, active.handleId, { compactDismissedAtRunway: runway })
     }),
   openAgentTab: (handleId, ref, opts) => {

@@ -33,7 +33,7 @@ const EFFORT_COLORS: Record<EffortChoice, string> = {
 const HOVER_DELAY = 400
 
 /** Keys that commit effort changes. Tab-in or modifier release must not silently change model/effort. */
-const COMMIT_KEYS = new Set([
+export const COMMIT_KEYS = new Set([
   'ArrowLeft',
   'ArrowRight',
   'ArrowUp',
@@ -489,7 +489,7 @@ function EffortFlyout({
           if (!COMMIT_KEYS.has(e.key)) return
           onPick(levels[Math.min(Number((e.target as HTMLInputElement).value), capIdx)])
         }}
-        className="w-full accent-[var(--color-accent)]"
+        className="h-6 w-full accent-[var(--color-accent)]"
       />
       {/* Underlined tick = the committed level. Ticks past the cap are dimmed, never struck through. */}
       <div className="mt-1 flex justify-between text-meta">

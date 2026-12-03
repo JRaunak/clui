@@ -24,7 +24,9 @@ import {
   QUICK_PERMISSION_MODES,
   canonicalModelId,
   clampEffort,
+  isAutoCompactWindow,
   isDisabledConfig,
+  sanitizeAutoCompactWindow,
   isEffortChoice,
   type CluiSettings,
   type ResolvedSettings,
@@ -47,6 +49,7 @@ const SCHEMA_VERSION = 1
  *  be dropped, not passed through to CLI flags or `THEME_BG[...]`. Model ids stay open
  *  (any nonempty string; Bedrock ids are provider-defined). */
 function isValidValue(key: SettingsKey, v: unknown): boolean {
+  if (key === 'autoCompactWindow') return isAutoCompactWindow(v)
   if (typeof v !== typeof DEFAULT_SETTINGS[key]) return false
   if (key === 'theme') return (THEME_CHOICES as readonly string[]).includes(v as string)
   if (key === 'linkTarget') return (LINK_TARGETS as readonly string[]).includes(v as string)
@@ -59,6 +62,9 @@ function isValidValue(key: SettingsKey, v: unknown): boolean {
   if (key === 'disabledConfig') return isDisabledConfig(v)
   return true
 }
+
+/** A value repaired before validation: an off-step or out-of-range window snaps into the slider's range. */
+const normalize = (key: SettingsKey, v: unknown): unknown => (key === 'autoCompactWindow' ? sanitizeAutoCompactWindow(v) : v)
 
 /** Last-resolved snapshot. Written on every load/update so the sync read is honest. */
 let cache: ResolvedSettings | null = null
@@ -166,7 +172,7 @@ function parseStored(raw: string): StoredSettings {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
   const out: StoredSettings = {}
   for (const key of Object.keys(DEFAULT_SETTINGS) as SettingsKey[]) {
-    const v = (parsed as Record<string, unknown>)[key]
+    const v = normalize(key, (parsed as Record<string, unknown>)[key])
     if (v === undefined || !isValidValue(key, v)) continue
     Object.assign(out, { [key]: v })
   }
@@ -296,7 +302,7 @@ export async function updateSettings(
     for (const key of Object.keys(DEFAULT_SETTINGS) as SettingsKey[]) {
       if (!(key in patch)) continue
       if (cleared.has(key)) continue
-      const v = patch[key]
+      const v = normalize(key, patch[key])
       if (v === undefined || !isValidValue(key, v)) continue
       delete next[key]
       // `next` has the key removed, so this is the value the user would see after a

@@ -1,31 +1,37 @@
 /**
- * Context-compaction thresholds. Single source of truth for ContextRing markers and the
+ * Context-compaction thresholds. Single source of truth for the ContextRing's colour and the
  * in-chat compact suggestion so they never disagree.
  *
- * The CLI auto-compacts at ~`window − 33K` resident tokens (verified from the binary:
- * effective limit = window − min(maxOutput,20K), then −13K) → ~96.7% on 1M, ~83.5% on
- * 200K. It's window-dependent, not a flat %.
+ * The CLI auto-compacts at `min(modelWindow, autoCompactWindow) − 33K` resident tokens (verified
+ * live). The auto-compact window is whatever the CLI resolved for the session, so it comes from
+ * the `/autocompact` probe and nothing here guesses it.
  *
- * The manual-compaction SUGGESTION uses a **window-class threshold** (user decision):
- *   1M window  → offer at 90%  (~67K runway ≈ 2–3 turns before auto-compact)
- *   200K window → offer at 70% (~27K runway ≈ 1.5–2 turns; refuted 75% as too-late)
- * A flat % is used per class (not a runway rule) because the user wants predictable,
- * legible trigger points; the two numbers are tuned so each leaves usable lead time.
+ * The suggestion appears at `suggestAt(C) = min(0.8·C, C − 25K)` (user decision), so the runway it
+ * leaves is a fifth of C and never under 25K.
  */
+import type { CompactWindow } from '../../../shared/settings'
+import { parseTokens } from './formatTokens'
 
 /** The reserve the CLI keeps below the window before auto-compacting (tokens). */
 const AUTO_COMPACT_RESERVE = 33_000
 
-/** Auto-compact trigger as a percent (0–100) of the window; window-dependent. */
-export function autoCompactPercent(window: number): number {
-  const trigger = Math.max(0, window - AUTO_COMPACT_RESERVE)
-  return Math.min(100, Math.round((trigger / window) * 1000) / 10) // 1 decimal (96.7)
+/** Resident tokens at which the CLI auto-compacts, or null while the window is unknown. */
+export function compactPoint(modelWindow: number | null, acw: CompactWindow | null): number | null {
+  if (!modelWindow || acw == null) return null
+  const c = (acw === 'full' ? modelWindow : Math.min(modelWindow, acw)) - AUTO_COMPACT_RESERVE
+  return c > 0 ? c : null
 }
 
-/** The percent at which the manual-compaction suggestion first appears, by window class.
- *  1M-class (>500K) → 90%; smaller (200K etc.) → 70%. */
-export function suggestCompactPercent(window: number): number {
-  return window > 500_000 ? 90 : 70
+/** Resident tokens at which the manual-compaction suggestion first appears. */
+export const suggestAt = (c: number): number => Math.min(0.8 * c, c - 25_000)
+
+/** The last-call band: half the runway the first offer left, floored so small windows still re-arm. */
+const lastCallRunway = (c: number): number => Math.max(20_000, (c - suggestAt(c)) / 2)
+
+/** Where the fill sits against the compact point: before the offer, offered, or in the last-call band. */
+export function compactStage(used: number, c: number): 'ok' | 'suggest' | 'last-call' {
+  if (used < suggestAt(c)) return 'ok'
+  return c - used <= lastCallRunway(c) ? 'last-call' : 'suggest'
 }
 
 /**
@@ -35,34 +41,37 @@ export function suggestCompactPercent(window: number): number {
  *
  * `dismissedAtRunway` is the runway (tokens-until-auto-compact) at the user's last
  * dismissal this cycle, or null. Logic:
- *  - below the class threshold → hidden (and the caller resets dismissedAtRunway to null).
- *  - at/above threshold, not dismissed → show INFO.
- *  - dismissed, but runway has since shrunk to the last-call band (≤ half the initial
- *    offer runway, floored at ~20K) → show WARN once. A second dismiss silences it.
+ *  - below `suggestAt` → hidden (and the caller resets dismissedAtRunway to null).
+ *  - at/above it, not dismissed → show INFO.
+ *  - dismissed, but runway has since shrunk into the last-call band → show WARN once.
+ *    A second dismiss silences it.
  */
 export function compactSuggestion(
-  percent: number | null,
   usedTokens: number | null,
-  window: number | null,
+  compactTokens: number | null,
   dismissedAtRunway: number | null
-): { tone: 'info' | 'warn'; autoPercent: number; runwayTokens: number } | null {
-  if (percent == null || usedTokens == null || !window) return null
-  const threshold = suggestCompactPercent(window)
-  if (percent < threshold) return null // below trigger → not offered (caller resets dismiss)
+): { tone: 'info' | 'warn'; compactTokens: number; runwayTokens: number } | null {
+  if (usedTokens == null || compactTokens == null) return null
+  if (usedTokens < suggestAt(compactTokens)) return null
+  const runway = Math.max(0, compactTokens - usedTokens)
+  if (dismissedAtRunway == null) return { tone: 'info', compactTokens, runwayTokens: runway }
+  // Re-appear once when runway has shrunk into the last-call band, and only if the
+  // last dismissal wasn't already at that lower level.
+  const lastCall = lastCallRunway(compactTokens)
+  if (runway <= lastCall && dismissedAtRunway > lastCall) return { tone: 'warn', compactTokens, runwayTokens: runway }
+  return null
+}
 
-  const auto = autoCompactPercent(window)
-  const autoTokens = Math.round((auto / 100) * window)
-  const runway = Math.max(0, autoTokens - usedTokens) // tokens until auto-compact
-  // Last-call band: half the runway the user had at the FIRST offer, floored so tiny
-  // windows still get a re-arm. (Initial offer runway ≈ (auto − threshold)% of window.)
-  const initialRunway = ((auto - threshold) / 100) * window
-  const lastCall = Math.max(20_000, initialRunway / 2)
+const STAGE_TONE = { ok: 'bg-ok', suggest: 'bg-warn', 'last-call': 'bg-err' }
 
-  if (dismissedAtRunway == null) return { tone: 'info', autoPercent: auto, runwayTokens: runway }
-  // Dismissed: re-appear once when runway has shrunk into the last-call band, and only
-  // if we haven't already dismissed AT that lower level (dismissedAtRunway > lastCall).
-  if (runway <= lastCall && dismissedAtRunway > lastCall) {
-    return { tone: 'warn', autoPercent: auto, runwayTokens: runway }
-  }
-  return null // dismissed and either not yet at last-call, or last-call already dismissed
+/**
+ * The `/context` card's fill tone, from the same stages as the ContextRing. That report's total is the
+ * auto-compact window, so the CLI compacts at the total less its reserve. Labels that don't parse fall back
+ * to a percent ramp.
+ */
+export function contextFillTone(usedLabel: string | undefined, totalLabel: string | undefined, percent: number): string {
+  const used = parseTokens(usedLabel)
+  const c = compactPoint(parseTokens(totalLabel), 'full')
+  if (used !== null && c !== null) return STAGE_TONE[compactStage(used, c)]
+  return percent >= 90 ? 'bg-err' : percent >= 80 ? 'bg-warn' : 'bg-ok'
 }

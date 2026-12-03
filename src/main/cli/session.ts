@@ -77,6 +77,8 @@ export interface ClaudeSessionOptions {
   ultracode?: boolean
   /** From the `blockOutsideWrites` setting: fence file edits to the cwd via `--settings`. Ignored when ephemeral. */
   blockOutsideWrites?: boolean
+  /** A pinned `autoCompactWindow`, via `--settings`. Undefined leaves the CLI's own pick. */
+  autoCompactWindow?: number
   /** With `resumeSessionId`, pass `--fork-session` → the CLI branches to a NEW
    *  session id carrying the resumed context, leaving the original jsonl untouched
    *  (verified live 2.1.220). Fork-from-HEAD only. Ignored without a resume id. */
@@ -264,6 +266,7 @@ export class ClaudeSession extends EventEmitter {
     const deny = this.opts.side && { hooks: [{ type: 'command', command: this.opts.side.hook, onFailure: 'block' }] }
     const flagSettings = {
       ...(this.opts.ultracode ? { ultracode: true } : {}),
+      ...(this.opts.autoCompactWindow ? { autoCompactWindow: this.opts.autoCompactWindow } : {}),
       ...(this.opts.blockOutsideWrites && !this.opts.ephemeral
         ? { permissions: { blockWritesOutsideWorkingDirectories: true } }
         : {}),
