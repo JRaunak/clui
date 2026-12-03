@@ -17,9 +17,9 @@
  */
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import { isListPriced, type DomainEvent, type ElicitationResponse, type PermissionDenial, type PermissionSuggestion, type RateLimit, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent } from '../../shared/events'
+import { isListPriced, type DomainEvent, type ElicitationResponse, type PermissionDenial, type PermissionSuggestion, type RateLimit, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
 import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup } from '../../shared/sessions'
-import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
+import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
 import { recordOf, workflowSummary } from './lib/workflow'
 import type { CurrentTurn } from './lib/instrument'
 import { compactPoint, suggestAt } from './lib/compaction'
@@ -134,7 +134,10 @@ export interface NestedSubagent {
   subagentType?: string
 }
 
-export type { WorkflowAgent }
+export interface WorkflowAgent extends WireAgent {
+  /** A user's stop on this one agent is in flight. */
+  stopping?: boolean
+}
 
 /** A dynamic workflow (ultracode): its phase→agent tree + status, live or read back from its record. */
 export interface WorkflowState {
@@ -3330,20 +3333,30 @@ export const useSession = create<SessionStore>((set, get) => ({
   stopRun: async (handleId, target) => {
     if (target.kind === 'task') return get().stopBackgroundTask(handleId, target.taskId)
     if (target.kind === 'turn') return get().interrupt()
-    const { taskId } = target
+    const taskId = target.kind === 'agent' ? target.workflowId : target.taskId
+    const id = target.kind === 'agent' ? target.agentId : taskId
     const mark = (stopping: boolean): void =>
       set((s) => {
         const w = s.sessions[handleId]?.workflows[taskId]
-        return w ? patchSlice(s, handleId, { workflows: { ...s.sessions[handleId].workflows, [taskId]: { ...w, stopping } } }) : {}
+        if (!w) return {}
+        const next = target.kind === 'agent' ? { ...w, agents: w.agents.map((a) => (a.agentId === id ? { ...a, stopping } : a)) } : { ...w, stopping }
+        return patchSlice(s, handleId, { workflows: { ...s.sessions[handleId].workflows, [taskId]: next } })
       })
-    if (get().sessions[handleId]?.workflows[taskId]?.endedStatus !== null) return
+    // The name of what's still running, null once it ended on its own and nothing failed.
+    const running = (): string | null => {
+      const w = get().sessions[handleId]?.workflows[taskId]
+      if (w?.endedStatus !== null) return null
+      if (target.kind === 'workflow') return w.name
+      const a = w.agents.find((x) => x.agentId === id)
+      return a && runStateOf(a.state, null, a.skipped) === 'running' ? a.label : null
+    }
+    if (running() === null) return
     mark(true)
-    const ok = await window.clui.stopTask(handleId, taskId)
-    if (ok) return
-    const now = get().sessions[handleId]?.workflows[taskId]
-    if (now?.endedStatus !== null) return
+    if (await window.clui.stopTask(handleId, id)) return
+    const name = running()
+    if (name === null) return
     mark(false)
-    set({ notice: stillRunning(now.name) })
+    set({ notice: stillRunning(name) })
   },
 
   backgroundTask: async (toolUseId) => {
@@ -3883,12 +3896,14 @@ export const useSession = create<SessionStore>((set, get) => ({
           // full snapshot each tick). Ignore if we never saw its start (defensive).
           const wf = slice.workflows[e.taskId]
           if (!wf) break
+          // A stop in flight outlives the snapshot until its agent stops running.
+          const held = wf.agents.filter((a) => a.stopping).map((a) => a.agentId)
           patch.workflows = {
             ...slice.workflows,
             [e.taskId]: {
               ...wf,
               phases: e.phases.length ? e.phases : wf.phases,
-              agents: e.agents.length ? e.agents : wf.agents
+              agents: e.agents.length ? e.agents.map((a) => (held.includes(a.agentId) && runStateOf(a.state, null, a.skipped) === 'running' ? { ...a, stopping: true } : a)) : wf.agents
             }
           }
           patch.lastActivityMs = Date.now()

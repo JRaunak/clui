@@ -97,8 +97,6 @@ export function WorkingTail({ ui, bg, starting }: { ui: string; bg: boolean; sta
 }
 
 const SPOKEN: Partial<Record<RunState, string>> = { done: 'Subagent finished', failed: 'Subagent failed', stopped: 'Subagent stopped', needs: 'Subagent needs you' }
-// Only a workflow stop ends a workflow agent, and the tab's Stop control speaks for that.
-const WORKFLOW_AGENT_SPOKEN: Partial<Record<RunState, string>> = { ...SPOKEN, stopped: undefined }
 
 /** Speaks when the viewed run stops running or starts waiting on the user, never on mount. */
 export function RunAnnounce({ state, spoken = SPOKEN }: { state: RunState; spoken?: Partial<Record<RunState, string>> }): JSX.Element {
@@ -117,12 +115,10 @@ export function RunAnnounce({ state, spoken = SPOKEN }: { state: RunState; spoke
   )
 }
 
-function stopCopy(target: StopTarget, tab: SurfaceTab, ancestor: string): { label: string; description: string } {
+function stopCopy(target: StopTarget, ancestor: string): { label: string; description: string } {
   if (target.kind === 'turn') return { label: 'Stop and interrupt Claude', description: "Claude is waiting on this agent, so stopping it ends Claude's current turn." }
-  if (target.kind === 'workflow')
-    return tab.kind === 'workflow'
-      ? { label: 'Stop workflow', description: 'Stops every agent in this workflow.' }
-      : { label: 'Stop workflow', description: "Stops the whole workflow, this agent and every other one in it. A single workflow agent can't be stopped on its own." }
+  if (target.kind === 'workflow') return { label: 'Stop workflow', description: 'Stops every agent in this workflow.' }
+  if (target.kind === 'agent') return { label: 'Stop agent', description: 'Stops only this agent. The workflow keeps going, and later phases get no result from it.' }
   if (target.ancestor) return { label: 'Stop parent agent', description: `This agent runs inside ${ancestor}. Stopping stops ${ancestor} and everything it started.` }
   return { label: 'Stop', description: "Stops this background agent. Claude's turn keeps going." }
 }
@@ -150,9 +146,8 @@ export function StopControl({ handleId, tab }: { handleId: string; tab: SurfaceT
     pressed.current = null
     if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-ui="surface-tabs"] [aria-selected="true"]')?.focus()
     if (kind === 'turn') say("Claude's turn ended")
-    else if (kind === 'workflow' && tab.kind === 'agent') say('Workflow stopped')
-  }, [target, interrupting, tab.kind, say])
-  const copy = target && stopCopy(target, tab, ancestor)
+  }, [target, interrupting, say])
+  const copy = target && stopCopy(target, ancestor)
   // A stop aimed at this tab's own run already reads Stopping in the row; one that reaches past it says what's stopping.
   const reach = target?.kind === 'task' && target.ancestor ? 'Stopping parent agent…' : target?.kind === 'workflow' && tab.kind === 'agent' ? 'Stopping workflow…' : null
   const press = (t: StopTarget): void => {
@@ -444,7 +439,7 @@ export function AgentTab({ handleId, tab }: { handleId: string; tab: SurfaceTab 
   }
   return (
     <div data-ui="agent-tab" className="flex min-h-0 flex-1 flex-col bg-bg">
-      <RunAnnounce state={status.state} spoken={ref?.by === 'agent' ? WORKFLOW_AGENT_SPOKEN : SPOKEN} />
+      <RunAnnounce state={status.state} />
       <InfoRow
         ui="agent-info"
         scrolled={scrolled}

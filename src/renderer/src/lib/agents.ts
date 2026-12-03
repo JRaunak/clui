@@ -145,22 +145,27 @@ export function activityLine(state: RunState, activity: string | undefined, hold
 }
 
 /** A workflow agent's state word as a run state. A workflow stop cuts its running agents off as `error`, and the user
- *  asked for that stop, so it and every agent it never reached read stopped. Otherwise an agent still running when its
- *  run ended is interrupted and one the run never reached didn't run, unless Clui quit during it, which interrupts both. */
-export function runStateOf(state: string, workflowEnded: string | null): 'queued' | 'unrun' | 'running' | 'done' | 'failed' | 'stopped' | 'interrupted' {
+ *  asked for that stop, so it and every agent it never reached read stopped. Stopping one agent is an `error` marked
+ *  `skipped`, which reads stopped too. Otherwise an agent still running when its run ended is interrupted and one the
+ *  run never reached didn't run, unless Clui quit during it, which interrupts both. */
+export function runStateOf(state: string, workflowEnded: string | null, skipped = false): 'queued' | 'unrun' | 'running' | 'done' | 'failed' | 'stopped' | 'interrupted' {
   const cut = workflowEnded === 'killed' || workflowEnded === 'stopped'
   if (state === 'done') return 'done'
+  if (state === 'error' && skipped) return 'stopped'
   if (state === 'error') return cut ? 'stopped' : 'failed'
   if (cut) return 'stopped'
   if (workflowEnded === 'interrupted') return 'interrupted'
-  if (state === 'start' || state === 'running') return workflowEnded === null ? 'running' : 'interrupted'
+  if (state === 'start' || state === 'progress' || state === 'running') return workflowEnded === null ? 'running' : 'interrupted'
   return workflowEnded === null ? 'queued' : 'unrun'
 }
 
-/** A workflow agent's state, needs while a gate it raised is up. Its gate carries only its agent id. */
+/** A workflow agent's state, stopping while a stop on it is in flight, needs while a gate it raised is up. Its gate
+ *  carries only its agent id. */
 export function workflowAgentState(a: WorkflowAgent, workflowEnded: string | null, pending: readonly PendingPermission[]): RunState {
-  const s = runStateOf(a.state, workflowEnded)
-  return s === 'running' && !!a.agentId && pending.some((p) => p.agentId === a.agentId) ? 'needs' : s
+  const s = runStateOf(a.state, workflowEnded, a.skipped)
+  if (s !== 'running') return s
+  if (a.stopping) return 'stopping'
+  return !!a.agentId && pending.some((p) => p.agentId === a.agentId) ? 'needs' : s
 }
 
 /** A workflow agent's status with its figures: elapsed from its start while it runs, its duration once done. */
@@ -217,17 +222,22 @@ export function agentRunState(slice: PerSessionState, ref: AgentRef, meta?: Agen
   return asks ? { ...s, state: 'needs' } : s
 }
 
-/** What a tab's Stop ends: a background agent's task, main's turn while it waits on a foreground agent, or a whole
- *  workflow. Null when nothing it shows is running. `stopping` while that stop is in flight. */
-export type StopTarget = ({ kind: 'task'; taskId: string; ancestor?: string } | { kind: 'turn' } | { kind: 'workflow'; taskId: string }) & { stopping: boolean }
+/** What a tab's Stop ends: a background agent's task, main's turn while it waits on a foreground agent, one workflow
+ *  agent, or a whole workflow. Null when nothing it shows is running. `stopping` while that stop is in flight. */
+export type StopTarget = ({ kind: 'task'; taskId: string; ancestor?: string } | { kind: 'turn' } | { kind: 'workflow'; taskId: string } | { kind: 'agent'; workflowId: string; agentId: string }) & { stopping: boolean }
 
 export function stopTargetOf(slice: PerSessionState, tab: Pick<SurfaceTab, 'kind' | 'key' | 'trail'>): StopTarget | null {
   const workflow = (w: WorkflowState | undefined): StopTarget | null => (w?.endedStatus === null ? { kind: 'workflow', taskId: w.taskId, stopping: !!w.stopping } : null)
   if (tab.kind === 'workflow') return workflow(slice.workflows[tab.key])
   const ref = tab.kind === 'agent' ? agentRefOf(tab.key) : null
   if (!ref) return null
-  // The CLI acks a stop_task on one workflow agent and stops nothing, so its tab stops the run it belongs to.
-  if (ref.by === 'agent') return workflow(workflowOfAgent(slice.workflows, ref.id)?.workflow)
+  if (ref.by === 'agent') {
+    const hit = workflowOfAgent(slice.workflows, ref.id)
+    if (!hit || hit.workflow.endedStatus !== null) return null
+    // A stop on the whole workflow, pressed on its own tab, reaches this one too.
+    if (hit.workflow.stopping) return workflow(hit.workflow)
+    return isLive(workflowAgentState(hit.agent, null, slice.pendingPermissions)) ? { kind: 'agent', workflowId: hit.workflow.taskId, agentId: ref.id, stopping: !!hit.agent.stopping } : null
+  }
   if (!isLive(agentRunState(slice, ref).state)) return null
   const bgOf = (id: string): BackgroundTask | undefined => Object.values(slice.backgroundTasks).find((t) => t.taskType === 'local_agent' && t.toolUseId === id)
   const task = (t: BackgroundTask, ancestor?: string): StopTarget => ({ kind: 'task', taskId: t.taskId, ...(ancestor ? { ancestor } : {}), stopping: !!t.stopping })

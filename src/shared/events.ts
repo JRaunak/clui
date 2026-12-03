@@ -154,8 +154,10 @@ export interface WorkflowAgent {
   index: number
   label: string
   phaseIndex: number
-  /** The CLI's word: start, done, error. */
+  /** The CLI's word: start, progress (running), done, error. */
   state: string
+  /** On an `error`: the user stopped this one agent, so it didn't fail. */
+  skipped?: boolean
   promptPreview?: string
   agentId?: string
   agentType?: string
@@ -191,7 +193,8 @@ export function workflowProgressOf(items: readonly unknown[]): { phases: { index
         startedAt: num(it.startedAt),
         toolCalls: num(it.toolCalls),
         durationMs: num(it.durationMs),
-        model: text(it.model)
+        model: text(it.model),
+        ...(it.skipped === true ? { skipped: true } : {})
       })
   }
   return { phases, agents }

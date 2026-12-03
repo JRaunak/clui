@@ -1,6 +1,7 @@
 // Agent tabs' pure logic: face assignment, the one status function, the disk-to-stream shape and the dense strip.
 import { assignFaces, FACE_COUNT } from '../src/renderer/src/lib/faces.ts'
 import { agentRunState, denseNext, entriesOf, faceOf, runStateOf, stopTargetOf, trailOf } from '../src/renderer/src/lib/agents.ts'
+import { workflowProgressOf } from '../src/shared/events.ts'
 import { phaseState, workflowSummary } from '../src/renderer/src/lib/workflow.ts'
 import { equal, ok } from './support/harness.mjs'
 
@@ -37,6 +38,13 @@ const faces = (m: Map<string, number>, keys: string[]): number[] => keys.map((k)
   equal(runStateOf('queued', 'completed'), 'unrun', 'runStateOf: a never-started agent in a completed workflow never ran')
   equal(runStateOf('running', 'failed'), 'interrupted', 'runStateOf: a running agent in a failed workflow is interrupted')
   equal(runStateOf('start', 'completed'), 'interrupted', 'runStateOf: a running agent in a completed workflow is interrupted')
+  // CLI 2.1.333: a live agent reports progress, and stopping one agent is an error marked skipped.
+  const states = ['start', 'progress', 'done'].map((state) => runStateOf(workflowProgressOf([{ type: 'workflow_agent', index: 0, state }]).agents[0].state, null))
+  equal(states.join(), 'running,running,done', 'runStateOf: start, progress, done')
+  const [skipped] = workflowProgressOf([{ type: 'workflow_agent', index: 0, state: 'error', skipped: true }]).agents
+  equal(runStateOf(skipped.state, null, skipped.skipped), 'stopped', 'runStateOf: a skipped error is stopped')
+  equal(runStateOf(skipped.state, 'completed', skipped.skipped), 'stopped', 'runStateOf: a skipped error stays stopped in a completed workflow')
+  equal(runStateOf('error', null), 'failed', 'runStateOf: an unskipped error still fails')
 }
 
 const sliceOf = (over: Record<string, unknown> = {}): any => ({
@@ -126,8 +134,8 @@ const run = (s: any, meta?: any): string => {
   ok(!hasFind(null, { kind: 'agents', key: '' }) && !hasFind(null, { kind: 'workflows', key: '' }), 'find: list tabs never do')
 }
 
-// Which Stop a tab offers: a bg agent's task, main's turn for a foreground one, the whole workflow for a workflow
-// agent, and none for anything that isn't running.
+// Which Stop a tab offers: a bg agent's task, main's turn for a foreground one, a live workflow agent on its own, and
+// none for anything that isn't running.
 {
   const target = (s: any, tab: any): string => json(stopTargetOf(s, tab))
   const agentTab = (id: string, trail?: string[]): any => ({ kind: 'agent', key: `tool:${id}`, ...(trail ? { trail } : {}) })
@@ -152,8 +160,17 @@ const run = (s: any, meta?: any): string => {
   const A = { kind: 'agent', key: 'agent:a1', trail: ['workflow:w'] }
   const W = { kind: 'workflow', key: 'w' }
   equal(target(sliceOf({ workflows: wfOf(null) }), W), json({ kind: 'workflow', taskId: 'w', stopping: false }), 'stop: a running workflow stops itself')
-  equal(target(sliceOf({ workflows: wfOf(null) }), A), json({ kind: 'workflow', taskId: 'w', stopping: false }), "stop: a workflow agent stops its workflow, never its own agentId")
-  equal(target(sliceOf({ workflows: wfOf(null, 'done') }), A), json({ kind: 'workflow', taskId: 'w', stopping: false }), 'stop: a done agent in a running workflow can still stop the run')
+  equal(target(sliceOf({ workflows: wfOf(null) }), A), json({ kind: 'agent', workflowId: 'w', agentId: 'a1', stopping: false }), 'stop: a live workflow agent stops on its own')
+  equal(target(sliceOf({ workflows: wfOf(null, 'progress') }), A), json({ kind: 'agent', workflowId: 'w', agentId: 'a1', stopping: false }), 'stop: an agent reporting progress is live')
+  equal(target(sliceOf({ workflows: wfOf(null, 'done') }), A), 'null', 'stop: a done agent in a running workflow offers none')
+  equal(target(sliceOf({ workflows: wfOf(null, 'start', { stopping: true }) }), A), json({ kind: 'workflow', taskId: 'w', stopping: true }), "stop: a workflow stop in flight reaches its agents' tabs")
+  const held = wfOf(null)
+  held.w.agents[0].stopping = true
+  equal(target(sliceOf({ workflows: held }), A), json({ kind: 'agent', workflowId: 'w', agentId: 'a1', stopping: true }), 'stop: an agent stop in flight is stopping')
+  equal(agentRunState(sliceOf({ workflows: held, pendingPermissions: [{ requestId: 'r', toolName: 'Bash', input: {}, agentId: 'a1' }] }), { by: 'agent', id: 'a1' }).state, 'stopping', 'status: a workflow agent stop in flight reads stopping, over a gate')
+  held.w.agents[0].state = 'error'
+  held.w.agents[0].skipped = true
+  equal(agentRunState(sliceOf({ workflows: held }), { by: 'agent', id: 'a1' }).state, 'stopped', 'status: a stopped agent whose flag lingers reads stopped')
   equal(target(sliceOf({ workflows: wfOf('completed') }), A) + target(sliceOf({ workflows: wfOf('killed') }), W), 'nullnull', 'stop: an ended workflow offers none on either tab')
   equal(target(sliceOf(), A), 'null', 'stop: a workflow agent with no live workflow offers none')
   const stopping = wfOf(null, 'start', { stopping: true })
