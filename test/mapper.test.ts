@@ -609,6 +609,19 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(feed(m, [{ type: 'system', subtype: 'task_started', task_id: 'b2', task_type: 'local_bash', is_backgrounded: true }])[0]?.type === 'bg-task-started', 'mapper: a background shell joins the tray')
 }
 
+// A WebSocket Monitor (CLI 2.1.334 stream) is background work from its start to its stop.
+{
+  const m = new EventMapper()
+  const sys = { type: 'system', run_id: '0mx75qdsy-92b5418e', session_id: '4291c624-a301-4ae2-8ae8-98b0a6825197' }
+  const [started] = feed(m, [{ ...sys, subtype: 'task_started', task_id: 's1uaai7r5', tool_use_id: 'toolu_bdrk_01CptHmHF5GiinLMR1V2LaXC', description: 'local ticks', task_type: 'monitor_ws' }])
+  ok(started?.type === 'bg-task-started' && started.taskType === 'monitor_ws' && started.toolUseId === 'toolu_bdrk_01CptHmHF5GiinLMR1V2LaXC' && started.description === 'local ticks', 'mapper: a ws monitor joins the tray')
+  const [updated] = feed(m, [{ ...sys, subtype: 'task_updated', task_id: 's1uaai7r5', patch: { status: 'killed', end_time: 1796278329416 } }])
+  ok(updated?.type === 'bg-task-updated' && updated.status === 'killed', 'mapper: a ws monitor kill comes through')
+  const [note] = feed(m, [{ ...sys, subtype: 'task_notification', task_id: 's1uaai7r5', tool_use_id: 'toolu_bdrk_01CptHmHF5GiinLMR1V2LaXC', status: 'stopped', summary: 'local ticks' }])
+  ok(note?.type === 'bg-task-notification' && note.status === 'stopped' && note.summary === 'local ticks', 'mapper: a ws monitor stop comes through')
+  equal(feed(m, [{ ...sys, subtype: 'task_updated', task_id: 's1uaai7r5', patch: { status: 'killed' } }]).length, 0, 'mapper: a stopped ws monitor leaves the tray')
+}
+
 // Send now: the turn it cuts reads 'cut', and its interrupted tool reads stopped.
 {
   const m = new EventMapper()

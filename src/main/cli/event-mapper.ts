@@ -243,7 +243,8 @@ export class EventMapper {
   /** True from a Clui-injected `/rename` until its result. Swallows the whole turn; the
    *  result's cost is cumulative not new, so mapping it would double-count. */
   private suppressRenameTurn = false
-  /** task_ids that are TRUE background work (Bash run_in_background = 'local_bash').
+  /** task_ids that are TRUE background work (Bash run_in_background = 'local_bash', or a
+   *  WebSocket Monitor = 'monitor_ws').
    *  Only these belong in the bg tray. `task_started` is the only event that carries
    *  a reliable `task_type`, so we record the local_bash ids here and gate the later
    *  task_updated/notification/changed events on membership. Subagents ('local_agent')
@@ -270,7 +271,7 @@ export class EventMapper {
   private bgAgentTaskIds = new Set<string>()
   private lastThinkingEmitMs = 0
   private seenUiUuids = new Set<string>()
-  /** tool_use_id + description per local_agent or local_bash task_id, so a task moved to the
+  /** tool_use_id + description per local_agent, local_bash, or monitor_ws task_id, so a task moved to the
    *  background AFTER its task_started (no fresh one fires) can still get a tray handle
    *  from its later task_updated. Cleared on the task's terminal notification. */
   private taskMeta = new Map<string, { toolUseId?: string; description?: string; taskType: string }>()
@@ -612,9 +613,10 @@ export class EventMapper {
         // the foreground turn and are ALREADY shown as Agent tool cards; tracking
         // them here too would double-count them AND fire a spurious completion toast
         // when the subagent finishes. Record the local_bash ids so the later task
-        // events (which lack a reliable task_type) can be gated too.
-        if (env.task_id && env.task_type === 'local_bash') {
-          this.taskMeta.set(env.task_id, { toolUseId: env.tool_use_id, description: env.description, taskType: 'local_bash' })
+        // events (which lack a reliable task_type) can be gated too. A WebSocket Monitor
+        // ('monitor_ws') carries no is_backgrounded and is always background work.
+        if (env.task_id && (env.task_type === 'local_bash' || env.task_type === 'monitor_ws')) {
+          this.taskMeta.set(env.task_id, { toolUseId: env.tool_use_id, description: env.description, taskType: env.task_type })
           // The CLI also registers a foreground shell after a couple of seconds, so it can be moved
           // to the background. It's still the turn's own tool card until that move.
           if (env.is_backgrounded === false) return []
