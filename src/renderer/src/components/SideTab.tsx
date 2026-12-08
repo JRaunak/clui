@@ -8,6 +8,7 @@ import type { RunState } from '../lib/agents'
 import { formatCost } from '../lib/formatCost'
 import { useDelayedFlag } from '../lib/useDelayedFlag'
 import { useTranscriptFind } from '../lib/useTranscriptFind'
+import { settledRecord, sideSpoken } from '../lib/turnEnd'
 import { takeSurfaceFocus } from '../lib/surfaceFocus'
 import { RunAnnounce, Sep, WorkingTail } from './AgentTab'
 import { QueuedMessages, TurnError } from './Chat'
@@ -46,7 +47,6 @@ export function useSideStatus(parent: string | null): SideStatus | null {
 const CAPABILITY = "Reads files and web pages. It can't change anything."
 const ENDED = 'This side chat ended. Hand back what it found, or close it.'
 const HAND_BACK = 'Adds this thread to your message to Claude and closes the side chat.'
-const SPOKEN: Partial<Record<RunState, string>> = { done: 'Side chat answered', failed: 'Side chat answer failed', stopped: 'Side chat answer stopped', interrupted: 'Side chat ended' }
 
 export function SideTab({ handleId }: { handleId: string }): JSX.Element | null {
   const side = useSession((s) => sideFor(s, handleId)?.handleId ?? null)
@@ -85,9 +85,10 @@ function SideBody({ parent, side }: { parent: string; side: string }): JSX.Eleme
   const silent = useDelayedFlag(live && asked && !messages.some((m) => m.role === 'assistant'), 2000)
   // The answer that a cold cache cost, judged on the first one only.
   const firstEnd = cacheMiss ? messages.find((m) => m.role === 'assistant' && m.turnEnd)?.id : undefined
-  const last = messages.findLast((m) => m.turnEnd)
+  const rec = settledRecord(messages)
+  const spoken = useMemo(() => sideSpoken(rec), [rec])
   const announced: RunState =
-    raw === 'idle' ? (last?.turnEnd?.reason?.kind === 'stopped' ? 'stopped' : 'done') : raw === 'starting' && !asked ? 'queued' : SIDE_RUN[raw].state
+    raw === 'idle' ? (rec?.reason?.kind === 'stopped' ? 'stopped' : 'done') : raw === 'starting' && !asked ? 'queued' : SIDE_RUN[raw].state
   const run = phase === 'idle' ? null : SIDE_RUN[phase]
   const at = status ? forkedAt(status.openedAt) : ''
   const showRequest = (): void => document.querySelector<HTMLElement>('[data-ui="side-dock"] [data-ui="gate-title"]')?.focus()
@@ -95,7 +96,7 @@ function SideBody({ parent, side }: { parent: string; side: string }): JSX.Eleme
 
   return (
     <div data-ui="side-tab" className="flex min-h-0 flex-1 flex-col bg-bg">
-      <RunAnnounce state={announced} spoken={SPOKEN} />
+      <RunAnnounce state={announced} spoken={spoken} />
       <GateAnnouncer />
       <InfoRow
         ui="side-info"

@@ -115,3 +115,23 @@ equal(turns.map((t) => t.question).join(), 'kept', 'turns: only a clean, finishe
 
 equal(sideCounts({ openedAt: 0, answers: 1, sources: 1 }), '1 answer · 1 source', 'counts: singular')
 equal(sideCounts({ openedAt: 0, answers: 2, sources: 0 }), '2 answers', 'counts: no sources says nothing about them')
+
+const { settledRecord, sideSpoken } = await import('../src/renderer/src/lib/turnEnd.ts')
+const said = (rec: any, state: 'done' | 'stopped' | 'failed' | 'interrupted' = 'done'): string | undefined => sideSpoken(rec)[state]
+equal(said({ durationMs: 12_000 }), 'Side chat worked for 12s', 'spoken: a normal turn says how long it worked')
+equal(said({ reason: { kind: 'max-turns', limit: 10 }, durationMs: 62_000 }), 'Side chat stopped at the 10-turn limit after 1m 02s, send a message to continue', 'spoken: a turn limit names itself and the way on')
+equal(said({ reason: { kind: 'early', reason: 'x' }, durationMs: 5_000 }), 'Side chat turn ended early after 5s, send a message to continue', 'spoken: an early end says so')
+equal(said({ reason: { kind: 'stopped' }, durationMs: 3_000 }, 'stopped'), 'Side chat stopped by you after 3s', 'spoken: a stop says who and how long')
+equal(said({ reason: { kind: 'stopped' }, durationMs: 400 }, 'stopped'), 'Side chat stopped by you', 'spoken: a stop under a second drops the time')
+equal(said({ reason: { kind: 'failed' }, durationMs: 4_000 }, 'failed'), 'Side chat failed after 4s', 'spoken: a failed turn says how long it ran')
+equal(said(undefined, 'failed'), 'Side chat failed', 'spoken: a startup failure has no record to time')
+equal(said({ durationMs: 12_000 }, 'failed'), 'Side chat failed', "spoken: a failure never borrows the previous turn's line")
+equal(said(undefined), 'Side chat finished', 'spoken: no record says only that it finished')
+equal(said({}), 'Side chat finished', 'spoken: a record with no line says only that it finished')
+equal(said({ durationMs: 12_000 }, 'interrupted'), 'Side chat ended', 'spoken: a quit process says it ended')
+const answered = { role: 'assistant', turnEnd: { durationMs: 12_000 } }
+equal(settledRecord([{ role: 'user' }, answered]), answered.turnEnd, 'spoken: the record of the turn that just ended')
+const stoppedRec = { reason: { kind: 'stopped' as const } }
+equal(settledRecord([answered, { role: 'user', turnEnd: stoppedRec }]), stoppedRec, 'spoken: a stopped prompt is its own record')
+equal(settledRecord([{ role: 'user' }, answered, { role: 'user' }]), undefined, 'spoken: a later prompt with no record (hook-blocked) leaves none')
+equal(said(settledRecord([{ role: 'user' }, answered, { role: 'user' }])), 'Side chat finished', "spoken: so a blocked prompt never speaks the previous turn's time")

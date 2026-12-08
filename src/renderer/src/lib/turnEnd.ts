@@ -1,5 +1,6 @@
 import type { TurnEnd } from '../../../shared/events'
-import type { WokenTask } from '../store'
+import type { TurnRecord, WokenTask } from '../store'
+import type { RunState } from './agents'
 import { formatCost } from './formatCost'
 
 /** `47s` / `1m 03s` / `1h 02m`, shared by the live timers and a finished turn's record. */
@@ -48,6 +49,24 @@ export function turnEndLine(reason: TurnEnd | undefined, durationMs: number | un
     case 'failed':
       return line(`Failed${after}`, 'warn')
   }
+}
+
+/** A turn line as speech: its ` · ` joins become commas. */
+export const spokenLine = (text: string): string => text.replace(/ · (.)/g, (_, c: string) => `, ${c.toLowerCase()}`)
+
+/** The record of the turn that just ended, or none when a later prompt never got one (a hook blocked it). */
+export function settledRecord(messages: readonly { role: string; turnEnd?: TurnRecord }[]): TurnRecord | undefined {
+  const i = messages.findLastIndex((m) => m.turnEnd)
+  return i < 0 || messages.slice(i + 1).some((m) => m.role === 'user') ? undefined : messages[i].turnEnd
+}
+
+/** What the side chat says when it settles, from its last turn record. A failure only borrows the
+ *  record's line when that record is the failure, since a startup failure leaves the previous turn's. */
+export function sideSpoken(rec: TurnRecord | undefined): Partial<Record<RunState, string>> {
+  const line = rec && turnEndLine(rec.reason, rec.durationMs, 0)
+  const text = line && spokenLine(line.text)
+  const said = text ? `Side chat ${text[0].toLowerCase()}${text.slice(1)}` : 'Side chat finished'
+  return { done: said, stopped: said, failed: rec?.reason?.kind === 'failed' ? said : 'Side chat failed', interrupted: 'Side chat ended' }
 }
 
 const VERB: Record<Exclude<WokenTask['status'], 'running'>, string> = { completed: 'finished', failed: 'failed', killed: 'stopped' }

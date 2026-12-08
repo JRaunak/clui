@@ -58,7 +58,7 @@ import { agentKey, agentRefOf, isViewKind, isSvg, kindForPath, restoreKinds, SIN
 import { clean, type Lines, type SurfaceCommand, type SurfaceReply, type SurfaceTarget, type TabFact } from '../../shared/surface-tools'
 import { laysOut } from '../../shared/office'
 import { awaitFound } from './lib/pointedText'
-import { turnEndLine } from './lib/turnEnd'
+import { spokenLine, turnEndLine } from './lib/turnEnd'
 import { suffixes } from './lib/tree'
 import { fileLike, noPreview, presentationOf } from './lib/presentation'
 import { isHtml } from '../../shared/html-view'
@@ -4274,7 +4274,7 @@ export const useSession = create<SessionStore>((set, get) => ({
             // A Send now that landed after the turn's last step cut nothing, so that turn gets its own line.
             const line = e.endReason?.kind === 'cut' ? null : turnEndLine(turnEnd.reason, turnEnd.durationMs, waiting)
             if (e.endReason?.kind === 'cut') patch.statusAnnounce = toggled(CUT_FOR_MESSAGE)
-            else if (line) patch.statusAnnounce = toggled(line.text.replace(/ · (.)/g, (_, c: string) => `, ${c.toLowerCase()}`))
+            else if (line) patch.statusAnnounce = toggled(spokenLine(line.text))
             // Tasks that ended during this turn were this turn's news. A result with no reply of its own
             // (the CLI can open and drop a turn when two tasks end together) leaves them for the next.
             patch.endedTasks = EMPTY_WOKEN
