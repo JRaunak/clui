@@ -280,7 +280,7 @@ export function InstrumentRow({
   const loud = tier === 'loud'
   // Checking says why in its word; needs-you only when the CLI gave a reason, never an invented one.
   const exit = state === 'failed' && tool.isError && tool.name === 'Bash' ? bashExit(tool.result ?? '') : null
-  const failure = exit?.code ? failureReason(exit.rest) || 'No output' : (tool.isError ? failureReason(tool.result ?? '') : errLine) || 'View error'
+  const failure = monitor && !tool.isError ? '' : exit?.code ? failureReason(exit.rest) || 'No output' : (tool.isError ? failureReason(tool.result ?? '') : errLine) || 'View error'
   const reason = state === 'failed' ? failure : state === 'not-run' ? errLine : state === 'needs-you' ? gateReason : ''
   const showReason = !!reason && !open
   const aside = (isSubagent && !!subType) || !!meta
