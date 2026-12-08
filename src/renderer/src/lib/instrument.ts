@@ -52,9 +52,9 @@ export function monitorRowState(tool: ToolCall, needsYou: boolean, checking: boo
   return rec.status === 'killed' && rec.byUser ? 'stopped' : 'ended'
 }
 
-/** "no wakes yet", "1 wake · $0.0040", "3 wakes, 1 shared · $0.02". */
+/** "no wakes yet", "no wakes · $0.0041", "1 wake · $0.0040", "3 wakes, 1 shared · $0.02". */
 export function monitorMeta(rec: MonitorRecord, watching: boolean): string {
-  if (!rec.wakes) return watching ? 'no wakes yet' : 'no wakes'
+  if (!rec.wakes) return rec.costUsd ? `no wakes · ${formatCost(rec.costUsd)}` : watching ? 'no wakes yet' : 'no wakes'
   const shared = rec.sharedWakes ? `, ${rec.sharedWakes} shared` : ''
   return `${rec.wakes} wake${rec.wakes === 1 ? '' : 's'}${shared} · ${formatCost(rec.costUsd)}`
 }

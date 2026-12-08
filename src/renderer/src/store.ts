@@ -2567,24 +2567,31 @@ export function runningMonitorWakes(monitors: Record<string, MonitorRecord>): Wo
 }
 
 /** The monitors a background turn is billed to: the ones its caption names; for a turn the CLI opened
- *  without streaming, the tasks that ended before it, else every running monitor. */
-export function wakeCandidates(woken: WokenTask[] | undefined, ended: WokenTask[], monitors: Record<string, MonitorRecord>): string[] {
+ *  without streaming, the tasks that ended before it, else every running monitor. An ended monitor's
+ *  turn is its end, billed to it but not a wake. */
+export function wakeCandidates(woken: WokenTask[] | undefined, ended: WokenTask[], monitors: Record<string, MonitorRecord>): { id: string; woke: boolean }[] {
   const named = woken ?? (ended.length ? ended : null)
-  if (named) return named.flatMap((t) => (t.kind === 'monitor' && t.id ? [t.id] : []))
-  return Object.keys(monitors).filter((id) => monitors[id].status === 'running')
+  if (named) return named.flatMap((t) => (t.kind === 'monitor' && t.id ? [{ id: t.id, woke: t.status === 'running' }] : []))
+  return Object.keys(monitors).filter((id) => monitors[id].status === 'running').map((id) => ({ id, woke: true }))
 }
 
-/** One wake on each candidate. The stream doesn't say which of several monitors fired, so each
+/** One wake on each woken candidate. The stream doesn't say which of several monitors fired, so each
  *  counts it and marks it shared. */
-export function countWake(monitors: Record<string, MonitorRecord>, ids: string[], usage?: TurnUsage): Record<string, MonitorRecord> {
-  const shared = ids.length > 1 ? 1 : 0
+export function countWake(monitors: Record<string, MonitorRecord>, candidates: { id: string; woke: boolean }[], usage?: TurnUsage): Record<string, MonitorRecord> {
+  const shared = candidates.filter((c) => c.woke).length > 1 ? 1 : 0
   const cost = usage?.costUSD ?? 0
   const estimated = !!usage && isListPriced(usage)
   const next = { ...monitors }
-  for (const id of ids) {
+  for (const { id, woke } of candidates) {
     const r = next[id]
     if (!r) continue
-    next[id] = { ...r, wakes: r.wakes + 1, sharedWakes: r.sharedWakes + shared, costUsd: r.costUsd + cost, estimated: r.estimated || estimated }
+    next[id] = {
+      ...r,
+      wakes: r.wakes + (woke ? 1 : 0),
+      sharedWakes: r.sharedWakes + (woke ? shared : 0),
+      costUsd: r.costUsd + cost,
+      estimated: r.estimated || estimated
+    }
   }
   return next
 }
@@ -4199,8 +4206,8 @@ export const useSession = create<SessionStore>((set, get) => ({
           const host = messages[idx]
           const fresh = host?.role === 'assistant' && !host.turnEnd
           if (e.fromTaskNotification && !e.answersUser) {
-            const ids = wakeCandidates(fresh ? host.wokenBy : undefined, slice.endedTasks, slice.monitors)
-            if (ids.length) patch.monitors = countWake(slice.monitors, ids, e.usage)
+            const candidates = wakeCandidates(fresh ? host.wokenBy : undefined, slice.endedTasks, slice.monitors)
+            if (candidates.length) patch.monitors = countWake(slice.monitors, candidates, e.usage)
           }
           if (fresh) {
             const started = userEnd ? slice.turnStartMs : null

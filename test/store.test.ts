@@ -795,10 +795,15 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   equal(cur().monitors.m1.status, 'completed', 'monitor: the record outlives its task')
   wake({ fromTaskNotification: true })
   equal(wokenLine(cur().messages.at(-1).wokenBy).text, 'Monitor ended: build log', 'monitor: the stream-end wake names the ended monitor')
-  equal(cur().monitors.m1.wakes, 3, 'monitor: and is billed to it')
+  ok(cur().monitors.m1.wakes === 2 && Math.abs(cur().monitors.m1.costUsd - 0.012) < 1e-9, 'monitor: its end turn is billed to it but is no wake')
   equal(cur().monitors.m2.wakes, 1, 'monitor: not to the one still watching')
   st().applyEvent('h1', { type: 'bg-tasks-changed', taskIds: [] })
   equal(cur().monitors.m2.status, 'completed', 'monitor: one dropped from the running snapshot has ended')
+  reset({ busy: false, messages: [{ ...host, tools: [call('m3', 'exit 3')] }] })
+  st().applyEvent('h1', { type: 'bg-task-started', taskId: 't3', toolUseId: 'm3', description: 'sleep', taskType: 'local_bash' })
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't3', status: 'failed' })
+  wake({ fromTaskNotification: true })
+  equal(monitorMeta(cur().monitors.m3, false), 'no wakes · $0.0040', 'monitor: one whose only turn is its end has no wakes but its cost')
   reset({ monitors: { m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } } })
   st().applyEvent('h1', { type: 'process-exit', code: 0 })
   equal(cur().monitors.m.status, 'completed', 'monitor: an exited session stops watching')
@@ -842,9 +847,20 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   equal(notice(), 'Monitor stopped: feed warn', 'monitor: and toasts stopped')
   delete replies.stopTask
 }
-equal(wakeCandidates(undefined, [], { m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }).join(), 'm', 'monitor: a wake with no streamed reply goes to the running monitors')
+equal(wakeCandidates(undefined, [], { m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }).map((c) => `${c.id}:${c.woke}`).join(), 'm:true', 'monitor: a wake with no streamed reply goes to the running monitors')
+{
+  const rec = (status: string): any => ({ taskId: 't', description: 'd', status, startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false })
+  const named = wakeCandidates([{ kind: 'monitor', id: 'a', description: 'a', status: 'running' }, { kind: 'monitor', id: 'b', description: 'b', status: 'running' }, { kind: 'monitor', id: 'c', description: 'c', status: 'completed' }], [], {})
+  equal(named.map((c) => `${c.id}:${c.woke}`).join(), 'a:true,b:true,c:false', 'monitor: a named ended monitor is a candidate that didn\'t wake')
+  const usage = { costUSD: 0.01, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, thinkingTokens: 0, models: [] }
+  const two = countWake({ a: rec('running'), b: rec('running'), c: rec('completed') }, named, usage)
+  ok(two.a.wakes === 1 && two.a.sharedWakes === 1 && two.b.sharedWakes === 1, 'monitor: two woken together still share the wake')
+  ok(two.c.wakes === 0 && two.c.sharedWakes === 0 && two.c.costUsd === 0.01, 'monitor: the ended one takes the cost and no wake')
+  const one = countWake({ a: rec('running'), c: rec('completed') }, [{ id: 'a', woke: true }, { id: 'c', woke: false }], usage)
+  equal(one.a.sharedWakes, 0, 'monitor: an ended monitor in the same turn doesn\'t make the wake shared')
+}
 equal(wakeCandidates(undefined, [{ kind: 'agent', description: 'a', status: 'completed' }], {}).length, 0, 'monitor: a subagent\'s wake is no monitor\'s')
-ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }, ['m'], { costUSD: 1, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, thinkingTokens: 0, models: [{ model: 'x' }] }).m.estimated, 'monitor: an unpriced wake is an estimate')
+ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }, [{ id: 'm', woke: true }], { costUSD: 1, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, thinkingTokens: 0, models: [{ model: 'x' }] }).m.estimated, 'monitor: an unpriced wake is an estimate')
 
 // A turn that launched background work counts it in its footer until it ends.
 {

@@ -1,6 +1,6 @@
 // Boundary: the row-state grammar, tiers, a run's fold plan and sentence, "needs you" matching, and the
 // current-turn derivation that the top-band header renders.
-import { editCountsOf, editMeta, monitorRowState, rowState, needsYouToolIdOf, turnNumberOf, currentTurnAt, browserLabel, summarizeInput, failureReason, bashExit } from '../src/renderer/src/lib/instrument.ts'
+import { editCountsOf, editMeta, monitorMeta, monitorRowState, rowState, needsYouToolIdOf, turnNumberOf, currentTurnAt, browserLabel, summarizeInput, failureReason, bashExit } from '../src/renderer/src/lib/instrument.ts'
 import { formatCost } from '../src/renderer/src/lib/formatCost.ts'
 import { equal } from './support/harness.mjs'
 
@@ -108,6 +108,10 @@ equal(summarizeInput({ skill: 'create-cso-pr', args: '--help' }), 'create-cso-pr
   equal(monitorRowState(mon('ok'), false, false, { ...rec('killed'), byUser: true }), 'stopped', 'monitor row: killed by the user reads stopped')
   equal(monitorRowState(mon('ok'), false, false, rec('killed')), 'ended', 'monitor row: killed by anything else reads ended')
   equal(monitorRowState(mon('ok'), false, false, undefined), 'ended', 'monitor row: no record reads ended')
+  equal(monitorMeta(rec('running'), true), 'no wakes yet', 'monitor meta: watching with nothing billed')
+  equal(monitorMeta(rec('completed'), false), 'no wakes', 'monitor meta: ended with nothing billed')
+  equal(monitorMeta({ ...rec('failed'), costUsd: 0.0041 }, false), 'no wakes · $0.0041', 'monitor meta: an end turn bills with no wake')
+  equal(monitorMeta({ ...rec('running'), wakes: 3, sharedWakes: 1, costUsd: 0.02 }, true), '3 wakes, 1 shared · $0.02', 'monitor meta: wakes, shared and cost')
 }
 
 // SendMessage: the result is JSON with `success`, and a failed send is not an error result. The two success strings
