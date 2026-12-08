@@ -62,7 +62,10 @@ const AUTH_EXACT = new Set([
   // Stream timeouts a user raises for a slow proxy or gateway; outside the CLAUDE_CODE_ prefix.
   'API_TIMEOUT_MS',
   'CLAUDE_STREAM_IDLE_TIMEOUT_MS',
-  'CLAUDE_ENABLE_STREAM_WATCHDOG'
+  'CLAUDE_ENABLE_STREAM_WATCHDOG',
+  'CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS',
+  'CLAUDE_SLOW_FIRST_BYTE_MS',
+  'CLAUDE_ENABLE_BYTE_WATCHDOG'
 ])
 /**
  * Claude keys that are per-session RUNTIME markers, not auth. These must NOT be
