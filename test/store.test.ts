@@ -59,6 +59,8 @@ const slice = (over: Record<string, unknown> = {}): any => ({
   rateLimitAnnounce: '',
   turnTasks: [],
   endedTasks: [],
+  endedRuns: {},
+  droppedWoken: [],
   monitors: {},
   turnStartMs: null,
   annotate: { at: null, note: null },
@@ -1904,6 +1906,13 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   equal(sidePhase({ ...cur(), side: { ready: true } }), 'idle', 'side phase: a stopped turn is not failed')
 }
 
+// The wire fixtures were captured without --include-partial-messages, which Clui always passes, so main's tool calls
+// come from the snapshots here rather than from content_block_start.
+const partials = (env: any): any[] =>
+  env.type === 'assistant' && !env.parent_tool_use_id
+    ? env.message.content.flatMap((b: any) => (b.type === 'tool_use' ? [{ type: 'tool-use-start', id: b.id, name: b.name }, { type: 'tool-use-stop', id: b.id, input: b.input }] : []))
+    : []
+
 // SendMessage (test/fixtures/sendmessage, CLI 2.1.331). A send queued while the agent runs is delivered on a resume
 // under the Agent's id; a send to the finished agent restarts its task under the SendMessage's id. Either way the
 // agent's task, row, notice and stream stay on the Agent call.
@@ -1938,12 +1947,6 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   const between: string[] = []
   let watching = false
   let firstNotice: number | undefined
-  // The fixture was captured without --include-partial-messages, which Clui always passes, so main's tool calls
-  // come from the snapshots here rather than from content_block_start.
-  const partials = (env: any): any[] =>
-    env.type === 'assistant' && !env.parent_tool_use_id
-      ? env.message.content.flatMap((b: any) => (b.type === 'tool_use' ? [{ type: 'tool-use-start', id: b.id, name: b.name }, { type: 'tool-use-stop', id: b.id, input: b.input }] : []))
-      : []
   for (const env of wire) {
     for (const e of [...partials(env), ...m.map(env)]) st().applyEvent('h1', e as any)
     if (env.subtype === 'task_started' && env.tool_use_id === RESUME) {
@@ -1982,6 +1985,76 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
 
   st().applyEvent('h1', { type: 'agent-usage', taskId: TASK, toolUseId: RESUME, toolUses: 9 })
   ok(cur().agentToolUses[AGENT] === 9 && cur().agentToolUses[RESUME] === undefined, 'agent-usage: a resumed run counts under its Agent call', JSON.stringify(cur().agentToolUses))
+}
+
+// Woken turns (test/fixtures/bg-wake-2.1.337.jsonl): a bg Agent, a bg Bash and a Monitor printing "one", "two" then
+// exiting 3. The CLI drains woken turns FIFO: event "one", the Agent's end, event "two", the Bash end (a turn it
+// opened and dropped, so no reply carries it), then the Monitor's end after it had already failed.
+{
+  const { readFileSync } = await import('node:fs')
+  const wire: any[] = readFileSync(new URL('./fixtures/bg-wake-2.1.337.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  reset({ busy: true, messages: [{ id: 'u', role: 'user', text: 'arm', thinking: '', tools: [], blocks: [] }] })
+  const m = new EventMapper()
+  const results: any[] = []
+  // Main's text as the deltas Clui would stream, so a woken turn's snapshot isn't taken for slash-command output.
+  const deltas = (env: any): any[] =>
+    env.type === 'assistant' && !env.parent_tool_use_id
+      ? env.message.content.flatMap((b: any) => (b.type === 'text' ? [{ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: b.text } } }] : []))
+      : []
+  for (const env of wire) {
+    for (const e of [...partials(env), ...deltas(env).flatMap((d) => m.map(d)), ...m.map(env)]) {
+      if (e.type === 'result') results.push(e)
+      st().applyEvent('h1', e as any)
+    }
+  }
+  equal(results.map((r) => r.wokenRunId ?? '-').join(), '-,-,0mxebvyyh-8fbb5953,-,0mxebvyxa-4f950030,0mxebvyxj-ec767b62', 'wake replay: the mapper carries each end turn\'s run')
+  const MON = 'toolu_bdrk_01RaudAVe9dALpkDCdpYiUYr'
+  const replies = cur().messages.filter((x: any) => x.role === 'assistant' && x.turnEnd)
+  const woken = replies.map((x: any) => (x.wokenBy ?? []).map((t: any) => `${t.kind}:${t.status}`).join('+') || '-')
+  equal(woken.join(), '-,monitor:running,agent:completed,monitor:running,command:completed+monitor:failed', "wake replay: each reply names what woke it, the user's own none, and the next reply carries a dropped turn's end")
+  equal(wokenLine(replies[4].wokenBy).text, '2 background tasks ended, 1 failed', 'wake replay: the end turn names the failed monitor and the dropped bash end')
+  const rec = cur().monitors[MON]
+  const cost = (i: number): number => results[i].usage?.costUSD ?? 0
+  equal(rec?.wakes, 2, 'wake replay: both events count as wakes')
+  ok(Math.abs(rec.costUsd - (cost(1) + cost(3) + cost(5))) < 1e-9 && rec.costUsd > 0, 'wake replay: the monitor is billed both events and its end', `${rec.costUsd}`)
+  equal(rec.sharedWakes, 0, 'wake replay: no other monitor shares them')
+  equal(Object.keys(cur().endedRuns).length, 0, 'wake replay: every end turn consumed its run')
+}
+
+// Run ids: an event turn is shared by every monitor still owed a turn; an end turn finds its task results later.
+{
+  const call = (id: string): any => ({ id, name: 'Monitor', input: { description: id }, result: 'Monitor started' })
+  const usage = { costUSD: 0.01, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, thinkingTokens: 0, models: [] }
+  const wake = (over: Record<string, unknown> = {}): void => {
+    st().applyEvent('h1', { type: 'text-delta', text: 'saw it' })
+    st().applyEvent('h1', res({ usage, fromTaskNotification: true, ...over }))
+  }
+  const caption = (): string => wokenLine(cur().messages.at(-1).wokenBy).text
+  reset({ busy: false, messages: [{ id: 'a', role: 'assistant', text: '', thinking: '', tools: [call('m1'), call('m2')], blocks: [], turnEnd: {} }] })
+  st().applyEvent('h1', { type: 'bg-task-started', taskId: 't1', toolUseId: 'm1', description: 'tail', taskType: 'local_bash', runId: 'r1' })
+  st().applyEvent('h1', { type: 'bg-task-started', taskId: 't2', toolUseId: 'm2', description: 'tail', taskType: 'local_bash', runId: 'r2' })
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't1', status: 'completed', runId: 'r1' })
+  wake()
+  equal(caption(), 'Woken by one of 2 monitors', 'runs: an ended monitor whose end turn is queued can still have woken it')
+  ok(cur().monitors.m1.sharedWakes === 1 && cur().monitors.m2.sharedWakes === 1, 'runs: and the wake is shared')
+  wake()
+  wake({ wokenRunId: 'r1' })
+  equal(caption(), 'Monitor ended: m1', 'runs: the end turn found its entry two results after its task ended')
+  ok(cur().monitors.m1.wakes === 2 && Math.abs(cur().monitors.m1.costUsd - 0.03) < 1e-9, 'runs: and is billed as no wake')
+  wake()
+  equal(caption(), 'Woken by monitor: m2', 'runs: once its end turn ran, an ended monitor is no candidate')
+  const billed = cur().monitors.m2.wakes
+  wake({ wokenRunId: 'gone' })
+  equal(caption(), 'Woken by monitor: m2', 'runs: an end turn for a run nobody tracked keeps the guess')
+  ok(cur().monitors.m2.wakes === billed, 'runs: and bills nothing')
+  equal(cur().monitors.m2.wakes, 3, 'runs: and bills no monitor')
+  reset({ endedRuns: { r: { kind: 'command', description: 'd', status: 'completed' } } })
+  st().applyEvent('h1', { type: 'process-exit', code: 0 })
+  equal(Object.keys(cur().endedRuns).length, 0, 'runs: an exit forgets the queued ends')
+  reset({ busy: false, backgroundTasks: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`t${i}`, { taskId: `t${i}`, description: `d${i}`, taskType: 'local_bash', status: 'running', startMs: 0 }])) })
+  for (let i = 0; i < 40; i++) st().applyEvent('h1', { type: 'bg-task-notification', taskId: `t${i}`, status: 'completed', runId: `r${i}` })
+  const kept = Object.keys(cur().endedRuns)
+  ok(kept.length === 32 && kept[0] === 'r8' && kept.at(-1) === 'r39', 'runs: unconsumed ends are capped, oldest out', kept.join())
 }
 
 // On disk (test/fixtures/sendmessage, CLI 2.1.331): a resume's notices carry the total running time, and the last one

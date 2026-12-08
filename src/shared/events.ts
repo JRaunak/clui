@@ -362,6 +362,8 @@ export type DomainEvent =
       messageId?: string
       /** This result answered a message Clui sent, even when a background or peer turn took it in. */
       answersUser?: boolean
+      /** The run of the background task whose end woke this turn (`origin.runId`). A Monitor's event turn has none. */
+      wokenRunId?: string
       /** A message sent mid-turn hasn't been answered yet, so another turn follows this result. */
       sendNowPending?: boolean
       endReason?: TurnEnd
@@ -450,6 +452,8 @@ export type DomainEvent =
       toolUseId?: string
       description: string
       taskType?: string
+      /** The CLI's id for this run of the task; the result of the turn its end wakes names it. */
+      runId?: string
     }
   /** A background task changed state (status: running | completed | killed | …). */
   | {
@@ -467,6 +471,7 @@ export type DomainEvent =
       taskId: string
       status?: string
       summary?: string
+      runId?: string
       /** A subagent's running time summed over every run, so a resume's notice carries the total. */
       durationMs?: number
     }

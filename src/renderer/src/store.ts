@@ -248,6 +248,8 @@ export interface MonitorRecord {
   estimated: boolean
   /** The user pressed Stop on it. The CLI reports a socket close or a timeout as killed too. */
   byUser?: boolean
+  /** Its task's run, which names its end turn. Absent from a CLI that doesn't tag runs. */
+  runId?: string
 }
 
 /** How a finished turn ended, for its footer. Its presence also closes the message, so whatever
@@ -495,6 +497,10 @@ export interface PerSessionState {
   turnTasks: string[]
   /** Tasks that ended since the last result: what a background-woken turn is about. */
   endedTasks: WokenTask[]
+  /** Ended tasks whose wake turn hasn't run, by run id. The CLI queues woken turns, so one can run results later. */
+  endedRuns: Record<string, WokenTask>
+  /** Ends whose woken turn the CLI dropped without a reply, captioned on the next reply. */
+  droppedWoken: WokenTask[]
   /**
    * True once the underlying process has exited for real (NOT an effort respawn,
    * which is swallowed in the main process). The slice is kept so the transcript
@@ -1336,6 +1342,9 @@ const sameGit = (a: GitPathStatus | undefined, b: GitPathStatus): boolean => !!a
 
 const EMPTY_WOKEN: WokenTask[] = []
 const EMPTY_MONITORS: Record<string, MonitorRecord> = {}
+const EMPTY_RUNS: Record<string, WokenTask> = {}
+// An end whose turn never runs would otherwise stay for the session.
+const ENDED_RUNS_CAP = 32
 const EMPTY_CHECKING: Record<string, true> = {}
 
 function withoutKey<T>(rec: Record<string, T>, key: string): Record<string, T> {
@@ -1923,6 +1932,8 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     rateLimitAnnounce: '',
     turnTasks: EMPTY_STRINGS,
     endedTasks: EMPTY_WOKEN,
+    endedRuns: EMPTY_RUNS,
+    droppedWoken: EMPTY_WOKEN,
     exited: false,
     createdMs: o.now,
     lastActivityMs: o.now,
@@ -2559,6 +2570,17 @@ export function runningMonitorWakes(monitors: Record<string, MonitorRecord>): Wo
   return Object.entries(monitors).flatMap(([id, r]) =>
     r.status === 'running' ? [{ kind: 'monitor' as const, id, description: r.description, status: 'running' as const }] : []
   )
+}
+
+/** A Monitor event turn's possible sources: monitors whose end turn hasn't run, since the CLI queues a monitor's
+ *  events ahead of its end. Undefined when the CLI doesn't tag runs. */
+function eventMonitors(monitors: Record<string, MonitorRecord>, endedRuns: Record<string, WokenTask>): WokenTask[] | undefined {
+  const ids = Object.keys(monitors)
+  if (!ids.some((id) => monitors[id].runId)) return undefined
+  return ids.flatMap((id) => {
+    const r = monitors[id]
+    return r.status === 'running' || (r.runId && endedRuns[r.runId]) ? [{ kind: 'monitor' as const, id, description: r.description, status: 'running' as const }] : []
+  })
 }
 
 /** The monitors a background turn is billed to: the ones its caption names; for a turn the CLI opened
@@ -3979,7 +4001,8 @@ export const useSession = create<SessionStore>((set, get) => ({
                 wakes: 0,
                 sharedWakes: 0,
                 costUsd: 0,
-                estimated: false
+                estimated: false,
+                ...(e.runId ? { runId: e.runId } : {})
               }
             }
           }
@@ -4048,12 +4071,11 @@ export const useSession = create<SessionStore>((set, get) => ({
             // A Monitor the user didn't stop ended some other way (its server, its timeout, the model), so it reads as ended.
             const shown = mon && status === 'killed' && !byUser ? 'completed' : status
             const description = rec?.description ?? prev.description
-            patch.endedTasks = [
-              ...slice.endedTasks,
-              mon
-                ? { kind: 'monitor', id: mon, description, status: shown }
-                : { kind: prev.taskType === 'local_agent' ? 'agent' : 'command', description, status }
-            ]
+            const woken: WokenTask = mon
+              ? { kind: 'monitor', id: mon, description, status: shown }
+              : { kind: prev.taskType === 'local_agent' ? 'agent' : 'command', description, status }
+            patch.endedTasks = [...slice.endedTasks, woken]
+            if (e.runId) patch.endedRuns = Object.fromEntries([...Object.entries(slice.endedRuns).slice(1 - ENDED_RUNS_CAP), [e.runId, woken]])
             const kind = mon ? 'Monitor' : prev.taskType === 'local_agent' ? 'Background subagent' : 'Background task'
             // Tone tracks the terminal outcome so a killed or failed task isn't announced as success.
             const verb = shown === 'killed' ? 'stopped' : shown === 'failed' ? 'failed' : mon ? 'ended' : 'finished'
@@ -4200,9 +4222,26 @@ export const useSession = create<SessionStore>((set, get) => ({
             : messages.findLastIndex((m) => m.role === 'user' || (m.role === 'assistant' && !m.hookNotes))
           const host = messages[idx]
           const fresh = host?.role === 'assistant' && !host.turnEnd
+          const ran = e.wokenRunId ? slice.endedRuns[e.wokenRunId] : undefined
+          if (e.wokenRunId && ran) {
+            patch.endedRuns = { ...slice.endedRuns }
+            delete patch.endedRuns[e.wokenRunId]
+          }
+          // The CLI names the cause at the turn's end, which replaces the guess made at its start. An end it names but
+          // Clui never tracked keeps the guess as the caption and bills nothing. A turn the CLI opened and dropped has
+          // no reply to caption, so its cause joins the next reply's, which read it too.
+          let named: WokenTask[] | undefined
           if (e.fromTaskNotification && !e.answersUser) {
-            const candidates = wakeCandidates(fresh ? host.wokenBy : undefined, slice.endedTasks, slice.monitors)
-            if (candidates.length) patch.monitors = countWake(slice.monitors, candidates, e.usage)
+            const cause = e.wokenRunId ? (ran ? [ran] : undefined) : eventMonitors(slice.monitors, slice.endedRuns)
+            if (!e.wokenRunId || ran) {
+              const candidates = wakeCandidates(cause ?? (fresh ? host.wokenBy : undefined), slice.endedTasks, slice.monitors)
+              if (candidates.length) patch.monitors = countWake(slice.monitors, candidates, e.usage)
+            }
+            if (!fresh && ran) patch.droppedWoken = [...slice.droppedWoken, ran]
+            else if (fresh && cause) {
+              named = slice.droppedWoken.length ? [...slice.droppedWoken, ...cause] : cause
+              patch.droppedWoken = EMPTY_WOKEN
+            }
           }
           if (fresh) {
             const started = userEnd ? slice.turnStartMs : null
@@ -4215,7 +4254,7 @@ export const useSession = create<SessionStore>((set, get) => ({
             const { wokenBy, ...rest } = host
             const guessed = !e.fromTaskNotification && !!wokenBy?.every((t) => t.kind === 'monitor' && t.status === 'running')
             messages[idx] = {
-              ...(guessed ? rest : host),
+              ...(named ? { ...rest, ...(named.length ? { wokenBy: named } : {}) } : guessed ? rest : host),
               ...(e.usage ? { usage: e.usage } : {}),
               ...(e.denials?.length ? { denials: e.denials, ...(effectiveMode(slice).mode === 'default' ? { denialsInInteractive: true as const } : {}) } : {}),
               turnEnd
@@ -4273,6 +4312,8 @@ export const useSession = create<SessionStore>((set, get) => ({
           patch.thinkingTokens = null
           patch.compacting = false
           patch.exited = true
+          patch.endedRuns = EMPTY_RUNS
+          patch.droppedWoken = EMPTY_WOKEN
           patch.modStatus = EMPTY_MOD_STATUS
           patch.modelPending = false
           // SIGTERM to the CLI takes its background shells down too, so none is still running.

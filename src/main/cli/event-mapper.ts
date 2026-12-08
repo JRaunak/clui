@@ -152,7 +152,7 @@ interface RawEnvelope {
   /** Origin of a turn's result. `kind:'task-notification'` = a backgrounded subagent's
    *  completion turn (foreground result has origin null). `kind:'peer'` = a cross-session
    *  message woke this session; its sender + body ride here (the only place). Live 2.1.250. */
-  origin?: { kind?: string; name?: string; body?: string; from?: string; senderTaskId?: string; msg_id?: string; fromMode?: string }
+  origin?: { kind?: string; name?: string; body?: string; from?: string; senderTaskId?: string; msg_id?: string; fromMode?: string; runId?: string }
   /** `command_lifecycle` envelope: brackets a peer-triggered turn. `state:'started'` fires
    *  before the autonomous reply streams, 'completed'/'cancelled' at the very end. Clui's
    *  own stdin turns carry no client-supplied uuid, so they never get a lifecycle. */
@@ -162,6 +162,8 @@ interface RawEnvelope {
   // background_tasks_changed}). Verified live: task_id is stable; tasks[] is the
   // authoritative running snapshot; patch carries the status change.
   task_id?: string
+  /** One run of a task: a task-notification result's `origin.runId` names the run whose end woke it. */
+  run_id?: string
   tool_use_id?: string
   description?: string
   task_type?: string
@@ -496,6 +498,7 @@ export class EventMapper {
             // doesn't clear the user's busy or run user-turn side effects.
             fromPeer,
             answersUser,
+            ...(fromTaskNotification && env.origin?.runId ? { wokenRunId: env.origin.runId } : {}),
             sendNowPending: this.sentNow.size > 0,
             denials,
             usage,
@@ -627,7 +630,8 @@ export class EventMapper {
               taskId: env.task_id,
               toolUseId: env.tool_use_id,
               description: env.description ?? 'Background task',
-              taskType: env.task_type
+              taskType: env.task_type,
+              runId: env.run_id
             }
           ]
         }
@@ -669,7 +673,8 @@ export class EventMapper {
               taskId: env.task_id,
               toolUseId: env.tool_use_id,
               description: env.description ?? 'Background subagent',
-              taskType: env.task_type
+              taskType: env.task_type,
+              runId: env.run_id
             }
           ]
         }
@@ -717,7 +722,8 @@ export class EventMapper {
               taskId: env.task_id,
               toolUseId: meta?.toolUseId,
               description: meta?.description ?? (shell ? 'Background task' : 'Background subagent'),
-              taskType: shell ? 'local_bash' : 'local_agent'
+              taskType: shell ? 'local_bash' : 'local_agent',
+              runId: env.run_id
             },
             { type: 'bg-task-updated', taskId: env.task_id, status: env.patch?.status }
           ]
@@ -758,7 +764,8 @@ export class EventMapper {
             taskId: env.task_id as string,
             status: env.status,
             summary: env.summary,
-            durationMs: env.usage?.duration_ms
+            durationMs: env.usage?.duration_ms,
+            runId: env.run_id
           }
         ]
       }
