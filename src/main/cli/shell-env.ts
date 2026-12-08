@@ -59,8 +59,13 @@ const AUTH_EXACT = new Set([
   'NODE_USE_SYSTEM_CA',
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
-  // Stream timeouts a user raises for a slow proxy or gateway; outside the CLAUDE_CODE_ prefix.
+  // Timeouts a user raises for a slow proxy, gateway, command or MCP server; outside the CLAUDE_CODE_ prefix.
   'API_TIMEOUT_MS',
+  'BASH_DEFAULT_TIMEOUT_MS',
+  'BASH_MAX_TIMEOUT_MS',
+  'BASH_DEFAULT_BACKGROUND_TIMEOUT_MS',
+  'MCP_TIMEOUT',
+  'MCP_TOOL_TIMEOUT',
   'CLAUDE_STREAM_IDLE_TIMEOUT_MS',
   'CLAUDE_ENABLE_STREAM_WATCHDOG',
   'CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS',
