@@ -809,7 +809,7 @@ export class ClaudeSession extends EventEmitter {
   private async applyEffort(effort: string): Promise<void> {
     const ok = await this.sendControl('apply_flag_settings', { settings: { effortLevel: effort } })
     if (!ok) {
-      this.emitEvent({ type: 'error', severity: 'info', message: `Live effort change unavailable. Reconnecting to apply "${effort}"…` })
+      this.emitEvent({ type: 'error', severity: 'info', untilInit: true, message: `Live effort change unavailable. Reconnecting to apply "${effort}"…` })
       this.respawnWith()
     }
   }

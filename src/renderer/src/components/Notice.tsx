@@ -51,9 +51,11 @@ export function Notice(): JSX.Element {
       </span>
       {shown && (
         <div data-ui="notice" className="bg-bg">
-          <div className={`flex items-center gap-2 border-b py-1 pl-4 pr-2 text-label text-content ${cls}`}>
-            <Icon className={`h-3.5 w-3.5 shrink-0 ${tint}`} />
-            <span className="flex-1 tabular-nums">{shown.message}</span>
+          {/* Top-aligned so the glyph and buttons stay on a stacked message's first line; the offsets center that
+              18px line in the 28px button row. */}
+          <div className={`flex items-start gap-2 border-b py-1 pl-4 pr-2 text-label text-content ${cls}`}>
+            <Icon className={`mt-[7px] h-3.5 w-3.5 shrink-0 ${tint}`} />
+            <span className="flex-1 whitespace-pre-line py-[5px] tabular-nums">{shown.message}</span>
             {action && (
               <button
                 ref={actionRef}

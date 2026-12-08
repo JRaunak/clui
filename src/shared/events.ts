@@ -484,9 +484,11 @@ export type DomainEvent =
   | {
       type: 'error'
       message: string
-      /** 'info' = transient status (e.g. "Reconnecting…") → top notice/toast, not the
-       *  red in-chat error box. Defaults to error severity when omitted. */
+      /** 'info' = not a failure → the top notice, not the red in-chat error box. Defaults to
+       *  error severity when omitted. */
       severity?: 'error' | 'info'
+      /** A status the next session-init resolves, such as a respawn's reconnect. */
+      untilInit?: true
     }
   /** The CLI is retrying a failed API request (`system/api_retry`). `status` is null for a
    *  connection error with no HTTP response. */

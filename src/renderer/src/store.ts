@@ -719,6 +719,10 @@ export interface Notice {
   action?: NoticeAction
   /** A status the next session-init resolves, such as a respawn's "Reconnecting…". */
   untilInit?: true
+  /** A launch condition the CLI reported once; it stays until dismissed. */
+  advisory?: true
+  /** The advisory an untilInit status covers, shown again when the status clears. */
+  after?: Notice
 }
 
 export interface NoticeAction {
@@ -3793,7 +3797,7 @@ export const useSession = create<SessionStore>((set, get) => ({
           break
         }
         case 'reconnected':
-          clearNotice = true
+          clearNotice = !!state.notice?.untilInit
           break
         case 'model-efforts':
           setLiveEfforts(e.efforts)
@@ -4238,11 +4242,18 @@ export const useSession = create<SessionStore>((set, get) => ({
           break
         }
         case 'error':
-          // An info error is transient status, like "Reconnecting to exit ultracode…" during a
-          // respawn, so it shows as the top notice instead of the in-chat error box. The next
-          // session-init clears it.
+          // An info error isn't a failure, so it shows as the top notice instead of the in-chat error box. A
+          // respawn's status clears at the next init, giving back the advisory it covered, since main never re-sends
+          // a config notice. A launch advisory stays, stacking under any advisory already up (a respawn re-reads
+          // the same stderr) and never covering an error.
           if (e.severity === 'info') {
-            topLevelNotice = { message: e.message, tone: 'warn', untilInit: true }
+            const prev = state.notice
+            const base = prev?.untilInit ? prev.after : prev
+            if (e.untilInit) topLevelNotice = { message: e.message, tone: 'warn', untilInit: true, ...(base?.advisory ? { after: base } : {}) }
+            else if (base?.advisory) {
+              if (!base.message.split('\n').includes(e.message)) topLevelNotice = { ...base, message: `${base.message}\n${e.message}` }
+              else if (prev !== base) topLevelNotice = base
+            } else if (prev?.tone !== 'error') topLevelNotice = { message: e.message, tone: 'warn', advisory: true }
             break
           }
           // A fresh launch that fails before init has its slice dropped on the coming process-exit (the same test
@@ -4322,7 +4333,7 @@ export const useSession = create<SessionStore>((set, get) => ({
       return {
         ...top,
         ...home,
-        ...(topLevelNotice !== null ? { notice: topLevelNotice } : clearNotice ? { notice: null } : {})
+        ...(topLevelNotice !== null ? { notice: topLevelNotice } : clearNotice ? { notice: state.notice?.after ?? null } : {})
       }
     })
     // A turn boundary released a queued message: dispatch it now (async; re-sets busy +

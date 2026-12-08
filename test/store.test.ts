@@ -93,7 +93,7 @@ const st = useSession.getState
 {
   const init = { type: 'session-init', sessionId: 'sess-1', model: 'm', permissionMode: 'default', tools: [], mcpServers: [], cwd: '/tmp/w' } as const
   reset({ sessionId: 'sess-1' })
-  st().applyEvent('h1', { type: 'error', severity: 'info', message: 'Reconnecting to apply "high"…' })
+  st().applyEvent('h1', { type: 'error', severity: 'info', untilInit: true, message: 'Reconnecting to apply "high"…' })
   ok(st().notice?.message === 'Reconnecting to apply "high"…', 'init: the respawn status shows')
   st().applyEvent('h1', init)
   ok(st().notice === null, 'init: it clears the respawn status')
@@ -103,6 +103,48 @@ const st = useSession.getState
   ok(toast !== null, 'init: a task end toasts')
   st().applyEvent('h1', init)
   ok(st().notice === toast, 'init: the toast outlives the turn its task woke')
+}
+
+// A launch advisory outlives the turn's init, stacks under another without repeating, and never covers an error.
+{
+  const init = { type: 'session-init', sessionId: 'sess-1', model: 'm', permissionMode: 'default', tools: [], mcpServers: [], cwd: '/tmp/w' } as const
+  const info = (message: string, untilInit?: true) => st().applyEvent('h1', { type: 'error', severity: 'info', message, ...(untilInit ? { untilInit } : {}) })
+  reset({ sessionId: 'sess-1' })
+  info('Workspace not trusted')
+  st().applyEvent('h1', init)
+  ok(st().notice?.message === 'Workspace not trusted' && st().notice?.advisory === true, 'advisory: survives the next init')
+  info('Unknown model')
+  info('Workspace not trusted')
+  equal(st().notice?.message, 'Workspace not trusted\nUnknown model', 'advisory: a second joins on a new line, a repeat is skipped')
+  reset({ sessionId: 'sess-1' })
+  info('Reconnecting…', true)
+  info('Workspace not trusted')
+  ok(st().notice?.message === 'Workspace not trusted' && st().notice?.advisory === true && !st().notice?.untilInit, 'advisory: takes the slot from a reconnect status')
+  st().applyEvent('h1', init)
+  ok(st().notice?.message === 'Workspace not trusted', 'advisory: the init that would clear the status leaves it')
+  st().applyEvent('h1', { type: 'reconnected' })
+  ok(st().notice?.message === 'Workspace not trusted', 'advisory: a respawn handshake leaves it')
+  useSession.setState({ notice: null })
+  info('Reconnecting…', true)
+  st().applyEvent('h1', { type: 'reconnected' })
+  ok(st().notice === null, 'reconnected: it clears the respawn status')
+  info('Workspace not trusted')
+  info('Reconnecting…', true)
+  ok(st().notice?.untilInit === true, 'advisory: a respawn status covers it')
+  st().applyEvent('h1', { type: 'reconnected' })
+  ok(st().notice?.message === 'Workspace not trusted' && st().notice?.advisory === true, 'advisory: it comes back when the status clears')
+  info('Reconnecting…', true)
+  info('Workspace not trusted')
+  ok(st().notice?.message === 'Workspace not trusted' && !st().notice?.untilInit, 'advisory: a re-read repeat under the status takes the slot back')
+  info('Reconnecting…', true)
+  info('Unknown model')
+  st().applyEvent('h1', init)
+  equal(st().notice?.message, 'Workspace not trusted\nUnknown model', 'advisory: a new one under the status joins the covered one')
+  reset({ sessionId: 'sess-1' })
+  const err = { message: 'Boom', tone: 'error' } as const
+  useSession.setState({ notice: err })
+  info('Workspace not trusted')
+  ok(st().notice === err, 'advisory: an error notice stays')
 }
 
 // An attach or send on a stopped session offers Resume, focused only from the keyboard; a Quick one has nothing to resume.
