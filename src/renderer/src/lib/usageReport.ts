@@ -1,6 +1,8 @@
 /** A parsed usage/cost report. Fields are optional; we render whatever we found. */
 export interface UsageReport {
   cost?: string
+  /** The plugins' share of `cost`, from "Mods' model calls: $x of the total". */
+  modCost?: string
   apiDuration?: string
   wallDuration?: string
   codeChanges?: string
@@ -62,6 +64,7 @@ export function parseUsageReport(text: string): UsageReport | null {
     const key = kv[1].trim().toLowerCase()
     const val = kv[2].trim()
     if (key === 'estimated cost' || key === 'total cost') report.cost = val
+    else if (key === "mods' model calls") report.modCost = /^(.+?)\s+of the total$/.exec(val)?.[1] ?? val
     else if (key === 'total duration (api)') report.apiDuration = val
     else if (key === 'total duration (wall)') report.wallDuration = val
     else if (key === 'total code changes') report.codeChanges = val

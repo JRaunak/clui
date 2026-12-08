@@ -2,9 +2,9 @@
 import { parseUsageReport } from '../src/renderer/src/lib/usageReport.ts'
 import { equal, ok } from './support/harness.mjs'
 
-// 2.1.329's template: "Estimated cost:" leads, and "Mods' model calls:" is an unknown row the card skips.
+// 2.1.337's template: "Estimated cost:" leads; "Mods' model calls:" appears only when plugins spent.
 const current = `Estimated cost:        $1.23
-Mods' model calls:     $0.10 of the total
+Mods' model calls:     $0.0123 of the total
 Total duration (API):  2m 3.4s
 Total duration (wall): 10m 2.0s
 Total code changes:    12 lines added, 3 lines removed
@@ -14,6 +14,8 @@ Prompt cache (main):   14 requests · 92% of input tokens from cache · no misse
 
 const r = parseUsageReport(current)
 equal(r?.cost, '$1.23', 'usage: "Estimated cost:" leads the report and fills the cost')
+equal(r?.modCost, '$0.0123', "usage: the mods' row keeps only the amount")
+equal(parseUsageReport(current.replace(/^Mods'.*\n/m, ''))?.modCost, undefined, "usage: no mods' row, no modCost")
 equal(r?.wallDuration, '10m 2.0s', 'usage: the one-space wall row still parses')
 equal(r?.models[0]?.model, 'claude-sonnet-4-6', 'usage: per-model rows parse')
 equal(r?.promptCache[0]?.segments.length, 3, 'usage: prompt cache segments split')

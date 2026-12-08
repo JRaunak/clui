@@ -126,22 +126,29 @@ export function ContextCard({ report }: { report: ContextReport }): JSX.Element 
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }): JSX.Element {
+type StatProps = { label: string; value: string; note?: string }
+
+function Stat({ label, value, note }: StatProps): JSX.Element {
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-caps uppercase text-faint">{label}</span>
       <span className="font-mono text-sm tabular-nums text-content">{value}</span>
+      {note && <span className="text-meta tabular-nums text-dim">{note}</span>}
     </div>
   )
 }
 
 export function UsageCard({ report }: { report: UsageReport }): JSX.Element {
   const stats = [
-    report.cost && { label: 'Cost', value: report.cost },
+    report.cost && {
+      label: 'Cost',
+      value: report.cost,
+      note: report.modCost && `Includes ${report.modCost} from plugins`
+    },
     report.apiDuration && { label: 'API time', value: report.apiDuration },
     report.wallDuration && { label: 'Wall time', value: report.wallDuration },
     report.codeChanges && { label: 'Code changes', value: report.codeChanges }
-  ].filter(Boolean) as { label: string; value: string }[]
+  ].filter(Boolean) as StatProps[]
 
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border bg-tool">
@@ -151,7 +158,7 @@ export function UsageCard({ report }: { report: UsageReport }): JSX.Element {
       {stats.length > 0 && (
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 px-3.5 py-3 sm:grid-cols-4">
           {stats.map((s) => (
-            <Stat key={s.label} label={s.label} value={s.value} />
+            <Stat key={s.label} {...s} />
           ))}
         </div>
       )}
