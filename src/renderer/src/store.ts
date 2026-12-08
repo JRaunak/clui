@@ -80,6 +80,7 @@ export interface PendingPermission {
   permissionSuggestions?: PermissionSuggestion[]
   decisionReason?: string
   decisionReasonType?: string
+  decisionReasonCode?: string
   blockedPath?: string
   suppressAlwaysAllow?: boolean
   /** Set when a subagent asks: its Agent tool_use id and task description. */
@@ -3778,6 +3779,7 @@ export const useSession = create<SessionStore>((set, get) => ({
               permissionSuggestions: slice.side ? undefined : e.permissionSuggestions,
               decisionReason: e.decisionReason,
               decisionReasonType: e.decisionReasonType,
+              decisionReasonCode: e.decisionReasonCode,
               blockedPath: e.blockedPath,
               suppressAlwaysAllow: slice.side ? true : e.suppressAlwaysAllow,
               agentToolUseId: e.agentToolUseId,

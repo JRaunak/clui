@@ -36,7 +36,7 @@ import { openFileAt, useLinkRoot } from '../lib/openLink'
 import { formatCost } from '../lib/formatCost'
 import { turnEndLine, wokenLine } from '../lib/turnEnd'
 import { isListPriced, type PermissionDenial, type TurnUsage } from '../../../shared/events'
-import { noticeCopy, type NoticeSource } from '../lib/denialNotice'
+import { noticeCopy, noticeGroup, type NoticeSource } from '../lib/denialNotice'
 import { deriveModelInfo } from '../../../shared/settings'
 
 export { summarizeInput } from '../lib/instrument'
@@ -234,12 +234,12 @@ function dedupeDenials(denials: PermissionDenial[]): DeniedRow[] {
   return rows
 }
 
-const NOTICE_ORDER: NoticeSource[] = ['safety', 'classifier', 'rule', undefined]
+const NOTICE_ORDER: NoticeSource[] = ['safety', 'unchecked', 'classifier', 'rule', undefined]
 
 /** One notice per source, since each carries different guidance. The user's own gate Deny gets
  *  none: repeating their answer back reads as if something else intervened. */
 function BlockedActions({ denials, interactive }: { denials: PermissionDenial[]; interactive: boolean }): JSX.Element | null {
-  const groups = NOTICE_ORDER.map((source) => ({ source, denials: denials.filter((d) => d.source === source) })).filter(
+  const groups = NOTICE_ORDER.map((source) => ({ source, denials: denials.filter((d) => noticeGroup(d) === source) })).filter(
     (g) => g.denials.length > 0
   )
   if (!groups.length) return null
@@ -259,7 +259,7 @@ function BlockedActionsNotice({ source, denials, interactive }: { source: Notice
   const rows = dedupeDenials(denials)
   const first = rows[0]
   const { headline, label, hint, reasonInHint } = noticeCopy(source, denials, interactive)
-  const Icon = source === 'safety' || source === 'classifier' ? IconShield : IconShieldOff
+  const Icon = source === 'rule' || !source ? IconShieldOff : IconShield
   return (
     <section className="rounded-r-md border-l-2 border-info bg-info/7 py-[9px] pl-[13px] pr-3" aria-label={label}>
       <button

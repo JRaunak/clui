@@ -1,5 +1,5 @@
 import { CHANGE_REFS, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
-import { turnEndLine, wokenLine } from '../src/renderer/src/lib/turnEnd.ts'
+import { spokenLine, turnEndLine, wokenLine } from '../src/renderer/src/lib/turnEnd.ts'
 import { monitorMeta } from '../src/renderer/src/lib/instrument.ts'
 import { noticeLead } from '../src/renderer/src/lib/refCopy.ts'
 import { activityLine, agentRows, agentRunState, hasAgents, runningAgents, toolUsesOf } from '../src/renderer/src/lib/agents.ts'
@@ -10,7 +10,7 @@ import { HOOKS_TOKEN } from '../src/shared/settings.ts'
 import { sidePhase, sideThreadText, sideTools, sideTurns, unhanded } from '../src/renderer/src/lib/side.ts'
 import { MAX_TEXT_BYTES, toWireAttachment } from '../src/renderer/src/lib/images.ts'
 import { sessionStatusOf } from '../src/renderer/src/lib/sessionStatus.ts'
-import { noticeCopy } from '../src/renderer/src/lib/denialNotice.ts'
+import { askedBecause, noticeCopy } from '../src/renderer/src/lib/denialNotice.ts'
 import { EventMapper } from '../src/main/cli/event-mapper.ts'
 import { compactPoint, compactStage, compactSuggestion, contextFillTone, suggestAt } from '../src/renderer/src/lib/compaction.ts'
 import { parseTokens } from '../src/renderer/src/lib/formatTokens.ts'
@@ -933,6 +933,11 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   equal(turnEndLine({ kind: 'stopped' }, 999, 0)?.text, 'Stopped by you', 'turn end: under a second says no duration')
   equal(turnEndLine(undefined, 999, 0)?.text, 'Worked for 0s', 'turn end: a completed turn keeps its duration')
   ok(turnEndLine({ kind: 'cut' }, undefined, 0)?.text === 'Stopped for your message', 'turn end: a cut with no duration')
+  const unchecked = turnEndLine({ kind: 'unchecked', count: 1, detail: 'Auto mode could not check Bash.' }, 12000, 0)
+  ok(unchecked?.text === "Worked for 12s · 1 action not checked" && unchecked.glyph === 'warn' && unchecked.title.endsWith('\nAuto mode could not check Bash.'), 'turn end: unchecked, one, with its detail on hover')
+  equal(spokenLine(unchecked?.text ?? ''), "Worked for 12s, 1 action not checked", 'turn end: unchecked reads as a sentence')
+  equal(turnEndLine({ kind: 'unchecked', count: 3 }, 2000, 0)?.text, "Worked for 2s · 3 actions not checked", 'turn end: unchecked, several')
+  equal(turnEndLine({ kind: 'unchecked', count: 0 }, undefined, 0)?.text, "Some actions weren't checked", 'turn end: unchecked, no count or duration')
   ok(wokenLine([{ kind: 'command', description: 'npm test', status: 'failed' }]).text === 'Background command failed: npm test', 'woken: one command')
   ok(wokenLine([{ kind: 'agent', description: 'a', status: 'completed' }, { kind: 'agent', description: 'b', status: 'failed' }]).text === '2 background tasks ended, 1 failed', 'woken: several, one failed')
 }
@@ -1902,8 +1907,23 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   equal(noticeCopy('safety', [d(tokens)], false).hint, 'To approve it yourself, switch to Interactive, then ask Claude to try again. Some actions stay blocked in every mode.', 'safety notice: outside Interactive the switch advice hedges')
   equal(noticeCopy('safety', [d(), d()], false).headline, '2 actions stopped by a safety check', 'safety notice: the count headline')
   ok(!/Interactive/.test(noticeCopy('safety', [d(), d()], true).hint ?? ''), 'safety notice: never advises Interactive inside Interactive')
-  equal(noticeCopy('classifier', [d()], true).hint, 'To approve it yourself, switch to Interactive, then ask Claude to try again.', 'classifier notice: copy unchanged')
+  equal(noticeCopy('classifier', [d()], false).hint, 'To approve it yourself, switch to Interactive, then ask Claude to try again.', 'classifier notice: outside Interactive it offers the switch')
+  equal(noticeCopy('classifier', [d()], true).hint, 'Ask Claude to try again.', 'classifier notice: in Interactive a retry asks you, so no switch')
   ok(!noticeCopy('rule', [d()], false).hint, 'rule notice: still no hint')
+  const u = (unchecked?: 'no_check_in_session' | 'no_verdict', code?: string): any => ({ toolName: 'Bash', input: {}, source: 'classifier', unchecked, code })
+  equal(noticeCopy('unchecked', [u('no_check_in_session')], true).hint, "Adaptive mode's check isn't running in this session. Ask Claude to try again.", 'unchecked notice: in Interactive no switch')
+  equal(noticeCopy('unchecked', [u('no_verdict')], true).hint, "Adaptive mode's check gave no answer, which isn't a judgment that it's unsafe. Ask Claude to try again.", 'unchecked notice: no verdict, in Interactive')
+  equal(noticeCopy('unchecked', [u('no_verdict')], false).headline, "1 action not checked, so it didn't run", 'unchecked notice: one')
+  equal(noticeCopy('unchecked', [u('no_verdict'), u()], false).headline, "2 actions not checked, so they didn't run", 'unchecked notice: several')
+  equal(noticeCopy('unchecked', [u()], false).label, "Actions Adaptive mode couldn't check", 'unchecked notice: label')
+  equal(noticeCopy('unchecked', [u('no_check_in_session')], false).hint, "Adaptive mode's check isn't running in this session. To approve it yourself, switch to Interactive, then ask Claude to try again.", 'unchecked notice: not running')
+  equal(noticeCopy('unchecked', [u(undefined, 'auto_mode_no_check_in_session'), u(undefined, 'auto_mode_stop_no_check_in_session')], false).hint, "Adaptive mode's check isn't running in this session. To approve them yourself, switch to Interactive, then ask Claude to try again.", 'unchecked notice: not running, by code, plural')
+  equal(noticeCopy('unchecked', [u(undefined, 'auto_mode_stop_no_verdict')], false).hint, "Adaptive mode's check gave no answer, which isn't a judgment that it's unsafe. Ask Claude to try again, or switch to Interactive to approve it yourself.", 'unchecked notice: no answer')
+  equal(noticeCopy('unchecked', [u('no_verdict'), u(undefined, 'auto_mode_stop_no_result_for_calls')], false).hint, "Adaptive mode's check gave no answer, which isn't a judgment that they're unsafe. Ask Claude to try again, or switch to Interactive to approve them yourself.", 'unchecked notice: no answer, plural')
+  equal(noticeCopy('unchecked', [u('no_verdict'), u('no_check_in_session')], false).hint, "This isn't a judgment that they're unsafe. To approve them yourself, switch to Interactive, then ask Claude to try again.", 'unchecked notice: mixed')
+  equal(askedBecause('plan_ask_no_auto_mode_verdict'), "Plan Mode's automatic check gave no answer on this action. That isn't a judgment that it's unsafe.", 'gate: plan no-verdict reason')
+  equal(askedBecause('org_ask_ceiling'), "Your organization's policy asks for approval on this tool.", 'gate: org ceiling reason')
+  ok(askedBecause('auto_mode_stop_no_verdict') === undefined && askedBecause(undefined) === undefined, 'gate: other codes keep the CLI text')
 }
 
 // The store fixes the turn's mode with its denials, so a later switch doesn't reword the notice.

@@ -7,6 +7,7 @@ import { diveInto } from '../../lib/dive'
 import { viaOf } from '../../lib/motion'
 import { getStage, SPLIT_MIN } from '../../lib/stage'
 import { highlightOf } from '../../lib/toolHighlight'
+import { askedBecause } from '../../lib/denialNotice'
 import { PERMISSION_MODE_LABELS, PERMISSION_MODE_DESCRIPTIONS } from '../../../../shared/settings'
 import type { PermissionModeChoice } from '../../../../shared/ipc'
 import type { PermissionSuggestion } from '../../../../shared/events'
@@ -42,7 +43,7 @@ export function PermissionGate({
   }
   // Session-scoped mode switch. setPermissionMode is per-session, so a project- or
   // user-scoped suggestion would under-apply.
-  const suggestion = copy || request.suppressAlwaysAllow ? null : pickModeSuggestion(request.permissionSuggestions)
+  const suggestion = copy || request.suppressAlwaysAllow || request.decisionReasonCode === 'org_ask_ceiling' ? null : pickModeSuggestion(request.permissionSuggestions)
   const allowAndSwitch = (): void => {
     void respond({ requestId: request.requestId, behavior: 'allow', updatedInput: request.input }, side)
     if (suggestion) void setPermissionMode(suggestion.mode)
@@ -52,6 +53,7 @@ export function PermissionGate({
   const allowLabel = copy ? copy.allowLabel : side ? 'Allow once' : !suggestion ? 'Allow' : armed ? `Allow & switch to ${suggestion.label}` : 'Allow once'
   const sessionMode = useActive((s) => s?.permissionMode ?? null)
   const reason = request.decisionReason?.trim()
+  const coded = askedBecause(request.decisionReasonCode)
   const sourceId = useId()
   const fromSubagent = !!(request.agentToolUseId || request.agentDescription)
 
@@ -68,7 +70,7 @@ export function PermissionGate({
       }
       source={fromSubagent && <SubagentSource id={sourceId} request={request} />}
       count={count}
-      describedBy={[fromSubagent && sourceId, reason && 'permission-reason'].filter(Boolean).join(' ') || undefined}
+      describedBy={[fromSubagent && sourceId, (reason || coded) && 'permission-reason'].filter(Boolean).join(' ') || undefined}
       footer={
         <>
           {suggestion && (
@@ -107,9 +109,10 @@ export function PermissionGate({
         </div>
       ) : (
         <div className="pb-1">
-          {reason && (
+          {(reason || coded) && (
             <PermissionReason
               reason={reason}
+              coded={coded}
               safetyCheck={request.decisionReasonType === 'safetyCheck'}
               bypass={sessionMode === 'bypassPermissions'}
               blockedPath={shownPath(request) ? undefined : request.blockedPath}
@@ -215,11 +218,13 @@ export function GateCheckbox({
 
 function PermissionReason({
   reason,
+  coded,
   safetyCheck,
   bypass,
   blockedPath
 }: {
-  reason: string
+  reason?: string
+  coded?: string
   safetyCheck: boolean
   bypass: boolean
   blockedPath?: string
@@ -230,11 +235,12 @@ function PermissionReason({
       <div className="mt-0.5 break-all font-mono text-code text-content">{blockedPath}</div>
     </div>
   )
-  if (!safetyCheck) {
+  if (!safetyCheck || !reason) {
     return (
       <div id="permission-reason" className="mb-3 text-ui">
         <span className="text-dim">Asked because: </span>
-        <span className="whitespace-pre-wrap break-words text-content">{reason}</span>
+        <span className="whitespace-pre-wrap break-words text-content">{coded ?? reason}</span>
+        {coded && reason && reason !== coded && <div className="whitespace-pre-wrap break-words text-dim">{reason}</div>}
         {path}
       </div>
     )

@@ -5,7 +5,7 @@
  * defensive: an unknown envelope maps to nothing rather than throwing, so CLI version
  * drift skips the envelope instead of crashing the app.
  */
-import { normalizeSlashCommands, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, workflowProgressOf } from '../../shared/events'
+import { normalizeSlashCommands, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
 import { contextWindowForModel, deriveModelInfo } from '../../shared/settings'
 
 type ModelUsage = Record<
@@ -63,6 +63,7 @@ interface RawEnvelope {
     permission_suggestions?: PermissionSuggestion[]
     decision_reason?: string
     decision_reason_type?: string
+    decision_reason_code?: string
     blocked_path?: string
     suppress_always_allow_rule?: boolean
     /** The asking subagent's task_id, absent when the main session asks. */
@@ -145,10 +146,13 @@ interface RawEnvelope {
   /** Usage since the previous result. Unlike modelUsage, it never carries a resumed session's earlier total. */
   model_usage_since_last_result?: ModelUsage
   /** Every tool call denied this turn, whoever denied it. */
-  permission_denials?: Array<{ tool_name?: string; tool_use_id?: string; tool_input?: unknown }>
+  permission_denials?: Array<{ tool_name?: string; tool_use_id?: string; tool_input?: unknown; auto_mode_unchecked?: string }>
+  /** The CLI stopped the turn at a permission check it couldn't run. */
+  stopped_by_permission_check?: boolean
   // system/permission_denied, which fires before the errored tool_result. The gate's Deny emits none.
   decision_reason_type?: string
   decision_reason?: string
+  decision_reason_code?: string
   /** Origin of a turn's result. `kind:'task-notification'` = a backgrounded subagent's
    *  completion turn (foreground result has origin null). `kind:'peer'` = a cross-session
    *  message woke this session; its sender + body ride here (the only place). Live 2.1.250. */
@@ -295,7 +299,7 @@ export class EventMapper {
   /** Every uuid Clui stamped, so their command_lifecycle frames aren't read as a peer's. */
   private stamped = new Set<string>()
   /** This turn's permission_denied attributions by tool_use_id, joined into the result's denials. */
-  private deniedBy = new Map<string, Pick<PermissionDenial, 'source' | 'reason'>>()
+  private deniedBy = new Map<string, Pick<PermissionDenial, 'source' | 'reason' | 'code'>>()
   /** This turn's open gate requests, request_id to tool_use_id. A gated call the result lists as
    *  denied with no permission_denied event was refused by the user: the gate's Deny is the only
    *  denial that emits none. A withdrawn request leaves, since nobody answered it. */
@@ -841,7 +845,8 @@ export class EventMapper {
         if (env.tool_use_id) {
           this.deniedBy.set(env.tool_use_id, {
             source: sourceOf(env.decision_reason_type),
-            ...(env.decision_reason ? { reason: env.decision_reason } : {})
+            ...(env.decision_reason ? { reason: env.decision_reason } : {}),
+            ...(env.decision_reason_code ? { code: env.decision_reason_code } : {})
           })
         }
         return []
@@ -1060,6 +1065,7 @@ export class EventMapper {
     const gated = new Set(this.gated.values())
     return raw.map((d) => {
       const denial: PermissionDenial = { toolName: d.tool_name ?? 'a tool', input: d.tool_input }
+      if (isUnchecked(d.auto_mode_unchecked)) denial.unchecked = d.auto_mode_unchecked
       if (!d.tool_use_id) return denial
       const by = this.deniedBy.get(d.tool_use_id) ?? (gated.has(d.tool_use_id) ? { source: 'you' as const } : undefined)
       return by ? { ...denial, ...by } : denial
@@ -1084,6 +1090,7 @@ export class EventMapper {
           permissionSuggestions: req.permission_suggestions,
           decisionReason: req.decision_reason,
           decisionReasonType: req.decision_reason_type,
+          decisionReasonCode: req.decision_reason_code,
           blockedPath: req.blocked_path,
           suppressAlwaysAllow: req.suppress_always_allow_rule,
           agentToolUseId: agent?.toolUseId,
@@ -1134,6 +1141,10 @@ function sourceOf(type: string | undefined): DenialSource {
   return type === 'safetyCheck' ? 'safety' : type === 'classifier' ? 'classifier' : 'rule'
 }
 
+const UNCHECKED_TAG = ' [auto_mode_unchecked]'
+
+const isUnchecked = (v: unknown): v is UncheckedKind => v === 'no_check_in_session' || v === 'no_verdict'
+
 /** An unknown reason on an error result stays a failure, so a new kind of failure still shows its box. */
 function turnEndOf(env: RawEnvelope, stoppedByUser: boolean, cutForMessage: boolean): TurnEnd | undefined {
   const reason = env.terminal_reason
@@ -1148,6 +1159,13 @@ function turnEndOf(env: RawEnvelope, stoppedByUser: boolean, cutForMessage: bool
   if (reason === 'budget_exhausted' || env.subtype === 'error_max_budget_usd') {
     const usd = /\$(\d+(?:\.\d+)?)/.exec(detail)
     return { kind: 'budget', limit: usd ? Number(usd[1]) : undefined }
+  }
+  // 2.1.337's schema, not yet seen live: auto mode couldn't check some calls, so the CLI marks a
+  // finished turn as an error, or a turn it stopped there as error_during_execution. Not a failure: Claude's reply stands.
+  if (env.is_error && (env.subtype === 'success' || env.stopped_by_permission_check)) {
+    const count = env.permission_denials?.filter((d) => isUnchecked(d.auto_mode_unchecked)).length ?? 0
+    const tagged = env.errors?.find((e): e is string => typeof e === 'string' && e.endsWith(UNCHECKED_TAG))
+    if (count || tagged) return { kind: 'unchecked', count, ...(tagged ? { detail: tagged.slice(0, -UNCHECKED_TAG.length) } : {}) }
   }
   if (reason && reason !== 'completed' && (EARLY_ENDS.has(reason) || !env.is_error)) return { kind: 'early', reason }
   return env.is_error ? { kind: 'failed' } : undefined

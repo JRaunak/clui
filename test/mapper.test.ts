@@ -905,6 +905,52 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   equal(after[0]?.source, 'safety', "mapper: a bg result doesn't wipe the user turn's join")
 }
 
+// Auto mode couldn't check a call (2.1.337 schema, unseen live): the denial carries its code or the
+// result's auto_mode_unchecked, and the rewritten success-but-error result ends 'unchecked', not 'failed'.
+{
+  const { noticeGroup } = await import('../src/renderer/src/lib/denialNotice.ts')
+  const codes = ['auto_mode_no_check_in_session', 'auto_mode_stop_no_check_in_session', 'auto_mode_stop_no_result_for_calls', 'auto_mode_stop_no_verdict']
+  const m = new EventMapper()
+  const evs = feed(m, [
+    ...codes.map((code, i) => ({ type: 'system', subtype: 'permission_denied', tool_use_id: `c${i}`, decision_reason_type: 'classifier', decision_reason_code: code })),
+    { type: 'system', subtype: 'permission_denied', tool_use_id: 'j', decision_reason_type: 'classifier', decision_reason: 'Looks destructive' },
+    {
+      type: 'result',
+      subtype: 'success',
+      is_error: true,
+      session_id: 's',
+      result: "Here's what I did.",
+      errors: ['Auto mode could not check some actions Claude tried, so they did not run: Bash. Try again. [auto_mode_unchecked]'],
+      permission_denials: [
+        ...codes.map((_, i) => ({ tool_name: 'Bash', tool_use_id: `c${i}`, tool_input: { command: `c${i}` } })),
+        { tool_name: 'Bash', tool_use_id: 'j', tool_input: { command: 'j' } },
+        { tool_name: 'Bash', tool_use_id: 'u', tool_input: { command: 'u' }, auto_mode_unchecked: 'no_verdict' },
+        { tool_name: 'Bash', tool_use_id: 'x', tool_input: { command: 'x' }, auto_mode_unchecked: 'bogus' }
+      ]
+    }
+  ])
+  const res = evs.find((e) => e.type === 'result')
+  const by = Object.fromEntries(res.denials.map((x: any) => [x.input.command, x]))
+  ok(codes.every((code, i) => by[`c${i}`].code === code && noticeGroup(by[`c${i}`]) === 'unchecked'), 'mapper: every auto_mode code groups as unchecked, never classifier')
+  ok(by.j.source === 'classifier' && !by.j.code && noticeGroup(by.j) === 'classifier' && by.j.reason === 'Looks destructive', 'mapper: a judged classifier denial is unchanged')
+  ok(by.u.unchecked === 'no_verdict' && noticeGroup(by.u) === 'unchecked', "mapper: the result's auto_mode_unchecked joins the denial")
+  ok(!('unchecked' in by.x), 'mapper: an unknown auto_mode_unchecked value is dropped')
+  equal(JSON.stringify(res.endReason), JSON.stringify({ kind: 'unchecked', count: 1, detail: 'Auto mode could not check some actions Claude tried, so they did not run: Bash. Try again.' }), 'mapper: the rewritten result ends unchecked with its count and detail')
+  ok(!evs.some((e) => e.type === 'error'), 'mapper: an unchecked end gets no red box')
+
+  const tagOnly = feed(new EventMapper(), [{ type: 'result', subtype: 'success', is_error: true, session_id: 's', errors: ['x [auto_mode_unchecked]'] }])
+  equal(JSON.stringify(tagOnly[0].endReason), JSON.stringify({ kind: 'unchecked', count: 0, detail: 'x' }), 'mapper: the tag alone ends unchecked with count 0')
+  const stopped = feed(new EventMapper(), [{ type: 'result', subtype: 'error_during_execution', is_error: true, stopped_by_permission_check: true, session_id: 's', errors: ['x [auto_mode_unchecked]'], permission_denials: [{ tool_name: 'Bash', tool_use_id: 'b', auto_mode_unchecked: 'no_check_in_session' }] }])
+  equal(JSON.stringify(stopped[0].endReason), JSON.stringify({ kind: 'unchecked', count: 1, detail: 'x' }), 'mapper: a turn stopped at an unrunnable check ends unchecked too')
+  const halted = feed(new EventMapper(), [{ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 's', errors: ['x [auto_mode_unchecked]'] }])
+  ok(halted[0].endReason?.kind !== 'unchecked', 'mapper: an execution error without the permission-check flag is not unchecked')
+  const plain = feed(new EventMapper(), [{ type: 'result', subtype: 'success', is_error: true, session_id: 's', result: 'boom', errors: ['boom'] }])
+  ok(plain[0].endReason?.kind === 'failed' && plain.some((e) => e.type === 'error'), 'mapper: a plain is_error result still fails')
+
+  const [gate] = feed(new EventMapper(), [{ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: {}, decision_reason_code: 'org_ask_ceiling' } }])
+  equal(gate.decisionReasonCode, 'org_ask_ceiling', 'mapper: can_use_tool carries decision_reason_code')
+}
+
 // init's mcp_servers (shape verified on 2.1.319) reaches session-init as name + status; junk entries drop.
 {
   const m = new EventMapper()

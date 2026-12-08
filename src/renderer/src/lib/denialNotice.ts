@@ -1,7 +1,28 @@
-import type { DenialSource, PermissionDenial } from '../../../shared/events'
+import type { DenialSource, PermissionDenial, UncheckedKind } from '../../../shared/events'
 import { PERMISSION_MODE_LABELS } from '../../../shared/settings'
 
-export type NoticeSource = Exclude<DenialSource, 'you'> | undefined
+export type NoticeSource = Exclude<DenialSource, 'you'> | 'unchecked' | undefined
+
+const UNCHECKED_CODES = new Map<string, UncheckedKind>([
+  ['auto_mode_no_check_in_session', 'no_check_in_session'],
+  ['auto_mode_stop_no_check_in_session', 'no_check_in_session'],
+  ['auto_mode_stop_no_verdict', 'no_verdict'],
+  ['auto_mode_stop_no_result_for_calls', 'no_verdict']
+])
+
+const uncheckedOf = (d: PermissionDenial): UncheckedKind | undefined => d.unchecked ?? (d.code ? UNCHECKED_CODES.get(d.code) : undefined)
+
+/** Which notice a denial joins. A call auto mode couldn't check was never judged, so it never
+ *  reads as the classifier holding it back. */
+export const noticeGroup = (d: PermissionDenial): DenialSource | 'unchecked' | undefined => (uncheckedOf(d) ? 'unchecked' : d.source)
+
+/** The gate's "Asked because" text for a decision_reason_code with copy of its own. */
+export const askedBecause = (code: string | undefined): string | undefined =>
+  code === 'plan_ask_no_auto_mode_verdict'
+    ? `${PERMISSION_MODE_LABELS.plan}'s automatic check gave no answer on this action. That isn't a judgment that it's unsafe.`
+    : code === 'org_ask_ceiling'
+      ? "Your organization's policy asks for approval on this tool."
+      : undefined
 
 /** A safety denial never says whether its path is protected in every mode or only needs the user's
  *  approval (2.1.329). Interactive prompts for the second kind instead of denying it, so a safety
@@ -27,8 +48,27 @@ export function noticeCopy(
       return {
         headline: `${count} held back by ${PERMISSION_MODE_LABELS.auto} mode`,
         label: `Actions held back by ${PERMISSION_MODE_LABELS.auto} mode`,
-        hint: `To approve ${one ? 'it' : 'them'} yourself, ${switchTo}`
+        hint: interactive ? 'Ask Claude to try again.' : `To approve ${one ? 'it' : 'them'} yourself, ${switchTo}`
       }
+    case 'unchecked': {
+      const it = one ? 'it' : 'them'
+      const its = one ? "it's" : "they're"
+      const auto = PERMISSION_MODE_LABELS.auto
+      const kinds = new Set(denials.map(uncheckedOf))
+      const kind = kinds.size === 1 ? [...kinds][0] : undefined
+      // Already in Interactive, a retry asks the user, so there's no mode to switch to.
+      const retry = interactive ? 'Ask Claude to try again.' : `To approve ${it} yourself, ${switchTo}`
+      return {
+        headline: `${count} not checked, so ${one ? 'it' : 'they'} didn't run`,
+        label: `Actions ${auto} mode couldn't check`,
+        hint:
+          kind === 'no_check_in_session'
+            ? `${auto} mode's check isn't running in this session. ${retry}`
+            : kind === 'no_verdict'
+              ? `${auto} mode's check gave no answer, which isn't a judgment that ${its} unsafe. ${interactive ? retry : `Ask Claude to try again, or switch to ${PERMISSION_MODE_LABELS.default} to approve ${it} yourself.`}`
+              : `This isn't a judgment that ${its} unsafe. ${retry}`
+      }
+    }
     case 'rule':
       return { headline: `${count} blocked by your permission settings`, label: 'Actions blocked by your permission settings' }
     default:

@@ -48,6 +48,11 @@ export function turnEndLine(reason: TurnEnd | undefined, durationMs: number | un
       return line(`Turn ended early${after}`, 'stop', { cont: true, detail: reason.reason })
     case 'failed':
       return line(`Failed${after}`, 'warn')
+    case 'unchecked': {
+      const n = reason.count
+      const ran = n ? `${n} action${n === 1 ? '' : 's'} not checked` : "Some actions weren't checked"
+      return line(d ? `Worked for ${d} · ${ran}` : ran, 'warn', { detail: reason.detail })
+    }
   }
 }
 

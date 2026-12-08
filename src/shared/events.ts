@@ -99,7 +99,14 @@ export interface PermissionDenial {
   source?: DenialSource
   /** The CLI's decision_reason, verbatim. The envelope's `message` is written for the model, never shown. */
   reason?: string
+  /** permission_denied's decision_reason_code. */
+  code?: string
+  /** Why auto mode couldn't check the call, from the result's permission_denials. */
+  unchecked?: UncheckedKind
 }
+
+/** Auto mode couldn't check a call, so it didn't run. Not a verdict that it was unsafe. */
+export type UncheckedKind = 'no_check_in_session' | 'no_verdict'
 
 /** One model's slice of a turn's usage (a turn can span models via subagents/switches). */
 export interface TurnUsageModel {
@@ -139,6 +146,8 @@ export type TurnEnd =
   | { kind: 'budget'; limit?: number }
   | { kind: 'early'; reason: string }
   | { kind: 'failed' }
+  /** Auto mode couldn't check some calls. `count` is 0 when only the error text said so. */
+  | { kind: 'unchecked'; count: number; detail?: string }
 
 /** The CLI's `rate_limit_event` info, narrowed to what the banner reads. `resetsAt` is epoch seconds. */
 export interface RateLimit {
@@ -394,6 +403,7 @@ export type DomainEvent =
       permissionSuggestions?: PermissionSuggestion[]
       decisionReason?: string
       decisionReasonType?: string
+      decisionReasonCode?: string
       blockedPath?: string
       suppressAlwaysAllow?: boolean
       /** Set when a subagent asks: its Agent tool_use id (opens its transcript) and task description. */
