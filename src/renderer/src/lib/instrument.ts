@@ -36,6 +36,7 @@ export function rowState(tool: ToolCall, needsYou: boolean, checking = false): R
   // Checked before isError: a call auto mode held back carries an error result but never ran.
   if (tool.notRun) return 'not-run'
   if (tool.stopped) return 'stopped'
+  if (tool.ended) return 'ended'
   if (tool.isError) return 'failed'
   const sent = tool.name === 'SendMessage' ? sendResultOf(tool.result) : null
   if (sent) return sent.ok ? 'sent' : 'failed'

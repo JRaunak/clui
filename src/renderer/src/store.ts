@@ -346,6 +346,8 @@ export interface ToolCall {
   notRun?: boolean
   /** A Stop or Send now ended the call while it ran. */
   stopped?: boolean
+  /** Rebuilt from disk with no result: the process ended under the call, for whatever reason. */
+  ended?: boolean
   /** Live: when its result arrived. */
   endMs?: number
   /** Agent/Task calls: launched in the background; the message count when its completion notice came; how long it
@@ -2142,7 +2144,8 @@ async function beginSession(
         turnEnd: m.stopped ? { reason: { kind: 'stopped' as const }, durationMs: m.durationMs } : m.role === 'assistant' ? { durationMs: m.durationMs } : undefined,
         text: m.text,
         thinking: m.thinking,
-        tools: m.tools.map((tc) => ({ ...tc })),
+        // The CLI saves no result for a call its process ended under, whatever ended it.
+        tools: m.tools.map((tc) => (tc.result === undefined ? { ...tc, result: '', ended: true } : { ...tc })),
         // Rebuilt-from-disk: no ordered blocks → MessageView falls back to the
         // text-then-tools layout (ordering within a resumed turn isn't preserved
         // in the transcript, and it's display-only history anyway).

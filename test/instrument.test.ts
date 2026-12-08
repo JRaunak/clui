@@ -10,6 +10,7 @@ const msg = (id: string, role: 'user' | 'assistant' | 'peer', text = '', extra: 
 
 equal(rowState(tool({}), false), 'running', 'row: unresolved foreground tool is running')
 equal(rowState(tool({}), true), 'needs-you', 'row: a pending permission wins over running')
+equal(rowState(tool({ result: '', ended: true }), false), 'ended', 'row: a reopened call its process ended under reads ended, not stopped')
 equal(rowState(tool({ input: { run_in_background: true } }), false), 'launching', 'row: unresolved backgrounded tool is launching')
 equal(rowState(tool({ name: 'Workflow', result: 'ok' }), false), 'launched', 'row: a finished Workflow reads launched')
 equal(rowState(tool({ name: 'Agent', input: { run_in_background: true }, result: 'Launched' }), true), 'needs-you', 'row: a launched background agent at a gate needs you')
