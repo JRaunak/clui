@@ -604,9 +604,7 @@ export class ClaudeSession extends EventEmitter {
    * Send a control_request and await its control_response, returning the full result
    * (success flag + response payload). Resolves `{ok:false}` on `error`, and
    * `{ok:false, timedOut:true}` if no response arrives within `timeoutMs` (so callers can fall back).
-   * NOTE: only reliable for the CLI's directly-handled ("worker allowlist") subtypes.
-   * Callback-gated getters (get_context_usage, etc.) never respond over the wire
-   * and would always time out (verified).
+   * A getter like get_context_usage can take seconds to answer mid-turn, so pass a longer timeout for one.
    */
   private sendControlResult(
     subtype: string,
