@@ -1,7 +1,7 @@
 // Boundary: the wire→DomainEvent mapper.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { EventMapper } from '../src/main/cli/event-mapper.ts'
+import { EventMapper, providerMessage } from '../src/main/cli/event-mapper.ts'
 import { equal, ok } from './support/harness.mjs'
 
 const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.map(e))
@@ -270,6 +270,32 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
     { type: 'result', is_error: true, result: 'expired', session_id: 's' }
   ]).find((e) => e.type === 'error')
   ok(noCmd?.message.includes('Run your AWS sign-in command in a terminal'), 'mapper: sign-in copy without a known command')
+}
+
+// The provider message starts at the last API Error marker, with or without the model the CLI names (2.1.337)
+{
+  const notFound = 'API Error (claude-bogus-xyz-1): 400 The provided model identifier is invalid. Run --model to pick a different model.'
+  equal(providerMessage(notFound), notFound, 'mapper: a parenthesized marker is found')
+  const expired =
+    'AWS authentication failed · run `claude_aws_auth_local` and retry · if credentials are current, check AWS permissions and model access · API Error: 403 The security token included in the request is expired'
+  equal(providerMessage(expired), 'API Error: 403 The security token included in the request is expired', 'mapper: the plain marker slices as before')
+  equal(providerMessage('API Error: 500 retrying · API Error (claude-x): 400 bad model'), 'API Error (claude-x): 400 bad model', 'mapper: the last marker wins')
+  equal(providerMessage('no marker here'), 'no marker here', 'mapper: text without a marker is kept whole')
+}
+
+// A parenthesized expired-credentials 403 is a sign-in error; the CLI's "model access" wording must not count
+{
+  const text =
+    'AWS authentication failed · run `claude_aws_auth_local` and retry · if credentials are current, check AWS permissions and model access · API Error (us.anthropic.claude-fable-5-1): 403 The security token included in the request is expired'
+  const errors = feed(new EventMapper(), [
+    { type: 'assistant', message: { content: [{ type: 'text', text }] }, is_api_error_message: true, api_error_status: 403, api_error: 'provider_credentials', api_error_params: { provider: 'bedrock', remedy: 'refresh_command' } },
+    { type: 'result', is_error: true, api_error_status: 403, result: text, session_id: 's' }
+  ]).filter((e) => e.type === 'error')
+  ok(
+    errors.length === 1 &&
+      errors[0].message === 'Your AWS sign-in has expired. Run claude_aws_auth_local in a terminal, then send your message again.',
+    'mapper: a parenthesized 403 expired token → sign-in copy'
+  )
 }
 
 // remedy:model_access classifies on its own

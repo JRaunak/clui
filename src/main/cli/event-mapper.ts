@@ -1189,12 +1189,15 @@ export function sanitizePluginName(raw: unknown): string {
 
 const MODEL_ACCESS_TEXT = /model access|marketplace|not enabled|enable this model|not authorized to perform|explicit deny/i
 
-/** The provider's own message, after the CLI's `API Error:` marker. The CLI's Bedrock
+// 2.1.337 names the model on some errors: `API Error (claude-x): 400 …`.
+const API_ERROR = /API Error(?: \([^)]*\))?:/g
+
+/** The provider's own message, from the CLI's last `API Error:` marker. The CLI's Bedrock
  *  credentials template itself says "check AWS permissions and model access", so matching
  *  the whole text would flag every expired-credentials 403 as a model-access failure. */
-function providerMessage(text: string): string {
-  const i = text.lastIndexOf('API Error:')
-  return i >= 0 ? text.slice(i) : text
+export function providerMessage(text: string): string {
+  const last = [...text.matchAll(API_ERROR)].at(-1)
+  return last ? text.slice(last.index) : text
 }
 
 /** tool_result content can be a string or an array of blocks; normalize to text. */
