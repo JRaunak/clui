@@ -496,11 +496,7 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ].join('\n') + '\n')
   const { messages } = await readTranscriptAtPath(file)
   const tools = messages.flatMap((m) => m.tools)
-  // A split reply pushes its thinking entry first, and that is where the caption sits.
-  const capOf = (text: string, nth = 0): string => {
-    const i = messages.flatMap((m, j) => (m.text === text ? [j] : []))[nth]
-    return JSON.stringify(messages[i - 1]?.wokenBy ?? null)
-  }
+  const capOf = (text: string, nth = 0): string => JSON.stringify(messages.filter((m) => m.text === text)[nth]?.wokenBy ?? null)
   const wsCall = tools.find((t) => t.id === 'tu-ws')
   const cmd = tools.find((t) => t.id === 'tu-cmd')
   equal(JSON.stringify([wsCall?.wakes, wsCall?.monitorEnd]), '[2,"completed"]', 'woken disk: a ws Monitor counts its tick wakes and ends completed on a stop')
@@ -511,9 +507,80 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   equal(capOf('Built.'), JSON.stringify([{ kind: 'command', status: 'completed', description: 'Build it' }]), 'woken disk: a bg Bash end captions its reply')
   equal(capOf('Both.'), JSON.stringify([{ kind: 'command', status: 'failed', description: 'Test it' }, { kind: 'monitor', status: 'running', id: 'tu-ws2', description: 'server ticks' }]), 'woken disk: two notices before one reply caption it once, together')
   equal(capOf('Hi.'), 'null', 'woken disk: a reply to the user after a notice is not woken')
-  ok(messages.every((m) => !m.wokenBy || m.thinking === 'hm'), 'woken disk: each caption lands once, on the first entry of a split reply')
+  ok(messages.every((m) => !m.wokenBy || (m.thinking === 'hm' && m.text)), 'woken disk: each caption sits on its whole reply, thinking and text in one')
   equal(messages.filter((m) => m.wokenBy).length, 6, 'woken disk: six woken replies')
   ok(!messages.some((m) => m.text.includes('task-notification')), 'woken disk: no notice is a bubble')
+}
+
+// Resume: the CLI writes one reply's blocks as separate entries under one message id (CLI 2.1.337); they read as one reply.
+{
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { readTranscript } = await import('../src/main/sessions/transcript.ts')
+  const { recordTurnUsage } = await import('../src/main/sessions/usage.ts')
+  const home = mkdtempSync(join(tmpdir(), 'clui-merge-'))
+  mkdirSync(join(home, 'projects', 'p'), { recursive: true })
+  let n = 0
+  const rec = (o: object): string => JSON.stringify({ sessionId: 'sm', uuid: `e${n++}`, ...o })
+  const part = (id: string, block: object): string => rec({ type: 'assistant', message: { role: 'assistant', id, content: [block] } })
+  const result = (id: string, text: string): string => rec({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text }] } })
+  const prompt = (text: string): string => rec({ type: 'user', message: { role: 'user', content: text } })
+  const read = (id: string): object => ({ type: 'tool_use', id, name: 'Read', input: { file_path: `/x/${id}` } })
+  writeFileSync(join(home, 'projects', 'p', 'sm.jsonl'), [
+    prompt('hi'),
+    part('m1', { type: 'thinking', thinking: 'hm' }),
+    part('m1', { type: 'text', text: 'ok' }),
+    prompt('read three'),
+    part('m2', { type: 'thinking', thinking: 'three reads' }),
+    part('m2', read('t1')),
+    part('m2', read('t2')),
+    result('t1', 'one'),
+    result('t2', 'two'),
+    part('m2', read('t3')),
+    result('t3', 'three'),
+    part('m3', { type: 'text', text: 'All read.' }),
+    part('m4', { type: 'text', text: 'Before.' }),
+    prompt('stray'),
+    part('m4', { type: 'text', text: 'After.' }),
+    prompt('watch'),
+    part('m5', { type: 'tool_use', id: 'tu-sh', name: 'Bash', input: { description: 'Build it', command: 'make', run_in_background: true } }),
+    result('tu-sh', 'Command running in background with ID: bx1'),
+    rec({ type: 'user', message: { role: 'user', content: '<task-notification>\n<task-id>bx1</task-id>\n<tool-use-id>tu-sh</tool-use-id>\n<status>completed</status>\n</task-notification>' } }),
+    part('m6', { type: 'thinking', thinking: 'built' }),
+    part('m6', { type: 'text', text: 'Built.' }),
+    part('m7', { type: 'text', text: 'Checking.' }),
+    part('m7', read('t4')),
+    result('t4', 'four'),
+    part('m7', { type: 'text', text: 'Done.' })
+  ].join('\n') + '\n')
+  const usage = { inputTokens: 7, outputTokens: 3, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, thinkingTokens: 0, models: [] }
+  await recordTurnUsage('sm', 'm2', usage)
+  const prev = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = home
+  const { messages } = await readTranscript('sm')
+  if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR
+  else process.env.CLAUDE_CONFIG_DIR = prev
+  const shape = messages.map((m) => [m.role, m.thinking, m.text, m.tools.map((t) => `${t.id}=${t.result}`).join(',')].join('|'))
+  equal(JSON.stringify(shape), JSON.stringify([
+    'user||hi|',
+    'assistant|hm|ok|',
+    'user||read three|',
+    'assistant|three reads||t1=one,t2=two,t3=three',
+    'assistant||All read.|',
+    'assistant||Before.|',
+    'user||stray|',
+    'assistant||After.|',
+    'user||watch|',
+    'assistant|||tu-sh=Command running in background with ID: bx1',
+    'assistant|built|Built.|',
+    'assistant||Checking.|t4=four',
+    'assistant||Done.|'
+  ]), 'merge disk: one id is one reply across tool results; a new id, a pushed prompt or text after its tools starts another')
+  equal(messages[1].id, 'h-1-e1', 'merge disk: the merged reply keeps its first entry id')
+  equal(JSON.stringify(messages[3].usage), JSON.stringify(usage), 'merge disk: the turn usage lands on the merged reply')
+  equal(JSON.stringify(messages.map((m) => m.wokenBy ?? null).filter(Boolean)), JSON.stringify([[{ kind: 'command', status: 'completed', description: 'Build it' }]]), 'merge disk: the caption sits once, on the woken reply')
+  ok(!!messages[10].wokenBy, 'merge disk: the woken reply is the merged one')
 }
 
 // SendMessage on disk (test/fixtures/sendmessage, CLI 2.1.331): main's message reaches the agent as an isMeta

@@ -454,14 +454,16 @@ function forkDirective(blocks: ContentBlock[]): string | null {
   return end < 0 ? null : text.slice(end + '</fork-boilerplate>'.length).trim().replace(/^Your directive:\s*/, '')
 }
 
+/** Separate blocks render as separate paragraphs live, so merged ones keep the break. */
+const joinBlocks = (a: string, b: string): string => (a && b ? `${a}\n\n${b}` : a || b)
+
 async function parseTranscriptFile(
   file: string,
   cap: number,
   opts: { includeSidechain?: boolean; turnUsage?: Map<string, TurnUsage> } = {}
 ): Promise<TranscriptResult> {
   const messages: HistoryMessage[] = []
-  /** API message id → the last rendered message carrying it (the CLI splits one reply over
-   *  several entries), where that turn's saved usage lands. */
+  /** API message id → the last rendered message carrying it, where that turn's saved usage lands. */
   const lastByMessageId = new Map<string, HistoryMessage>()
   /** tool_use id → the ToolCall object, so tool_results can be attached later. */
   const toolCallsById = new Map<string, HistoryToolCall>()
@@ -763,6 +765,15 @@ async function parseTranscriptFile(
           const uses = /<tool_uses>(\d+)<\/tool_uses>/.exec(msg.text)
           if (uses) call.toolUses = Number(uses[1])
         }
+        continue
+      }
+      // The CLI writes each block of one reply as its own entry under the reply's message id, tool results between.
+      // A rebuilt message renders its text above its tools, so text after a tool starts a message of its own.
+      const run = role === 'assistant' && entry.message?.id ? lastByMessageId.get(entry.message.id) : undefined
+      if (run && run === messages.at(-1) && !(msg.text && run.tools.length)) {
+        run.thinking = joinBlocks(run.thinking, msg.thinking)
+        run.text = joinBlocks(run.text, msg.text)
+        run.tools.push(...msg.tools)
         continue
       }
       // Anything pushed after the notices means the reply didn't follow them.
