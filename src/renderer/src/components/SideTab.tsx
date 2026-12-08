@@ -85,7 +85,7 @@ function SideBody({ parent, side }: { parent: string; side: string }): JSX.Eleme
   const silent = useDelayedFlag(live && asked && !messages.some((m) => m.role === 'assistant'), 2000)
   // The answer that a cold cache cost, judged on the first one only.
   const firstEnd = cacheMiss ? messages.find((m) => m.role === 'assistant' && m.turnEnd)?.id : undefined
-  const last = messages.findLast((m) => m.role === 'assistant')
+  const last = messages.findLast((m) => m.turnEnd)
   const announced: RunState =
     raw === 'idle' ? (last?.turnEnd?.reason?.kind === 'stopped' ? 'stopped' : 'done') : raw === 'starting' && !asked ? 'queued' : SIDE_RUN[raw].state
   const run = phase === 'idle' ? null : SIDE_RUN[phase]

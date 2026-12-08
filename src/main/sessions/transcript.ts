@@ -64,6 +64,8 @@ interface RawEntry {
 
 /** Exact: a reworded wrapper keeps its full text. */
 const COORDINATOR = /^The coordinator sent a message while you were working:\n([\s\S]*)\n\nAddress this before completing your current task\.$/
+/** The whole text of the user record a Stop leaves (2.1.337), the second one when it stopped a tool call. */
+const INTERRUPTED = new Set(['[Request interrupted by user]', '[Request interrupted by user for tool use]'])
 
 /** Unwrap <local-command-stdout>…</local-command-stdout> to the inner text. */
 function stripCommandStdout(raw: unknown): string {
@@ -515,7 +517,7 @@ async function parseTranscriptFile(
       }
       // The terminal records how long each turn took; headless sessions don't.
       if (entry.type === 'system' && entry.subtype === 'turn_duration' && typeof entry.durationMs === 'number') {
-        const last = messages.findLast((m) => m.role === 'assistant' && !m.compaction)
+        const last = messages.findLast((m) => m.stopped || (m.role === 'assistant' && !m.compaction))
         if (last) last.durationMs = entry.durationMs
         continue
       }
@@ -739,6 +741,14 @@ async function parseTranscriptFile(
           messages.push(msg)
           continue
         }
+      }
+      // A Stop is saved as this exact user record after whatever the turn got to, so it marks that message. After a
+      // notice the stopped turn was a woken one with no reply yet, and the message before it had already finished.
+      if (role === 'user' && INTERRUPTED.has(msg.text) && msg.tools.length === 0 && !msg.attachments?.length) {
+        const last = messages.at(-1)
+        const woke = woken.length > 0 && wokenAt === messages.length
+        if (last && !woke && !last.compaction && !last.peer && !last.coordinator && !last.blocked) last.stopped = true
+        continue
       }
       // Skip empty shells (e.g. an assistant entry that was only signatures). An
       // attachments-only user turn is NOT empty: it has chips/thumbnails to render.

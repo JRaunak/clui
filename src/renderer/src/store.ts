@@ -2106,7 +2106,7 @@ async function beginSession(
         usage: m.usage,
         wokenBy: m.wokenBy,
         // A turn read back from disk is over, so a new turn's text never extends it.
-        turnEnd: m.role === 'assistant' ? { durationMs: m.durationMs } : undefined,
+        turnEnd: m.stopped ? { reason: { kind: 'stopped' as const }, durationMs: m.durationMs } : m.role === 'assistant' ? { durationMs: m.durationMs } : undefined,
         text: m.text,
         thinking: m.thinking,
         tools: m.tools.map((tc) => ({ ...tc })),
@@ -4211,17 +4211,18 @@ export const useSession = create<SessionStore>((set, get) => ({
           if (parent && spent > 0) top.sessions = { ...state.sessions, [parent.handleId]: { ...parent, sideCostUsd: parent.sideCostUsd + spent } }
           // Judged once, at the first answer.
           const first = slice.side?.firstRequest
-          if (slice.side && first && !slice.messages.some((m) => m.turnEnd))
+          if (slice.side && first && !slice.messages.some((m) => m.role === 'assistant' && m.turnEnd))
             patch.side = { ...slice.side, cacheMiss: first.read < first.write ? { costUsd: e.usage?.costUSD ?? null, written: first.write } : null }
           // Result arrives after the assistant text, so the turn's record goes on its last assistant
           // message. A turn that never reached Claude (a hook-blocked prompt) has no reply of its own,
-          // and the previous turn's record must not be overwritten. Before a sent-now message's
-          // turn its bubble is last, and this result belongs to the reply above it.
+          // and the previous turn's record must not be overwritten. A Stop before anything streamed
+          // leaves only the prompt, so its record goes there. Before a sent-now message's turn its
+          // bubble is last, and this result belongs to the reply above it.
           const idx = e.sendNowPending
             ? messages.findLastIndex((m) => m.role === 'assistant' && !m.hookNotes)
             : messages.findLastIndex((m) => m.role === 'user' || (m.role === 'assistant' && !m.hookNotes))
           const host = messages[idx]
-          const fresh = host?.role === 'assistant' && !host.turnEnd
+          const fresh = !host?.turnEnd && (host?.role === 'assistant' || (host?.role === 'user' && !host.blocked && e.endReason?.kind === 'stopped'))
           const ran = e.wokenRunId ? slice.endedRuns[e.wokenRunId] : undefined
           if (e.wokenRunId && ran) {
             patch.endedRuns = { ...slice.endedRuns }

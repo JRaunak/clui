@@ -25,7 +25,7 @@ const CONTINUE = ' · Send a message to continue'
  *  background tasks still run says only that, since its duration isn't the whole story yet. */
 export function turnEndLine(reason: TurnEnd | undefined, durationMs: number | undefined, waiting: number): TurnLine | null {
   const d = durationMs === undefined ? null : formatElapsed(durationMs)
-  const after = d ? ` after ${d}` : ''
+  const after = d && (durationMs ?? 0) >= 1000 ? ` after ${d}` : ''
   const wait = waiting > 0 ? `Waiting for ${waiting} background task${waiting === 1 ? '' : 's'}` : ''
   const line = (lead: string, glyph: TurnLine['glyph'], opts: { cont?: boolean; detail?: string } = {}): TurnLine => {
     const text = `${lead}${wait ? ` · ${wait}` : ''}${opts.cont ? CONTINUE : ''}`

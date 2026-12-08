@@ -162,7 +162,7 @@ export function MessageView({ message, hideThinking = false, rebuilt = false }: 
           {isUser && message.hookNotes && <HookNotes notes={message.hookNotes} />}
           {isUser && message.blocked && <BlockedPromptNotice prompt={parseRefs(message.text).rest} blocked={message.blocked} />}
           {!isUser && message.denials && message.denials.length > 0 && <BlockedActions denials={message.denials} interactive={!!message.denialsInInteractive} />}
-          {!isUser && (message.turnEnd || message.usage) && <TurnFooter message={message} />}
+          {(!isUser || message.turnEnd) && (message.turnEnd || message.usage) && <TurnFooter message={message} />}
         </div>
       </FileLinkContext.Provider>
     </StreamingContext.Provider>

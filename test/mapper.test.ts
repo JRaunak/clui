@@ -383,6 +383,49 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(messages.length === 2, 'resume: the peer message still renders', `${messages.length}`)
 }
 
+// Resume: a Stop's marker record marks the message before it stopped and never renders.
+{
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { readTranscriptAtPath } = await import('../src/main/sessions/transcript.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'clui-tx-'))
+  const rec = (o: object): string => JSON.stringify({ sessionId: 's', cwd: dir, ...o })
+  const read = async (name: string, lines: object[]) => {
+    const file = join(dir, name)
+    writeFileSync(file, lines.map(rec).join('\n') + '\n')
+    return (await readTranscriptAtPath(file)).messages
+  }
+  // Verbatim marker shape from a 2.1.337 transcript.
+  const marker = { type: 'user', uuid: 'm', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }
+  const prompt = (text: string) => ({ type: 'user', uuid: text, message: { role: 'user', content: text } })
+  let ms = await read('pre.jsonl', [prompt('hi'), marker])
+  ok(ms.length === 1 && ms[0].role === 'user' && ms[0].stopped && ms[0].durationMs === undefined, 'resume: a Stop before the reply marks the prompt, no marker bubble')
+  ms = await read('mid.jsonl', [
+    prompt('hi'),
+    { type: 'assistant', uuid: 'a', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } },
+    { type: 'user', uuid: 'r', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'x' }] } },
+    marker,
+    { type: 'system', subtype: 'turn_duration', durationMs: 4000 }
+  ])
+  ok(ms.length === 2 && !ms[0].stopped && ms[1].stopped && ms[1].durationMs === 4000, 'resume: a Stop mid-reply marks the reply, and its duration lands there')
+  ms = await read('pre-dur.jsonl', [prompt('a'), { type: 'assistant', uuid: 'a', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'ok' }] } }, prompt('b'), marker, { type: 'system', subtype: 'turn_duration', durationMs: 300 }])
+  ok(ms[1].durationMs === undefined && ms[2].stopped && ms[2].durationMs === 300, "resume: a reply-less stop's duration never lands on the previous reply")
+  ms = await read('woken.jsonl', [
+    prompt('build'),
+    { type: 'assistant', uuid: 'a', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'tool_use', id: 'tb', name: 'Bash', input: { command: 'make', run_in_background: true } }] } },
+    { type: 'user', uuid: 'r', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tb', content: 'Command running in background with ID: b1' }] } },
+    { type: 'assistant', uuid: 'a2', message: { id: 'msg_2', role: 'assistant', content: [{ type: 'text', text: 'Started.' }] } },
+    { type: 'user', uuid: 'n', message: { role: 'user', content: '<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>tb</tool-use-id>\n<status>completed</status>\n</task-notification>' } },
+    marker
+  ])
+  ok(!ms.some((m) => m.stopped), 'resume: a woken turn stopped before its reply leaves the finished reply before it alone')
+  ms = await read('tool.jsonl', [prompt('hi'), { ...marker, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } }])
+  ok(ms.length === 1 && ms[0].stopped, 'resume: the tool-use variant of the marker reads the same')
+  ms = await read('prose.jsonl', [prompt('why did it say [Request interrupted by user] there?')])
+  ok(ms.length === 1 && !ms[0].stopped && ms[0].text.includes('[Request interrupted by user]'), 'resume: the marker inside prose is untouched')
+}
+
 // A fork's transcript opens with the parent's Agent call and the CLI's fork instructions; the pane shows the directive.
 {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')

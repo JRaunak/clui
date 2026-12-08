@@ -756,6 +756,26 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   ok(!cur().messages[0].tools[0].stopped && cur().messages[0].tools[0].isError, 'store: a call left without a result by a failed turn reads failed')
 }
 
+// A Stop before anything streamed leaves only the prompt, so the record goes on it. Nothing else does.
+{
+  const u = { id: 'u', role: 'user', text: 'hi', thinking: '', tools: [], blocks: [] }
+  const heard = (): string => cur().statusAnnounce.replace(/\u200b/g, '')
+  reset({ statusAnnounce: '', messages: [u] })
+  st().applyEvent('h1', res({ isError: true, endReason: { kind: 'stopped' }, durationMs: 150 }))
+  ok(cur().messages.length === 1 && cur().messages[0].turnEnd?.reason?.kind === 'stopped', 'store: a Stop before any block records the stop on the prompt')
+  equal(heard(), 'Stopped by you', 'store: and announces it')
+  reset({ statusAnnounce: '', messages: [u, { id: 'a', role: 'assistant', text: 'par', thinking: '', tools: [], blocks: [] }] })
+  st().applyEvent('h1', res({ isError: true, endReason: { kind: 'stopped' }, durationMs: 2000 }))
+  ok(!cur().messages[0].turnEnd && cur().messages[1].turnEnd?.reason?.kind === 'stopped', 'store: a Stop mid-stream still records on the reply')
+  equal(heard(), 'Stopped by you after 2s', 'store: with its duration')
+  reset({ statusAnnounce: '', messages: [{ ...u, blocked: { reason: 'no' } }] })
+  st().applyEvent('h1', res({ endReason: { kind: 'early', reason: 'hook_stopped' } }))
+  ok(!cur().messages[0].turnEnd && cur().statusAnnounce === '', 'store: a blocked prompt stays recordless')
+  reset({ statusAnnounce: '', messages: [u] })
+  st().applyEvent('h1', res({ isError: true, endReason: { kind: 'failed' } }))
+  ok(!cur().messages[0].turnEnd, 'store: a failure before any block leaves the prompt recordless')
+}
+
 // A turn a background task's end started opens its own message, captioned with that task.
 {
   const ended = { id: 'a', role: 'assistant', text: 'launched', thinking: '', tools: [], blocks: [], turnEnd: {} }
@@ -910,6 +930,8 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   ok(turnEndLine({ kind: 'early', reason: 'hook_stopped' }, undefined, 0)?.title.includes('hook_stopped'), 'turn end: an early stop names its reason on hover')
   ok(turnEndLine({ kind: 'failed' }, 2000, 0)?.glyph === 'warn', 'turn end: a failure carries the warning glyph')
   ok(turnEndLine({ kind: 'cut' }, 63000, 2)?.text === 'Stopped for your message after 1m 03s · Waiting for 2 background tasks', 'turn end: a Send now cut keeps the wait')
+  equal(turnEndLine({ kind: 'stopped' }, 999, 0)?.text, 'Stopped by you', 'turn end: under a second says no duration')
+  equal(turnEndLine(undefined, 999, 0)?.text, 'Worked for 0s', 'turn end: a completed turn keeps its duration')
   ok(turnEndLine({ kind: 'cut' }, undefined, 0)?.text === 'Stopped for your message', 'turn end: a cut with no duration')
   ok(wokenLine([{ kind: 'command', description: 'npm test', status: 'failed' }]).text === 'Background command failed: npm test', 'woken: one command')
   ok(wokenLine([{ kind: 'agent', description: 'a', status: 'completed' }, { kind: 'agent', description: 'b', status: 'failed' }]).text === '2 background tasks ended, 1 failed', 'woken: several, one failed')
@@ -1608,6 +1630,15 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   ev(usage(0, 30000))
   answer(0.02)
   ok(side().side.cacheMiss === null && side().side.firstRequest.read === 21289, 'side: a later turn is never judged')
+
+  parent()
+  await st().openSide('h1', 'q')
+  ev({ type: 'result', sessionId: 'fork', isError: true, result: null, endReason: { kind: 'stopped' } })
+  ok(side().messages[0].turnEnd?.reason?.kind === 'stopped', 'side: a Stop before the answer records on the question')
+  await st().sendSide(side().handleId, 'again')
+  ev(usage(0, 11983))
+  answer(0.05, 0.04)
+  ok(side().side.cacheMiss?.written === 11983, 'side: the first answer after a stopped question is still judged')
 
   // Cost: each turn's own usage, since the fork's total may or may not carry the parent's (live CLI 2.1.323).
   parent({ costUsd: 1 })

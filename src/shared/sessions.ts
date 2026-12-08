@@ -136,8 +136,10 @@ export interface HistoryMessage {
   coordinator?: true
   /** The turn's own usage, saved by Clui when it finished (assistant messages only). */
   usage?: TurnUsage
-  /** How long the turn took, when the jsonl recorded it (assistant messages only). */
+  /** How long the turn took, when the jsonl recorded it (an assistant message, or a stopped prompt). */
   durationMs?: number
+  /** The user stopped the turn this message ends: the reply so far, or the prompt when nothing came back. */
+  stopped?: true
   compaction?: CompactionMarker
   /** Set on a user turn a hook blocked. The CLI never writes the prompt itself, so `text` is the
    *  prompt quoted in the hook's message. */
