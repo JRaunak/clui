@@ -67,11 +67,11 @@ const COORDINATOR = /^The coordinator sent a message while you were working:\n([
 /** The whole text of the user record a Stop leaves (2.1.337), the second one when it stopped a tool call. */
 const INTERRUPTED = new Set(['[Request interrupted by user]', '[Request interrupted by user for tool use]'])
 
-/** Unwrap <local-command-stdout>…</local-command-stdout> to the inner text. */
-function stripCommandStdout(raw: unknown): string {
+/** Unwrap a slash command's <local-command-stdout> or, for a command that failed, <local-command-stderr>. */
+function stripCommandOutput(raw: unknown): string {
   if (typeof raw !== 'string') return ''
-  const m = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(raw)
-  return (m ? m[1] : raw).trim()
+  const m = /<local-command-(stdout|stderr)>([\s\S]*?)<\/local-command-\1>/.exec(raw)
+  return (m ? m[2] : raw).trim()
 }
 
 /**
@@ -584,7 +584,7 @@ async function parseTranscriptFile(
       // dropping it. Live turns get this via the assistant snapshot; this is the
       // resume-only path.
       if (entry.type === 'system' && entry.subtype === 'local_command') {
-        const out = stripCommandStdout(entry.content)
+        const out = stripCommandOutput(entry.content)
         if (out) {
           messages.push({ id: `h-${seq++}-${entry.uuid ?? ''}`, role: 'assistant', text: out, thinking: '', tools: [] })
         }

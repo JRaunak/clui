@@ -450,6 +450,11 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(ms.length === 1 && ms[0].stopped, 'resume: the tool-use variant of the marker reads the same')
   ms = await read('prose.jsonl', [prompt('why did it say [Request interrupted by user] there?')])
   ok(ms.length === 1 && !ms[0].stopped && ms[0].text.includes('[Request interrupted by user]'), 'resume: the marker inside prose is untouched')
+  // 2.1.337 writes a failed /compact as stderr inside a local_command record.
+  ms = await read('stderr.jsonl', [prompt('/compact'), { type: 'system', subtype: 'local_command', uuid: 'lc', content: '<local-command-stderr>Error: No messages to compact</local-command-stderr>' }])
+  equal(ms.at(-1)?.text, 'Error: No messages to compact', "resume: a failed command's stderr reads as its text, not raw XML")
+  ms = await read('stdout.jsonl', [{ type: 'system', subtype: 'local_command', uuid: 'lc', content: '<local-command-stdout>Total cost: $1</local-command-stdout>' }])
+  equal(ms.at(-1)?.text, 'Total cost: $1', 'resume: stdout still unwraps')
 }
 
 // A fork's transcript opens with the parent's Agent call and the CLI's fork instructions; the pane shows the directive.
