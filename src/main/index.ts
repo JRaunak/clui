@@ -930,6 +930,8 @@ function registerIpc(): void {
     return manager.backgroundTask(handleId, toolUseId)
   })
 
+  handle(IpcChannels.getUsage, async (_e, handleId: string) => manager.getUsage(handleId))
+
   handle(
     IpcChannels.setPermissionMode,
     async (_e, handleId: string, mode: PermissionModeChoice) => {

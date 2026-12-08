@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { useActive, useSession, sessionDisplayTitle, type ModStatusLine } from '../store'
+import { useActive, useSession, modelUsageRows, sessionCost, sessionDisplayTitle, type ModStatusLine } from '../store'
+import type { SessionUsage } from '../../../shared/ipc'
 import { BackgroundTasks } from './BackgroundTasks'
 import { usePopover } from './Popover'
 import { WorkflowTray } from './WorkflowTray'
 import { IconFolder } from './Icon'
 import { formatCost } from '../lib/formatCost'
+import { formatElapsed } from '../lib/turnEnd'
+import { Stat } from './CommandOutput'
 
 /** The session's status line at the bottom of the Stage, spanning both panes. Solid, because nothing
  *  scrolls beneath it. It's a container so it can shed detail as the window narrows. */
 export function StatusBar(): JSX.Element {
   const cwd = useActive((s) => s?.cwd ?? null)
   const sessionId = useActive((s) => s?.sessionId ?? null)
-  const costUsd = useActive((s) => (s && (s.costUsd !== null || s.sideCostUsd) ? (s.costUsd ?? 0) + s.sideCostUsd : null))
+  const costUsd = useActive(sessionCost)
   const hasTasks = useActive((s) => Object.keys(s?.backgroundTasks ?? {}).length > 0)
   const sessionGroups = useSession((s) => s.sessionGroups)
   const sliceTitle = useActive((s) => sessionDisplayTitle(s))
@@ -59,16 +62,7 @@ export function StatusBar(): JSX.Element {
         <ModStatus />
         {hasTasks && <BackgroundTasks />}
         <WorkflowTray />
-        {cost && (
-          <span
-            data-ui="session-cost"
-            className="font-mono text-meta tabular-nums text-dim @max-[560px]:hidden"
-            title="Estimated session cost so far"
-          >
-            <span className="sr-only">Estimated session cost so far: </span>
-            {cost}
-          </span>
-        )}
+        {cost && <SessionCost cost={cost} />}
       </div>
     </div>
   )
@@ -127,6 +121,102 @@ function ModStatus(): JSX.Element | null {
     </div>
   )
 }
+
+/** A button opening the usage popover when the live process answers `get_usage`, else the bare figure. */
+function SessionCost({ cost }: { cost: string }): JSX.Element {
+  const handleId = useActive((s) => s?.handleId ?? null)
+  const live = useActive((s) => !!s && s.usageDetails && !s.exited && !s.side)
+  const side = useActive((s) => s?.sideCostUsd ?? 0)
+  const busy = useActive((s) => !!s?.busy)
+  const epoch = useActive((s) => s?.usageEpoch ?? 0)
+  const readUsage = useSession((s) => s.readUsage)
+  const hasDock = !!document.querySelector('[data-ui="composer-dock"]')
+  const p = usePopover({
+    placement: 'up',
+    align: 'end',
+    above: hasDock ? '--composer-dock' : undefined,
+    onOpenChange: (open) => {
+      if (open && p.popRef.current?.dataset.via === 'keyboard') p.popRef.current.focus()
+    }
+  })
+  // Tagged with its session, so switching sessions with the panel open never shows another's numbers.
+  const [usage, setUsage] = useState<{ handleId: string; session: SessionUsage | null } | null>(null)
+  useEffect(() => {
+    if (!p.open || !handleId) return
+    let stale = false
+    void readUsage(handleId).then((session) => !stale && setUsage({ handleId, session }))
+    return () => {
+      stale = true
+    }
+  }, [p.open, handleId, epoch, readUsage])
+  // Read in the effect below, which runs before the popover's own unmount resets `open`.
+  const openRef = useRef(false)
+  openRef.current = p.open
+  useEffect(() => {
+    if (!live && openRef.current) document.querySelector<HTMLElement>('[data-composer-input]')?.focus()
+  }, [live])
+
+  if (!live)
+    return (
+      <span data-ui="session-cost" className="font-mono text-meta tabular-nums text-dim @max-[560px]:hidden" title="Estimated session cost so far">
+        <span className="sr-only">Estimated session cost so far: </span>
+        {cost}
+      </span>
+    )
+
+  const shown = usage?.handleId === handleId ? usage : null
+  const note = [side > 0 && `Includes ${formatCost(side)} from side chats`, busy && "The reply in progress isn't counted yet."].filter(Boolean).join('. ')
+  const models = modelUsageRows(shown?.session?.model_usage ?? {})
+  return (
+    <div className="relative min-w-0">
+      <button
+        {...p.triggerProps}
+        type="button"
+        data-ui="session-cost"
+        aria-label={`Session cost ${cost}. Show usage details`}
+        title="Show usage details"
+        className="flex h-6 items-center rounded-md px-1.5 font-mono text-meta tabular-nums text-dim transition-colors hover:bg-bg-raised hover:text-content"
+      >
+        {cost}
+      </button>
+      <div {...p.popoverProps} aria-label="Usage" tabIndex={-1} className="pop-base pop glass-thick w-[min(360px,90vw)] overflow-hidden rounded-lg">
+        <div className="flex flex-col border-b border-border px-3 py-2">
+          <span className="text-xs font-semibold text-content">Usage</span>
+          <span className="text-meta text-dim">Estimated</span>
+        </div>
+        <div className="flex flex-col gap-2.5 px-3 py-2.5">
+          <Stat label="Cost" value={cost} note={note || undefined} />
+          {shown && !shown.session && <p className="text-meta text-dim">Couldn't read usage details from Claude Code.</p>}
+          {shown?.session && (
+            <>
+              <Stat label="API time" value={formatElapsed(shown.session.total_api_duration_ms)} />
+              <Stat label="Wall time" value={formatElapsed(shown.session.total_duration_ms)} />
+              <Stat
+                label="Code changes"
+                value={`${lines(shown.session.total_lines_added)} added, ${lines(shown.session.total_lines_removed)} removed`}
+              />
+            </>
+          )}
+          {models.length > 0 && (
+            <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
+              <span className="text-caps uppercase text-faint">By model</span>
+              {models.map((row) => (
+                <div key={row.id} className="flex flex-col gap-0.5">
+                  <span className="text-xs font-semibold text-content [overflow-wrap:anywhere]" title={row.id}>
+                    {row.name}
+                  </span>
+                  <span className="text-meta tabular-nums text-dim">{row.detail}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const lines = (n: number): string => `${n} ${n === 1 ? 'line' : 'lines'}`
 
 /** The short session id, copied on click. The label itself confirms the copy, the way the code-block
  *  copy buttons do, because the toast stack only carries delete-undo. */

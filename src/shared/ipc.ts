@@ -85,6 +85,29 @@ export interface ModeChangeResult {
  *  means no reply came, so the switch may still apply late. */
 export type ModelSwitchResult = { ok: true } | { ok: false; timedOut?: true; errorCode?: string; reason?: string }
 
+/** One model's row in get_usage's `model_usage`. A resumed session's rows lack `canonicalModel`. */
+export interface ModelUsage {
+  inputTokens: number
+  outputTokens: number
+  cacheReadInputTokens: number
+  cacheCreationInputTokens: number
+  thinkingTokens: number
+  costUSD: number
+  canonicalModel?: string
+}
+
+/** get_usage's `session` totals, which carry across a --resume. */
+export interface SessionUsage {
+  total_cost_usd: number
+  total_api_duration_ms: number
+  total_duration_ms: number
+  total_lines_added: number
+  total_lines_removed: number
+  model_usage: Record<string, ModelUsage>
+}
+
+export type UsageResult = { ok: true; session: SessionUsage } | { ok: false }
+
 /** Result of starting a session: our local handle for it. */
 export interface StartSessionResult {
   /** App-local id used to route events/sends before the CLI session id is known. */
@@ -261,6 +284,8 @@ export interface CluiApi {
   stopTask: (handleId: string, taskId: string) => Promise<boolean>
   /** Move a running foreground tool to the background (keeps running in the tray). */
   backgroundTask: (handleId: string, toolUseId: string) => Promise<boolean>
+  /** The session's usage from `get_usage`; `ok:false` when the CLI errors or takes over 2s. */
+  getUsage: (handleId: string) => Promise<UsageResult>
   /** Change a running session's permission mode mid-session. Resolves false if the CLI
    *  rejected the change, so the renderer can revert its optimistic UI. */
   setPermissionMode: (handleId: string, mode: PermissionModeChoice) => Promise<ModeChangeResult>
@@ -599,6 +624,7 @@ export const IpcChannels = {
   interrupt: 'clui:interrupt',
   stopTask: 'clui:stopTask',
   backgroundTask: 'clui:backgroundTask',
+  getUsage: 'clui:getUsage',
   setPermissionMode: 'clui:setPermissionMode',
   setModel: 'clui:setModel',
   setEffort: 'clui:setEffort',

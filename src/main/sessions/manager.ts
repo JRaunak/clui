@@ -5,7 +5,7 @@
  */
 import { ClaudeSession, type ClaudeSessionOptions } from '../cli/session'
 import type { DomainEvent, ElicitationResponse } from '../../shared/events'
-import type { DispatchResult, ModeChangeResult, ModelSwitchResult, PermissionVerdict } from '../../shared/ipc'
+import type { DispatchResult, ModeChangeResult, ModelSwitchResult, PermissionVerdict, UsageResult } from '../../shared/ipc'
 import type { FileChangeSummary } from '../../shared/changes'
 import { ChangeLedger, type PublishFn, type SegmentView } from '../surfaces/ledger'
 import { readTasks } from './tasks'
@@ -143,6 +143,10 @@ export class SessionManager {
 
   backgroundTask(handleId: string, toolUseId: string): Promise<boolean> {
     return this.sessions.get(handleId)?.backgroundTask(toolUseId) ?? Promise.resolve(false)
+  }
+
+  getUsage(handleId: string): Promise<UsageResult> {
+    return this.sessions.get(handleId)?.getUsage() ?? Promise.resolve({ ok: false })
   }
 
   setPermissionMode(handleId: string, mode: string): Promise<ModeChangeResult> {

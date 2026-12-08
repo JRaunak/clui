@@ -1,4 +1,4 @@
-import { CHANGE_REFS, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
+import { CHANGE_REFS, modelUsageRows, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
 import { spokenLine, turnEndLine, wokenLine } from '../src/renderer/src/lib/turnEnd.ts'
 import { monitorMeta } from '../src/renderer/src/lib/instrument.ts'
 import { noticeLead } from '../src/renderer/src/lib/refCopy.ts'
@@ -2165,4 +2165,48 @@ const partials = (env: any): any[] =>
   equal(card('175k', '250k', 70), 'bg-warn', 'context card: past suggestAt(217K) warns at 70%')
   equal(card('200k', '250k', 80), 'bg-err', 'context card: inside the last-call band is red')
   equal(contextFillTone(undefined, '1m', 85), 'bg-warn', 'context card: a missing label keeps the percent ramp')
+}
+
+// The bar and the usage popover show one total: the session's own spend plus its side chats'.
+{
+  equal(sessionCost(null), null, 'cost: no session, no figure')
+  equal(sessionCost({ costUsd: null, sideCostUsd: 0 }), null, 'cost: nothing reported yet')
+  equal(sessionCost({ costUsd: 0.5, sideCostUsd: 0 }), 0.5, 'cost: the main spend alone')
+  equal(sessionCost({ costUsd: null, sideCostUsd: 0.25 }), 0.25, 'cost: a side chat spent before the main reported')
+  equal(sessionCost({ costUsd: 0.5, sideCostUsd: 0.25 }), 0.75, 'cost: main and side add')
+}
+
+// A get_usage answer raises the bar's figure to its total and never lowers it.
+{
+  const usage = (total: number): any => ({ ok: true, session: { total_cost_usd: total, total_api_duration_ms: 0, total_duration_ms: 0, total_lines_added: 0, total_lines_removed: 0, model_usage: {} } })
+  const read = async (costUsd: number | null, reply: any): Promise<unknown> => {
+    reset({ costUsd, sideCostUsd: 0 })
+    replies.getUsage = () => reply
+    const r = await useSession.getState().readUsage('h1')
+    return [r && (r as any).total_cost_usd, useSession.getState().sessions.h1.costUsd]
+  }
+  equal(JSON.stringify(await read(null, usage(0.4))), '[0.4,0.4]', 'usage: an answer seeds an unreported cost')
+  equal(JSON.stringify(await read(0.3, usage(0.4))), '[0.4,0.4]', 'usage: a higher total raises the bar')
+  equal(JSON.stringify(await read(0.5, usage(0.4))), '[0.4,0.5]', 'usage: a lower total leaves the bar alone')
+  equal(JSON.stringify(await read(0.5, { ok: false })), '[null,0.5]', 'usage: a failed read returns null and leaves the bar alone')
+  delete replies.getUsage
+  reset({ sideCostUsd: 0 })
+  useSession.getState().applyEvent('h1', { type: 'session-ready', usageDetails: true })
+  ok(useSession.getState().sessions.h1.usageDetails === true, 'usage: the ACK enables the details')
+  useSession.getState().applyEvent('h1', { type: 'session-ready' })
+  ok(useSession.getState().sessions.h1.usageDetails === false, "usage: a respawn whose CLI lacks get_usage turns them off")
+}
+
+// A model row reads as the picker names the model, from its canonical name or (after a resume) its id, and mentions
+// thinking only when there was some.
+{
+  const m = { inputTokens: 1200, outputTokens: 3400, cacheReadInputTokens: 250_000, cacheCreationInputTokens: 21_500, thinkingTokens: 0, costUSD: 1.234 }
+  const [canon] = modelUsageRows({ 'us.anthropic.claude-haiku-4-5-20251001-v1:0': { ...m, canonicalModel: 'claude-haiku-4-5' } })
+  equal(JSON.stringify(canon), JSON.stringify({ id: 'us.anthropic.claude-haiku-4-5-20251001-v1:0', name: 'Haiku 4.5', detail: '1.2K input, 3.4K output, 250K cache read, 21.5K cache write ($1.23)' }), 'usage: picker name, no thinking')
+  const [resumed] = modelUsageRows({ 'us.anthropic.claude-haiku-4-5-20251001-v1:0': { ...m, thinkingTokens: 900 } })
+  equal(resumed.name, 'Haiku 4.5', 'usage: a resumed row, with no canonical name, still reads as the picker names it')
+  equal(resumed.detail, '1.2K input, 3.4K output, 250K cache read, 21.5K cache write, 900 thinking ($1.23)', 'usage: thinking listed when nonzero')
+  equal(modelUsageRows({ 'some-new-model': m })[0].name, 'some-new-model', 'usage: an unknown model keeps its id')
+  const both = modelUsageRows({ a: { ...m, canonicalModel: 'claude-sonnet-4-5[1m]' }, b: { ...m, canonicalModel: 'claude-sonnet-4-5' } }).map((r) => r.name)
+  ok(both[0] !== both[1] && both.every((n) => n.startsWith('Sonnet 4.5 ')), `usage: two variants of one model gain their context size (${both})`)
 }

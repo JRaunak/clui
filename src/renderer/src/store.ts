@@ -24,7 +24,9 @@ import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLi
 import { recordOf, workflowSummary } from './lib/workflow'
 import type { CurrentTurn } from './lib/instrument'
 import { compactPoint, suggestAt } from './lib/compaction'
-import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, EffortCaps, PermissionModeChoice, PermissionVerdict, SessionRuns, WireAttachment } from '../../shared/ipc'
+import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, EffortCaps, ModelUsage, PermissionModeChoice, PermissionVerdict, SessionRuns, SessionUsage, WireAttachment } from '../../shared/ipc'
+import { formatCost } from './lib/formatCost'
+import { fmtTokens } from './lib/formatTokens'
 import { loadFailureOf, siteKeyOf, type BrowserEvent, type BrowserPaneState, type BrowserState, type TabState } from '../../shared/browser'
 import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, clampEffort, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, EFFORT_CHOICES, type CluiSettings, type CompactWindow, type EffortChoice, type ModelChoice } from '../../shared/settings'
 import { MAX_TEXT_BYTES, type ProcessedAttachment, type SideMeta } from './lib/images'
@@ -550,6 +552,10 @@ export interface PerSessionState {
   side: SideState | null
   /** A parent's side forks' spend, which its own cumulative `costUsd` never includes. */
   sideCostUsd: number
+  /** This process answers `get_usage`, from its initialize ACK. */
+  usageDetails: boolean
+  /** Counts results of this session and its side chats, so an open usage popover knows to re-read. */
+  usageEpoch: number
   /** A side's init listed tools or MCP servers its parent's didn't (prompt cache likely cold); null with no parent init
    *  to compare. A diagnostic only. */
   cacheCold: boolean | null
@@ -895,6 +901,8 @@ interface SessionStore {
   /** Stops the turn of `handleId` (a side's, say), else the active session's. */
   interrupt: (handleId?: string) => Promise<void>
   stopBackgroundTask: (handleId: string, taskId: string) => Promise<void>
+  /** The session's `get_usage` answer, or null on an error or timeout. Raises `costUsd` to its total. */
+  readUsage: (handleId: string) => Promise<SessionUsage | null>
   /** An agent or workflow tab's Stop. */
   stopRun: (handleId: string, target: StopTarget) => Promise<void>
   /** Move a running foreground tool to the background (keeps running in the tray). */
@@ -1047,6 +1055,28 @@ export function chipMode(mode: PermissionModeChoice, reported: string | null): {
 
 /** The session's shown title: its explicit/branch name, else the first user message
  *  (truncated), else 'Untitled'. One derivation so the footer and the sidebar row can't drift. */
+/** The session's spend with its side chats', or null before either reports any. The status bar and the usage
+ *  popover both show this one figure. */
+export const sessionCost = (s: Pick<PerSessionState, 'costUsd' | 'sideCostUsd'> | null): number | null =>
+  s && (s.costUsd !== null || s.sideCostUsd) ? (s.costUsd ?? 0) + s.sideCostUsd : null
+
+/** A resumed session's rows lack `canonicalModel`, so the id stands in. */
+/** The By model rows, named as the model picker names them; two rows sharing a name gain their context size. */
+export function modelUsageRows(usage: Record<string, ModelUsage>): { id: string; name: string; detail: string }[] {
+  const rows = Object.entries(usage).map(([id, m]) => {
+    const src = m.canonicalModel ?? id
+    const thinking = m.thinkingTokens > 0 ? `, ${fmtTokens(m.thinkingTokens)} thinking` : ''
+    return {
+      id,
+      src,
+      name: deriveModelInfo(src).label,
+      detail: `${fmtTokens(m.inputTokens)} input, ${fmtTokens(m.outputTokens)} output, ${fmtTokens(m.cacheReadInputTokens)} cache read, ${fmtTokens(m.cacheCreationInputTokens)} cache write${thinking} (${formatCost(m.costUSD)})`
+    }
+  })
+  const clash = (name: string): boolean => rows.filter((r) => r.name === name).length > 1
+  return rows.map(({ id, src, name, detail }) => ({ id, name: clash(name) ? `${name} ${contextSizeLabel(src)}` : name, detail }))
+}
+
 export function sessionDisplayTitle(slice: Pick<PerSessionState, 'title' | 'messages'> | null): string {
   if (!slice) return 'Untitled'
   const firstUser = messageGist(slice.messages.find((m) => m.role === 'user')?.text ?? '').trim()
@@ -1956,6 +1986,8 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     apiProvider: null,
     side: null,
     sideCostUsd: 0,
+    usageDetails: false,
+    usageEpoch: 0,
     cacheCold: null,
     referenceEditTarget: null,
     refAnnounce: ''
@@ -3337,6 +3369,14 @@ export const useSession = create<SessionStore>((set, get) => ({
     await window.clui.interrupt(active.handleId)
   },
 
+  readUsage: async (handleId) => {
+    const r = await window.clui.getUsage(handleId)
+    if (!r.ok) return null
+    const total = r.session.total_cost_usd
+    set((s) => patchSlice(s, handleId, { costUsd: Math.max(s.sessions[handleId]?.costUsd ?? 0, total) }))
+    return r.session
+  },
+
   stopBackgroundTask: async (handleId, taskId) => {
     const slice = get().sessions[handleId]
     const task = slice?.backgroundTasks[taskId]
@@ -3598,6 +3638,7 @@ export const useSession = create<SessionStore>((set, get) => ({
           break
         case 'session-ready':
           patch.apiProvider = e.provider ?? null
+          patch.usageDetails = !!e.usageDetails
           if (slice.side) patch.side = { ...slice.side, ready: true }
           break
         case 'permission-mode-changed': {
@@ -4206,11 +4247,12 @@ export const useSession = create<SessionStore>((set, get) => ({
           if (typeof e.totalCostUsd === 'number') {
             patch.costUsd = Math.max(slice.costUsd ?? 0, e.totalCostUsd)
           }
+          patch.usageEpoch = slice.usageEpoch + 1
           // A fork's total carries the parent's only when the parent's transcript already held its cost
           // (a parent that has exited); a live parent's fork starts at 0. The turn's own usage is right either way.
           const parent = slice.side && state.sessions[slice.side.parent]
           const spent = e.usage?.costUSD ?? 0
-          if (parent && spent > 0) top.sessions = { ...state.sessions, [parent.handleId]: { ...parent, sideCostUsd: parent.sideCostUsd + spent } }
+          if (parent) top.sessions = { ...state.sessions, [parent.handleId]: { ...parent, sideCostUsd: parent.sideCostUsd + spent, usageEpoch: parent.usageEpoch + 1 } }
           // Judged once, at the first answer.
           const first = slice.side?.firstRequest
           if (slice.side && first && !slice.messages.some((m) => m.role === 'assistant' && m.turnEnd))

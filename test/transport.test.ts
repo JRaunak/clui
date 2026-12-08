@@ -1,8 +1,9 @@
 // Boundary: the CLI transport (`ClaudeSession`) driven against a fake child.
 // Covers reconnect, generation, settlement, and the child's env.
-import { ClaudeSession, childEnv } from '../src/main/cli/session.ts'
+import { ClaudeSession, childEnv, parseUsage } from '../src/main/cli/session.ts'
 import { parseAutoCompact } from '../src/main/cli/autocompact.ts'
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { CHANGE_READ_TOOL } from '../src/shared/context.ts'
 import { HOOKS_TOKEN } from '../src/shared/settings.ts'
 import { SessionManager } from '../src/main/sessions/manager.ts'
@@ -503,6 +504,19 @@ reset()
   equal(JSON.stringify(ready({ account: { apiProvider: 'bedrock' } })), '[{"type":"session-ready","provider":"bedrock"}]', 'ready: the ACK names its provider')
   equal(JSON.stringify(ready({})), '[{"type":"session-ready"}]', 'ready: an ACK without an account still reports ready')
   equal(JSON.stringify(ready({ account: { apiProvider: 'nope' } })), '[{"type":"session-ready"}]', 'ready: an unknown provider is dropped')
+  equal(JSON.stringify(ready({ capabilities: ['x', 'get_usage_detached_v1'] })), '[{"type":"session-ready","usageDetails":true}]', 'ready: get_usage_detached_v1 enables usage details')
+  equal(JSON.stringify(ready({ capabilities: 'get_usage_detached_v1' })), '[{"type":"session-ready"}]', 'ready: capabilities that are not a list enable nothing')
+}
+
+// get_usage's session parses only with every total present; a malformed model row is dropped.
+{
+  const totals = { total_cost_usd: 1.5, total_api_duration_ms: 1000, total_duration_ms: 2000, total_lines_added: 3, total_lines_removed: 1 }
+  const row = { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4, costUSD: 0.5 }
+  const u = parseUsage({ ...totals, model_usage: { a: { ...row, canonicalModel: 'A', provider: 'bedrock' }, b: row, c: { ...row, costUSD: '1' } } })
+  const kept = { ...row, thinkingTokens: 0 }
+  ok(isDeepStrictEqual(u?.model_usage, { a: { ...kept, canonicalModel: 'A' }, b: kept }), 'usage: rows keep the shown fields, thinking defaults to 0, a bad row is dropped')
+  equal(parseUsage({ ...totals, total_lines_added: undefined }), null, 'usage: a missing total fails the read')
+  equal(JSON.stringify(parseUsage(totals)?.model_usage), '{}', 'usage: no model_usage reads as no rows')
 }
 
 // A verdict reaches the CLI as behavior plus its input or message, whatever else the renderer sent.

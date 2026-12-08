@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { normalizeSlashCommands, type DomainEvent, type ElicitationResponse } from '../../shared/events'
-import { API_PROVIDERS, type DispatchResult, type ModeChangeResult, type ModelSwitchResult } from '../../shared/ipc'
+import { API_PROVIDERS, type DispatchResult, type ModeChangeResult, type ModelSwitchResult, type ModelUsage, type SessionUsage, type UsageResult } from '../../shared/ipc'
 import { HOOKS_TOKEN, clampEffort, deriveModelInfo, effortsFromCatalog, isEffortChoice, setLiveEfforts } from '../../shared/settings'
 import { NdjsonParser } from './ndjson'
 import { EventMapper } from './event-mapper'
@@ -127,6 +127,33 @@ interface ControlResult {
   errorCode?: string
   error?: string
   timedOut?: true
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** get_usage's `session`, or null when a total is missing, so the popover says it couldn't read
+ *  usage instead of showing a zero the CLI never reported. A malformed model row is dropped. */
+export function parseUsage(raw: unknown): SessionUsage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const s = raw as Record<string, unknown>
+  const { total_cost_usd, total_api_duration_ms, total_duration_ms, total_lines_added, total_lines_removed } = s
+  if (!isNum(total_cost_usd) || !isNum(total_api_duration_ms) || !isNum(total_duration_ms) || !isNum(total_lines_added) || !isNum(total_lines_removed)) return null
+  const model_usage: Record<string, ModelUsage> = {}
+  for (const [id, v] of Object.entries(s.model_usage && typeof s.model_usage === 'object' ? s.model_usage : {})) {
+    const m = v as Record<string, unknown>
+    const { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, costUSD, canonicalModel } = m
+    if (!isNum(inputTokens) || !isNum(outputTokens) || !isNum(cacheReadInputTokens) || !isNum(cacheCreationInputTokens) || !isNum(costUSD)) continue
+    model_usage[id] = {
+      inputTokens,
+      outputTokens,
+      cacheReadInputTokens,
+      cacheCreationInputTokens,
+      thinkingTokens: isNum(m.thinkingTokens) ? m.thinkingTokens : 0,
+      costUSD,
+      ...(typeof canonicalModel === 'string' && canonicalModel ? { canonicalModel } : {})
+    }
+  }
+  return { total_cost_usd, total_api_duration_ms, total_duration_ms, total_lines_added, total_lines_removed, model_usage }
 }
 
 /**
@@ -571,7 +598,9 @@ export class ClaudeSession extends EventEmitter {
       if (commands.length) this.emitEvent({ type: 'slash-commands', commands })
       const account = env.response?.response?.account as { apiProvider?: unknown } | undefined
       const provider = API_PROVIDERS.find((p) => p === account?.apiProvider)
-      this.emitEvent({ type: 'session-ready', ...(provider ? { provider } : {}) })
+      const caps = env.response?.response?.capabilities
+      const usageDetails = Array.isArray(caps) && caps.includes('get_usage_detached_v1')
+      this.emitEvent({ type: 'session-ready', ...(provider ? { provider } : {}), ...(usageDetails ? { usageDetails } : {}) })
       const efforts = effortsFromCatalog(env.response?.response?.models)
       if (Object.keys(efforts).length) {
         setLiveEfforts(efforts)
@@ -879,6 +908,13 @@ export class ClaudeSession extends EventEmitter {
   async backgroundTask(toolUseId: string): Promise<boolean> {
     const r = await this.sendControlResult('background_tasks', { tool_use_id: toolUseId })
     return r.ok && r.payload?.backgrounded === true
+  }
+
+  /** Answers at once, even mid-turn, though the call in flight isn't in `model_usage` until it finishes. */
+  async getUsage(): Promise<UsageResult> {
+    const r = await this.sendControlResult('get_usage', {}, 2000)
+    const session = r.ok ? parseUsage(r.payload?.session) : null
+    return session ? { ok: true, session } : { ok: false }
   }
 
   /**

@@ -128,7 +128,7 @@ export function ContextCard({ report }: { report: ContextReport }): JSX.Element 
 
 type StatProps = { label: string; value: string; note?: string }
 
-function Stat({ label, value, note }: StatProps): JSX.Element {
+export function Stat({ label, value, note }: StatProps): JSX.Element {
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-caps uppercase text-faint">{label}</span>

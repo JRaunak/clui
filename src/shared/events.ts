@@ -231,8 +231,9 @@ export type DomainEvent =
   /** A respawn finished its handshake. A session that hasn't run a turn emits no init, so this
    *  is what ends a respawn's "Reconnecting…" notice. */
   | { type: 'reconnected' }
-  /** The CLI ACKed `initialize`, at spawn (`session-init` waits for the first turn). `provider` is its `account.apiProvider`. */
-  | { type: 'session-ready'; provider?: ApiProvider }
+  /** The CLI ACKed `initialize`, at spawn (`session-init` waits for the first turn). `provider` is its `account.apiProvider`;
+   *  `usageDetails` means it answers `get_usage`. */
+  | { type: 'session-ready'; provider?: ApiProvider; usageDetails?: true }
   | { type: 'message-start' }
   /** A streamed chunk of assistant-visible text. */
   | { type: 'text-delta'; text: string }
