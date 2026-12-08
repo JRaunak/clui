@@ -4,7 +4,7 @@
  * reserved for the foreground turn's verb+timer footer. Blue reads as "ambient /
  * informational, no action needed", distinct from amber foreground running.
  *
- * This tray holds backgrounded subagents (taskType 'local_agent') and bg bash shells.
+ * This tray holds backgrounded subagents (taskType 'local_agent'), bg bash shells and Monitors.
  * A subagent row opens its forwarded transcript, keyed by toolUseId (the parent tool_use id).
  */
 import { useEffect, useRef, useState } from 'react'
@@ -194,7 +194,7 @@ export function BackgroundTasks(): JSX.Element | null {
             )}
             {shells.length > 0 && (
               <>
-                <SectionLabel>Shells</SectionLabel>
+                <SectionLabel>Tasks</SectionLabel>
                 {shells.map((t) => (
                   <Row
                     key={t.taskId}
