@@ -3504,7 +3504,9 @@ export const useSession = create<SessionStore>((set, get) => ({
     if (!active) return
     // Browser Gates are raised by Clui's own MCP server, not the CLI, so their answer goes to main.
     const req = active.pendingPermissions.find((p) => p.requestId === verdict.requestId)
-    if (req?.toolName === 'BrowserSite' || req?.toolName === 'BrowserLogin') {
+    // A second click or Enter on an answered gate must not send the CLI a second answer.
+    if (!req) return
+    if (req.toolName === 'BrowserSite' || req.toolName === 'BrowserLogin') {
       set((s) =>
         patchSlice(s, active.handleId, {
           pendingPermissions: active.pendingPermissions.filter((p) => p.requestId !== verdict.requestId)

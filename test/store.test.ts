@@ -1663,6 +1663,9 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   ok(cur().pendingPermissions[0].permissionSuggestions?.length === 1, 'side gate: a main gate keeps its suggestions')
   await st().respondPermission({ requestId: 'r', behavior: 'allow', updatedInput: {} }, side().handleId)
   ok(!side().pendingPermissions.length && calls.some((c) => c.name === 'respondPermission' && c.args[0] === side().handleId), "side gate: answered on the side's own handle")
+  const answers = calls.filter((c) => c.name === 'respondPermission').length
+  await st().respondPermission({ requestId: 'r', behavior: 'allow', updatedInput: {} }, side().handleId)
+  equal(calls.filter((c) => c.name === 'respondPermission').length, answers, 'gate: a second answer to an answered request never reaches the CLI')
   ev({ type: 'text-delta', text: 'z' })
   ok(side().messages.at(-1).text.endsWith('z'), 'side: events land in sideSessions')
 
