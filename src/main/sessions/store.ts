@@ -118,7 +118,8 @@ async function scanSession(filePath: string): Promise<ScanResult> {
 
       const type = o.type as string | undefined
       if (typeof o.cwd === 'string' && !res.cwd) res.cwd = o.cwd
-      if (typeof o.customTitle === 'string') res.customTitle = o.customTitle
+      // The last title wins, and the CLI writes an empty one when it's cleared.
+      if (typeof o.customTitle === 'string') res.customTitle = o.customTitle.trim() || null
       if (typeof o.lastPrompt === 'string') res.lastPrompt = o.lastPrompt
       if (type === 'cost-state' && typeof o.totalCostUSD === 'number') res.costUsd = o.totalCostUSD
 
