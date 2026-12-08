@@ -13,7 +13,7 @@ import { readdir, stat, readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { dirname, join } from 'node:path'
 import { claudeHome } from '../lib/claude-home'
-import type { AgentMeta, HistoryMessage, HistoryToolCall, TranscriptResult } from '../../shared/sessions'
+import type { AgentMeta, HistoryMessage, HistoryToolCall, TranscriptResult, WokenTask } from '../../shared/sessions'
 import { agentIdOf, parseCliMessage, type TurnUsage } from '../../shared/events'
 import { readSessionUsage } from './usage'
 
@@ -83,8 +83,8 @@ function isCommandPlumbing(text: string): boolean {
   // Suppress synthetic user turns the CLI injects into the transcript: slash-command
   // plumbing (<command-*>/<local-command-*>) AND background-task/workflow completion
   // notices (<task-notification>). The CLI feeds a finished bg task's result back to
-  // the model as a user message; the user already sees it via the tool card + tray, so
-  // rendering the raw XML as a chat bubble is noise.
+  // the model as a user message. The parser reads a notice into its call and the caption
+  // over the reply it woke, so the raw XML never renders as a bubble.
   return /^\s*<(command-(message|name|args)|local-command-(caveat|stdout)|task-notification)>/.test(
     text
   )
@@ -405,6 +405,38 @@ export async function readTranscriptAtPath(file: string): Promise<TranscriptResu
 
 const isAgentCall = (t: HistoryToolCall): boolean => t.name === 'Agent' || t.name === 'Task'
 
+const MONITOR_STARTED = /^Monitor started \(task ([^,\s)]+)/
+// The CLI writes these events itself when a monitor without a command ends.
+const MONITOR_ENDED = /^\[(Monitor stopped|Monitor expired|WebSocket closed)/
+const NOTICE_STATUS = new Map<string, Exclude<WokenTask['status'], 'running'>>([['completed', 'completed'], ['failed', 'failed'], ['killed', 'killed'], ['stopped', 'killed']])
+
+const tag = (note: string, name: string): string | undefined => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(note)?.[1]
+
+function wokenKind(call: HistoryToolCall): WokenTask['kind'] | null {
+  return isAgentCall(call) ? 'agent' : call.name === 'Bash' ? 'command' : call.name === 'Monitor' ? 'monitor' : null
+}
+
+/** What a notice says about the call it names, as the caption over the reply it woke. A Monitor's
+ *  notice also counts toward its wakes or records its end. */
+function noticeWake(call: HistoryToolCall, note: string): WokenTask | null {
+  const kind = wokenKind(call)
+  if (!kind) return null
+  const input = call.input as { description?: unknown } | null
+  const description = typeof input?.description === 'string' ? input.description : ''
+  const status = tag(note, 'status')
+  if (kind === 'monitor') {
+    if (status === undefined && !MONITOR_ENDED.test(tag(note, 'event') ?? '')) {
+      call.wakes = (call.wakes ?? 0) + 1
+      return { kind, status: 'running', id: call.id, description }
+    }
+    call.monitorEnd = status === 'failed' ? 'failed' : 'completed'
+    call.wakes ??= 0
+    return { kind, status: call.monitorEnd, id: call.id, description }
+  }
+  const ended = status === undefined ? undefined : NOTICE_STATUS.get(status)
+  return ended ? { kind, status: ended, description } : null
+}
+
 /** A launched agent's `toolUseResult`: async for a background launch, totals for a foreground one. */
 function agentOutcome(call: HistoryToolCall, r: unknown): void {
   if (!r || typeof r !== 'object') return
@@ -433,6 +465,11 @@ async function parseTranscriptFile(
   const lastByMessageId = new Map<string, HistoryMessage>()
   /** tool_use id → the ToolCall object, so tool_results can be attached later. */
   const toolCallsById = new Map<string, HistoryToolCall>()
+  /** A Monitor's task id → its call: a Monitor's event notices name only the task. */
+  const monitorsByTask = new Map<string, HistoryToolCall>()
+  /** The notices since the last pushed message, captioned on the reply they woke if it comes next. */
+  let woken: WokenTask[] = []
+  let wokenAt = 0
   let seq = 0
   // Recovered-image budget across the whole transcript (see the cap consts).
   let recoveredImages = 0
@@ -571,6 +608,7 @@ async function parseTranscriptFile(
       if (directive !== null) {
         messages.length = 0
         toolCallsById.clear()
+        monitorsByTask.clear()
         lastByMessageId.clear()
         blocks = [{ type: 'text', text: directive }]
       }
@@ -589,6 +627,8 @@ async function parseTranscriptFile(
               call.result = resultText(b.content)
               call.isError = Boolean(b.is_error)
               if (isAgentCall(call)) agentOutcome(call, entry.toolUseResult)
+              const task = call.name === 'Monitor' ? MONITOR_STARTED.exec(call.result)?.[1] : undefined
+              if (task) monitorsByTask.set(task, call)
             }
           }
         }
@@ -709,8 +749,14 @@ async function parseTranscriptFile(
         const note = /^\s*<task-notification>/.test(msg.text) ? msg.text : ''
         const named = toolCallsById.get(/<tool-use-id>([^<]+)<\/tool-use-id>/.exec(note)?.[1] ?? '')
         const task = /<task-id>([^<]+)<\/task-id>/.exec(note)?.[1]
-        const call = named && isAgentCall(named) ? named : task ? [...toolCallsById.values()].find((t) => isAgentCall(t) && agentIdOf(t.result) === task) : undefined
-        if (call) {
+        const call = named && wokenKind(named) ? named : task ? monitorsByTask.get(task) ?? [...toolCallsById.values()].find((t) => isAgentCall(t) && agentIdOf(t.result) === task) : undefined
+        const wake = call ? noticeWake(call, note) : null
+        if (wake) {
+          if (wokenAt !== messages.length) woken = []
+          wokenAt = messages.length
+          woken.push(wake)
+        }
+        if (call && isAgentCall(call)) {
           call.notifiedAt ??= messages.length
           const ms = /<duration_ms>(\d+)<\/duration_ms>/.exec(msg.text)
           if (ms) call.durationMs = Number(ms[1])
@@ -719,6 +765,9 @@ async function parseTranscriptFile(
         }
         continue
       }
+      // Anything pushed after the notices means the reply didn't follow them.
+      if (role === 'assistant' && woken.length && wokenAt === messages.length) msg.wokenBy = woken
+      woken = []
       messages.push(msg)
       if (role === 'assistant' && entry.message?.id) lastByMessageId.set(entry.message.id, msg)
     }

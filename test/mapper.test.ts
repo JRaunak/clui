@@ -448,6 +448,74 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(!miss.found && miss.agentMeta === null, 'agent read: no file anywhere is not found')
 }
 
+// Resume: background notices (shapes from CLI 2.1.334) caption the reply they woke, and a Monitor's give its wakes and end.
+{
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { readTranscriptAtPath } = await import('../src/main/sessions/transcript.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'clui-woken-'))
+  const file = join(dir, 's.jsonl')
+  let n = 0
+  const rec = (o: object): string => JSON.stringify({ sessionId: 's', uuid: `e${n++}`, ...o })
+  const call = (id: string, name: string, input: object): string => rec({ type: 'assistant', message: { role: 'assistant', id: `m-${id}`, content: [{ type: 'tool_use', id, name, input }] } })
+  const result = (id: string, text: string): string => rec({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text }] } })
+  const reply = (id: string, text: string): string => rec({ type: 'assistant', message: { role: 'assistant', id, content: [{ type: 'thinking', thinking: 'hm' }] } }) + '\n' + rec({ type: 'assistant', message: { role: 'assistant', id, content: [{ type: 'text', text }] } })
+  const prompt = (text: string): string => rec({ type: 'user', message: { role: 'user', content: text } })
+  const notice = (body: string): string => rec({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n${body}\n</task-notification>` } })
+  const ws = (event: string): string => notice(`<task-id>s8a06xq4s</task-id>\n<summary>Monitor event: "local ticks"</summary>\n<event>${event}</event>`)
+  writeFileSync(file, [
+    prompt('watch'),
+    call('tu-ws', 'Monitor', { description: 'local ticks' }),
+    result('tu-ws', 'Monitor started (task s8a06xq4s, expires in 2m unless the source ends first; you will be notified)'),
+    reply('r0', 'Armed.'),
+    ws('tick 1'),
+    reply('r1', 'ok'),
+    ws('tick 2'),
+    reply('r2', 'ok'),
+    ws('[Monitor stopped]'),
+    reply('r3', 'Ended.'),
+    call('tu-cmd', 'Monitor', { description: 'cmd fail', command: 'exit 3' }),
+    result('tu-cmd', 'Monitor started (task b40yt42zg, expires in 1m unless the source ends first; you will be notified)'),
+    notice('<task-id>b40yt42zg</task-id>\n<tool-use-id>tu-cmd</tool-use-id>\n<output-file>/tmp/b40yt42zg.output</output-file>\n<status>failed</status>\n<summary>Monitor "cmd fail" script failed (exit 3)</summary>'),
+    reply('r4', 'ok'),
+    call('tu-ws2', 'Monitor', { description: 'server ticks' }),
+    result('tu-ws2', 'Monitor started (task sle2mdbvt, expires in 2m unless the source ends first; you will be notified)'),
+    call('tu-sh', 'Bash', { description: 'Build it', command: 'make', run_in_background: true }),
+    result('tu-sh', 'Command running in background with ID: bx1'),
+    call('tu-sh2', 'Bash', { description: 'Test it', command: 'make test', run_in_background: true }),
+    result('tu-sh2', 'Command running in background with ID: bx2'),
+    notice('<task-id>bx1</task-id>\n<tool-use-id>tu-sh</tool-use-id>\n<status>completed</status>\n<summary>Background command "Build it" completed (exit code 0)</summary>'),
+    reply('r5', 'Built.'),
+    notice('<task-id>bx2</task-id>\n<tool-use-id>tu-sh2</tool-use-id>\n<status>failed</status>\n<summary>Background command "Test it" failed</summary>'),
+    notice('<task-id>sle2mdbvt</task-id>\n<summary>Monitor event: "server ticks"</summary>\n<event>tick 1</event>'),
+    reply('r6', 'Both.'),
+    notice('<task-id>bx1</task-id>\n<tool-use-id>tu-sh</tool-use-id>\n<status>completed</status>'),
+    prompt('hello'),
+    reply('r7', 'Hi.')
+  ].join('\n') + '\n')
+  const { messages } = await readTranscriptAtPath(file)
+  const tools = messages.flatMap((m) => m.tools)
+  // A split reply pushes its thinking entry first, and that is where the caption sits.
+  const capOf = (text: string, nth = 0): string => {
+    const i = messages.flatMap((m, j) => (m.text === text ? [j] : []))[nth]
+    return JSON.stringify(messages[i - 1]?.wokenBy ?? null)
+  }
+  const wsCall = tools.find((t) => t.id === 'tu-ws')
+  const cmd = tools.find((t) => t.id === 'tu-cmd')
+  equal(JSON.stringify([wsCall?.wakes, wsCall?.monitorEnd]), '[2,"completed"]', 'woken disk: a ws Monitor counts its tick wakes and ends completed on a stop')
+  equal(JSON.stringify([cmd?.wakes, cmd?.monitorEnd]), '[0,"failed"]', 'woken disk: a failed command Monitor tied by tool-use id has no wakes')
+  const running = JSON.stringify([{ kind: 'monitor', status: 'running', id: 'tu-ws', description: 'local ticks' }])
+  equal(`${capOf('ok')}|${capOf('ok', 1)}`, `${running}|${running}`, 'woken disk: each tick reply is captioned as a running monitor wake')
+  equal(capOf('Ended.'), JSON.stringify([{ kind: 'monitor', status: 'completed', id: 'tu-ws', description: 'local ticks' }]), 'woken disk: the end reply is captioned completed')
+  equal(capOf('Built.'), JSON.stringify([{ kind: 'command', status: 'completed', description: 'Build it' }]), 'woken disk: a bg Bash end captions its reply')
+  equal(capOf('Both.'), JSON.stringify([{ kind: 'command', status: 'failed', description: 'Test it' }, { kind: 'monitor', status: 'running', id: 'tu-ws2', description: 'server ticks' }]), 'woken disk: two notices before one reply caption it once, together')
+  equal(capOf('Hi.'), 'null', 'woken disk: a reply to the user after a notice is not woken')
+  ok(messages.every((m) => !m.wokenBy || m.thinking === 'hm'), 'woken disk: each caption lands once, on the first entry of a split reply')
+  equal(messages.filter((m) => m.wokenBy).length, 6, 'woken disk: six woken replies')
+  ok(!messages.some((m) => m.text.includes('task-notification')), 'woken disk: no notice is a bubble')
+}
+
 // SendMessage on disk (test/fixtures/sendmessage, CLI 2.1.331): main's message reaches the agent as an isMeta
 // `coordinator` record, read as a coordinator entry in delivery order. A resume's notice names the SendMessage, which
 // is no Agent call, so only the first run stamps the Agent.

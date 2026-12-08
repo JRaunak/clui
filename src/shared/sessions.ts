@@ -72,6 +72,20 @@ export interface HistoryToolCall {
   durationMs?: number
   toolUses?: number
   resolvedModel?: string
+  /** Monitor calls only, read off their notices: how the monitor ended (a Stop, a socket close and a timeout all
+   *  read completed on disk) and how many events woke Claude. */
+  monitorEnd?: 'completed' | 'failed'
+  wakes?: number
+}
+
+/** A background task whose end woke Claude for a turn of its own. A `running` monitor is a
+ *  provisional guess, made when a turn starts on its own while monitors watch. */
+export interface WokenTask {
+  kind: 'agent' | 'command' | 'monitor'
+  description: string
+  status: 'completed' | 'failed' | 'killed' | 'running'
+  /** A monitor's tool_use id. */
+  id?: string
 }
 
 /** The outcome fields of an agent's `.meta.json` sidecar. `shape` is the CLI's `requestShape`, absent in older ones. */
@@ -128,6 +142,8 @@ export interface HistoryMessage {
   /** Set on a user turn a hook blocked. The CLI never writes the prompt itself, so `text` is the
    *  prompt quoted in the hook's message. */
   blocked?: BlockedPrompt
+  /** The notices that started this turn (assistant messages only). */
+  wokenBy?: WokenTask[]
 }
 
 /** Result of reading a session transcript (may be capped for huge sessions). */

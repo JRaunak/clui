@@ -18,7 +18,8 @@
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
 import { isListPriced, type DomainEvent, type ElicitationResponse, type PermissionDenial, type PermissionSuggestion, type RateLimit, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
-import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup } from '../../shared/sessions'
+import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup, WokenTask } from '../../shared/sessions'
+export type { WokenTask }
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
 import { recordOf, workflowSummary } from './lib/workflow'
 import type { CurrentTurn } from './lib/instrument'
@@ -231,16 +232,6 @@ export interface PeerMessage {
   name?: string
 }
 
-/** A background task whose end woke Claude for a turn of its own. A `running` monitor is a
- *  provisional guess, made when a turn starts on its own while monitors watch. */
-export interface WokenTask {
-  kind: 'agent' | 'command' | 'monitor'
-  description: string
-  status: 'completed' | 'failed' | 'killed' | 'running'
-  /** A monitor's tool_use id. */
-  id?: string
-}
-
 /** A Monitor tool call's life, kept past its bash task so the row keeps its final state. */
 export interface MonitorRecord {
   taskId: string
@@ -360,6 +351,9 @@ export interface ToolCall {
   durationMs?: number
   toolUses?: number
   resolvedModel?: string
+  /** Monitor calls rebuilt from disk: how the monitor ended and its wakes. A live row reads its MonitorRecord. */
+  monitorEnd?: 'completed' | 'failed'
+  wakes?: number
 }
 
 /** All state for a single live session, keyed by its `handleId` in the store. */
@@ -2099,6 +2093,7 @@ async function beginSession(
         compaction: m.compaction,
         blocked: m.blocked,
         usage: m.usage,
+        wokenBy: m.wokenBy,
         // A turn read back from disk is over, so a new turn's text never extends it.
         turnEnd: m.role === 'assistant' ? { durationMs: m.durationMs } : undefined,
         text: m.text,

@@ -24,6 +24,7 @@ import {
   isBrowserTool,
   isChangeRead,
   monitorMeta,
+  rebuiltMonitorMeta,
   monitorRowState,
   needsYouToolIdOf,
   rowState,
@@ -245,7 +246,7 @@ export function InstrumentRow({
   // An agent the session can't place is still named as one, so the id doesn't read as a person or a team.
   const spokenSummary = send ? `to ${targetLabel || (send.kind === null || send.kind === 'agent' ? `agent ${send.to}` : send.to)}` : changeSpoken || summary
   const watching = state === 'watching'
-  const meta = rec && tool.result !== undefined && !tool.isError ? monitorMeta(rec, watching) : ''
+  const meta = !monitor || tool.result === undefined || tool.isError ? '' : rec ? monitorMeta(rec, watching) : rebuiltMonitorMeta(tool.wakes)
   const canStopMonitor = watching && !stopping && !!rec
   const stopRef = useStopFocus<HTMLButtonElement>(stopping)
   // Task was renamed Agent in CLI 2.1.63; both mean a subagent.

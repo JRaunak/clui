@@ -46,7 +46,7 @@ export function rowState(tool: ToolCall, needsYou: boolean, checking = false): R
  *  monitor. No record means the monitor died with an earlier process (a rebuilt or resumed row). */
 export function monitorRowState(tool: ToolCall, needsYou: boolean, checking: boolean, rec: MonitorRecord | undefined): RowState {
   if (tool.result === undefined || tool.isError) return rowState(tool, needsYou, checking)
-  if (!rec) return 'ended'
+  if (!rec) return tool.monitorEnd === 'failed' ? 'failed' : 'ended'
   if (rec.status === 'running') return 'watching'
   if (rec.status === 'failed') return 'failed'
   return rec.status === 'killed' && rec.byUser ? 'stopped' : 'ended'
@@ -57,6 +57,12 @@ export function monitorMeta(rec: MonitorRecord, watching: boolean): string {
   if (!rec.wakes) return rec.costUsd ? `no wakes · ${formatCost(rec.costUsd)}` : watching ? 'no wakes yet' : 'no wakes'
   const shared = rec.sharedWakes ? `, ${rec.sharedWakes} shared` : ''
   return `${rec.wakes} wake${rec.wakes === 1 ? '' : 's'}${shared} · ${formatCost(rec.costUsd)}`
+}
+
+/** A rebuilt Monitor's wakes, read off its notices. No cost: the notices don't say which turns it paid for. */
+export function rebuiltMonitorMeta(wakes: number | undefined): string {
+  if (wakes === undefined) return ''
+  return wakes ? `${wakes} wake${wakes === 1 ? '' : 's'}` : 'no wakes'
 }
 
 /** How much a row asks of the reader: loud needs a look, calm is still working elsewhere, legible changed something

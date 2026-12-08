@@ -1,6 +1,6 @@
 // Boundary: the row-state grammar, tiers, a run's fold plan and sentence, "needs you" matching, and the
 // current-turn derivation that the top-band header renders.
-import { editCountsOf, editMeta, monitorMeta, monitorRowState, rowState, needsYouToolIdOf, turnNumberOf, currentTurnAt, browserLabel, summarizeInput, failureReason, bashExit } from '../src/renderer/src/lib/instrument.ts'
+import { editCountsOf, editMeta, monitorMeta, monitorRowState, rebuiltMonitorMeta, rowState, needsYouToolIdOf, turnNumberOf, currentTurnAt, browserLabel, summarizeInput, failureReason, bashExit } from '../src/renderer/src/lib/instrument.ts'
 import { formatCost } from '../src/renderer/src/lib/formatCost.ts'
 import { equal } from './support/harness.mjs'
 
@@ -108,6 +108,9 @@ equal(summarizeInput({ skill: 'create-cso-pr', args: '--help' }), 'create-cso-pr
   equal(monitorRowState(mon('ok'), false, false, { ...rec('killed'), byUser: true }), 'stopped', 'monitor row: killed by the user reads stopped')
   equal(monitorRowState(mon('ok'), false, false, rec('killed')), 'ended', 'monitor row: killed by anything else reads ended')
   equal(monitorRowState(mon('ok'), false, false, undefined), 'ended', 'monitor row: no record reads ended')
+  equal(monitorRowState({ ...mon('ok'), monitorEnd: 'failed' }, false, false, undefined), 'failed', 'monitor row: a rebuilt failed end reads failed')
+  equal(monitorRowState({ ...mon('ok'), monitorEnd: 'completed' }, false, false, undefined), 'ended', 'monitor row: a rebuilt completed end reads ended')
+  equal([undefined, 0, 1, 4].map((w) => rebuiltMonitorMeta(w)).join('|'), '|no wakes|1 wake|4 wakes', 'monitor meta: rebuilt wakes, no cost')
   equal(monitorMeta(rec('running'), true), 'no wakes yet', 'monitor meta: watching with nothing billed')
   equal(monitorMeta(rec('completed'), false), 'no wakes', 'monitor meta: ended with nothing billed')
   equal(monitorMeta({ ...rec('failed'), costUsd: 0.0041 }, false), 'no wakes · $0.0041', 'monitor meta: an end turn bills with no wake')
