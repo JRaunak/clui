@@ -106,7 +106,7 @@ export function agentInfo(slice: Pick<PerSessionState, 'messages' | 'subagentMes
 }
 
 export type RunState = 'queued' | 'unrun' | 'running' | 'background' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'needs' | 'stopping'
-export type InterruptReason = 'quit' | 'no-result' | 'workflow-failed'
+export type InterruptReason = 'ended' | 'no-result' | 'workflow-failed'
 export interface RunStatusOf {
   state: RunState
   reason?: InterruptReason
@@ -128,7 +128,7 @@ export const RUN_WORDS: Record<RunState, { word: string; spoken: string }> = {
 }
 
 export const REASON_COPY: Record<InterruptReason, string> = {
-  quit: 'Clui quit while it was running',
+  ended: 'Its session ended while it was running',
   'no-result': 'It ended without a result',
   'workflow-failed': 'Its workflow failed while it was running'
 }
@@ -147,7 +147,7 @@ export function activityLine(state: RunState, activity: string | undefined, hold
 /** A workflow agent's state word as a run state. A workflow stop cuts its running agents off as `error`, and the user
  *  asked for that stop, so it and every agent it never reached read stopped. Stopping one agent is an `error` marked
  *  `skipped`, which reads stopped too. Otherwise an agent still running when its run ended is interrupted and one the
- *  run never reached didn't run, unless Clui quit during it, which interrupts both. */
+ *  run never reached didn't run, unless its session ended during it, which interrupts both. */
 export function runStateOf(state: string, workflowEnded: string | null, skipped = false): 'queued' | 'unrun' | 'running' | 'done' | 'failed' | 'stopped' | 'interrupted' {
   const cut = workflowEnded === 'killed' || workflowEnded === 'stopped'
   if (state === 'done') return 'done'
@@ -171,7 +171,7 @@ export function workflowAgentState(a: WorkflowAgent, workflowEnded: string | nul
 /** A workflow agent's status with its figures: elapsed from its start while it runs, its duration once done. */
 export function workflowAgentStatus(a: WorkflowAgent, workflowEnded: string | null, pending: readonly PendingPermission[]): RunStatusOf {
   const state = workflowAgentState(a, workflowEnded, pending)
-  return { state, ...(state === 'interrupted' ? { reason: workflowEnded === 'interrupted' ? ('quit' as const) : workflowEnded === 'failed' ? ('workflow-failed' as const) : ('no-result' as const) } : {}), startMs: a.startedAt, durationMs: state === 'done' ? a.durationMs : undefined }
+  return { state, ...(state === 'interrupted' ? { reason: workflowEnded === 'interrupted' ? ('ended' as const) : workflowEnded === 'failed' ? ('workflow-failed' as const) : ('no-result' as const) } : {}), startMs: a.startedAt, durationMs: state === 'done' ? a.durationMs : undefined }
 }
 
 export function workflowOfAgent(workflows: Record<string, WorkflowState>, agentId: string): { workflow: WorkflowState; agent: WorkflowAgent } | null {
@@ -188,12 +188,14 @@ function toolRunState(slice: PerSessionState, id: string, meta: AgentMeta | null
   const tool = launcherOf(slice, id)
   const bg = Object.values(slice.backgroundTasks).find((t) => t.taskType === 'local_agent' && t.toolUseId === id)
   if (bg) {
+    if (bg.ended) return { state: 'interrupted', reason: 'ended' }
     // A stopped agent's row lingers with its stopping flag still set, so only a running one reads stopping.
     const state = bg.status === 'running' ? (bg.stopping ? 'stopping' : 'background') : bg.status === 'killed' ? 'stopped' : bg.status === 'failed' ? 'failed' : 'done'
     // A resume restarts the task's clock; the call holds the total over every run.
     return { state, startMs: bg.startMs, durationMs: (bg.status === 'running' ? undefined : tool?.durationMs) ?? span(bg.startMs, bg.endMs) }
   }
   if (tool && tool.startMs !== undefined) {
+    if (tool.ended) return { state: 'interrupted', reason: 'ended' }
     const state = tool.result === undefined ? (slice.interrupting ? 'stopping' : 'running') : tool.stopped ? 'stopped' : tool.isError ? 'failed' : 'done'
     // A background launch's result is its launch ack, so its own span says nothing about the run.
     return { state, startMs: tool.startMs, durationMs: tool.durationMs ?? (isBackgroundedTool(tool) ? undefined : span(tool.startMs, tool.endMs)) }
@@ -201,13 +203,13 @@ function toolRunState(slice: PerSessionState, id: string, meta: AgentMeta | null
   const durationMs = tool?.durationMs
   if (tool && !tool.background && meta?.shape !== 'background') {
     if (tool.result === 'User rejected tool use') return { state: 'stopped', durationMs }
-    if (tool.result === undefined) return { state: 'interrupted', reason: 'quit' }
+    if (tool.result === undefined || tool.ended) return { state: 'interrupted', reason: 'ended' }
     return { state: tool.isError ? 'failed' : 'done', durationMs }
   }
-  if (meta) return meta.finished ? { state: meta.stoppedByUser ? 'stopped' : 'done', durationMs } : { state: 'interrupted', reason: 'quit' }
+  if (meta) return meta.finished ? { state: meta.stoppedByUser ? 'stopped' : 'done', durationMs } : { state: 'interrupted', reason: 'ended' }
   // A background launch whose sidecar hasn't been read yet: its completion notice is the only word on it.
   if (tool?.notifiedAt !== undefined) return { state: 'done', durationMs }
-  if (tool) return { state: 'interrupted', reason: 'quit' }
+  if (tool) return { state: 'interrupted', reason: 'ended' }
   return slice.busy ? { state: 'running' } : { state: 'interrupted', reason: 'no-result' }
 }
 
@@ -215,7 +217,7 @@ function toolRunState(slice: PerSessionState, id: string, meta: AgentMeta | null
 export function agentRunState(slice: PerSessionState, ref: AgentRef, meta?: AgentMeta | null): RunStatusOf {
   if (ref.by === 'agent') {
     const hit = workflowOfAgent(slice.workflows, ref.id)
-    return hit ? workflowAgentStatus(hit.agent, hit.workflow.endedStatus, slice.pendingPermissions) : { state: 'interrupted', reason: 'quit' }
+    return hit ? workflowAgentStatus(hit.agent, hit.workflow.endedStatus, slice.pendingPermissions) : { state: 'interrupted', reason: 'ended' }
   }
   const s = toolRunState(slice, ref.id, meta === undefined ? slice.agentMetas[ref.id] : meta)
   const asks = (s.state === 'running' || s.state === 'background') && slice.pendingPermissions.some((p) => p.agentToolUseId === ref.id)
@@ -270,7 +272,7 @@ function listStatus(slice: PerSessionState, id: string, run: AgentRun | undefine
   if (watched) return live
   if (run && run.outcome !== 'open') return { state: run.outcome, durationMs: run.durationMs }
   const placed = Object.values(slice.subagentChildren).some((kids) => kids.some((c) => c.childToolUseId === id))
-  return (isLive(live.state) ? placed : !run) ? live : { state: 'interrupted', reason: 'quit' }
+  return (isLive(live.state) ? placed : !run) ? live : { state: 'interrupted', reason: 'ended' }
 }
 
 export interface AgentListRow {

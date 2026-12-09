@@ -137,7 +137,7 @@ function runSig(s: PerSessionState): string {
 }
 
 const REASON_SPOKEN: Record<InterruptReason, string> = {
-  quit: 'Clui quit while it was running',
+  ended: 'its session ended while it was running',
   'no-result': 'it ended without a result',
   'workflow-failed': 'its workflow failed while it was running'
 }

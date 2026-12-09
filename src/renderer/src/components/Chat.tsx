@@ -1,11 +1,12 @@
 import { changeTail, refLabel, relativeTo, type DraftReference } from '../../../shared/context'
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Virtuoso, type StateSnapshot, type VirtuosoHandle } from 'react-virtuoso'
-import { SliceScope, useActive, useSession, EMPTY_MESSAGES, EMPTY_QUEUED, EMPTY_TASKS, type QueuedMessage, type SendAttachment } from '../store'
+import { SliceScope, resumable, useActive, useSession, EMPTY_MESSAGES, EMPTY_QUEUED, EMPTY_TASKS, type QueuedMessage, type SendAttachment } from '../store'
 import { ContextChips } from './ContextChips'
 import { Button } from './Button'
 import { FileIcon } from './FileIcon'
 import { noteTitle, pausedText } from '../lib/refCopy'
+import { queueHeader, sendNowOf } from '../lib/queue'
 import { MessageView } from './MessageView'
 import { focusComposer } from './gates/GateFrame'
 import { WorkingStatus } from './WorkingStatus'
@@ -503,12 +504,16 @@ export function TurnError({ text }: { text: string }): JSX.Element {
 
 export function QueuedMessages(): JSX.Element | null {
   const queued = useActive((s) => s?.queuedMessages ?? EMPTY_QUEUED)
+  const exited = useActive((s) => !!s?.exited)
+  const canResume = useActive((s) => !!s && resumable(s))
+  const side = !!useContext(SliceScope)
   if (queued.length === 0) return null
+  const header = queueHeader({ exited, side, resumable: canResume })
   return (
     <div className="mt-4 flex flex-col gap-2" role="list" aria-label="Queued messages">
-      <div className="flex items-center gap-1.5 text-caps uppercase text-info">
-        <span className="h-1.5 w-1.5 rounded-full bg-info" aria-hidden="true" />
-        Queued · sends when the current turn finishes
+      <div className={`flex items-center gap-1.5 text-caps uppercase ${header.ended ? 'text-dim' : 'text-info'}`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${header.ended ? 'border-[1.5px] border-dim' : 'bg-info'}`} aria-hidden="true" />
+        {header.text}
       </div>
       {queued.map((q, i) => (
         <QueuedRow key={q.id} q={q} later={i < queued.length - 1} />
@@ -529,18 +534,28 @@ function QueuedRow({ q, later }: { q: QueuedMessage; later: boolean }): JSX.Elem
   const handleId = useActive((s) => s?.handleId ?? null)
   const side = !!useContext(SliceScope)
   const interrupting = useActive((s) => !!s?.interrupting)
+  const exited = useActive((s) => !!s?.exited)
+  const canResume = useActive((s) => !!s && resumable(s))
   const rowRef = useRef<HTMLDivElement>(null)
+  const editRef = useRef<HTMLButtonElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
   const pausedId = useId()
   const review = q.needsReview ?? []
   const paused = review.length > 0
-  const sendNowTitle = paused
-    ? 'Review this message before it sends'
-    : interrupting
-      ? 'Stopping. It sends when the turn ends.'
-      : 'Send now. Stops the current step, then Claude answers this  ⌘↵'
-  // The row unmounts, so focus goes to the next row's Send now, or back to the composer.
-  const sendNow = (): void => {
-    if (interrupting || paused) return
+  const send = sendNowOf({ exited, side, resumable: canResume, paused, interrupting })
+  // Edit unmounts when the queue can never send, so the focus it held is read before that commit and handed to Cancel after.
+  const editHadFocus = useRef(false)
+  if (!send.edit && editRef.current && editRef.current === document.activeElement) editHadFocus.current = true
+  useEffect(() => {
+    if (send.edit || !editHadFocus.current) return
+    editHadFocus.current = false
+    cancelRef.current?.focus()
+  }, [send.edit])
+  // The row unmounts, so focus goes to the next row's Send now, or back to the composer. A stopped session's row
+  // stays, and Send now offers Resume instead.
+  const sendNow = (keyed: boolean): void => {
+    if (send.disabled) return
+    if (exited) return sendQueuedNow(q.id, handleId ?? undefined, keyed)
     const next = rowRef.current?.nextElementSibling?.querySelector<HTMLElement>('[data-ui="queued-send-now"]')
     sendQueuedNow(q.id, handleId ?? undefined)
     requestAnimationFrame(() => (next ? next.focus() : focusComposer(side)))
@@ -593,7 +608,7 @@ function QueuedRow({ q, later }: { q: QueuedMessage; later: boolean }): JSX.Elem
             if (e.key === 'Enter' && e.metaKey) {
               e.preventDefault()
               commit()
-              sendNow()
+              sendNow(true)
             } else if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               commit()
@@ -607,7 +622,7 @@ function QueuedRow({ q, later }: { q: QueuedMessage; later: boolean }): JSX.Elem
           className="w-full resize-none bg-transparent text-sm leading-relaxed text-content focus-visible:outline-none"
         />
         <div className="mt-1.5 flex items-center justify-end gap-1.5 text-meta text-faint">
-          <span className="mr-auto">{interrupting || paused ? 'Enter to save · Esc to discard' : 'Enter to save · ⌘↵ to send now · Esc to discard'}</span>
+          <span className="mr-auto">{send.disabled ? 'Enter to save · Esc to discard' : 'Enter to save · ⌘↵ to send now · Esc to discard'}</span>
           <button
             className="rounded p-1 text-faint hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             onClick={() => { setDraft(q.text); close() }}
@@ -668,20 +683,21 @@ function QueuedRow({ q, later }: { q: QueuedMessage; later: boolean }): JSX.Elem
         <button
           data-ui="queued-send-now"
           className={`${ROW_ACTION} hover:text-content aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:text-faint`}
-          onClick={sendNow}
-          aria-disabled={interrupting || paused || undefined}
-          aria-label="Send now"
+          onClick={(e) => sendNow(e.detail === 0)}
+          aria-disabled={send.disabled || undefined}
+          aria-label={send.label}
           aria-keyshortcuts="Meta+Enter"
-          title={sendNowTitle}
+          title={send.title}
         >
           <IconArrowUp className="h-3.5 w-3.5" />
         </button>
-        {!paused && (
-          <button className={`${ROW_ACTION} hover:text-content`} onClick={open} aria-label="Edit queued message" title="Edit before it sends">
+        {send.edit && (
+          <button ref={editRef} className={`${ROW_ACTION} hover:text-content`} onClick={open} aria-label="Edit queued message" title="Edit before it sends">
             <IconEdit className="h-3.5 w-3.5" />
           </button>
         )}
         <button
+          ref={cancelRef}
           className={`${ROW_ACTION} hover:text-err`}
           onClick={() => cancel(q.id, handleId ?? undefined)}
           aria-label="Cancel queued message"

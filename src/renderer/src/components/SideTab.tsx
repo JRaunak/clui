@@ -138,7 +138,7 @@ function SideBody({ parent, side }: { parent: string; side: string }): JSX.Eleme
                 {phase === 'ended' && (
                   <>
                     <Sep />
-                    <span>The side chat process quit</span>
+                    <span>This side chat ended</span>
                   </>
                 )}
               </>

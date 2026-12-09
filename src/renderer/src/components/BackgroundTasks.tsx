@@ -46,9 +46,10 @@ export function BackgroundTasks(): JSX.Element | null {
 
   const list = Object.values(tasks).sort((a, b) => a.startMs - b.startMs)
   const running = list.filter((t) => t.status === 'running')
-  const stopped = list.filter((t) => t.status === 'killed').length
+  const ended = list.filter((t) => t.ended).length
+  const stopped = list.filter((t) => t.status === 'killed').length - ended
   const failed = list.filter((t) => t.status === 'failed').length
-  const done = list.length - running.length - stopped - failed
+  const done = list.length - running.length - stopped - ended - failed
   // Work the user's own turn started, split by kind. Anything a subagent started (a shell
   // it ran, or an agent it spawned) nests under that agent. Only one level of indent,
   // because the popover is 420px wide and deeper chains would march right past the edge.
@@ -121,13 +122,10 @@ export function BackgroundTasks(): JSX.Element | null {
       <button
         {...p.triggerProps}
         data-ui="bg-tasks"
-        className="flex h-6 items-center gap-1.5 rounded-full bg-control px-2 text-meta text-info transition-colors hover:bg-control-hover"
+        className={`flex h-6 items-center gap-1.5 rounded-full bg-control px-2 text-meta transition-colors hover:bg-control-hover ${running.length > 0 ? 'text-info' : 'text-dim'}`}
         title={running.length > 0 ? `${running.length} background task${running.length > 1 ? 's' : ''}` : 'Background tasks'}
       >
-        <span
-          className={`h-1.5 w-1.5 rounded-full ${failed > 0 ? 'bg-err' : 'bg-info'}`}
-          aria-hidden="true"
-        />
+        {(running.length > 0 || failed > 0) && <span className={`h-1.5 w-1.5 rounded-full ${running.length > 0 ? 'bg-info' : 'bg-err'}`} aria-hidden="true" />}
         {running.length > 0 ? (
           <>
             <span>{running.length}</span>
@@ -144,8 +142,10 @@ export function BackgroundTasks(): JSX.Element | null {
             {/* Failed sits in its own err-toned segment so an outcome isn't folded into the
                 neutral "done" count. */}
             <span className="ml-auto flex items-center gap-1 font-mono text-meta text-dim">
-              {running.length} running · {done} done
+              {running.length} running
+              {done > 0 ? ` · ${done} done` : ''}
               {stopped > 0 ? ` · ${stopped} stopped` : ''}
+              {ended > 0 ? ` · ${ended} ended` : ''}
               {failed > 0 && (
                 <span className="flex items-center gap-1 text-content">
                   {' · '}
@@ -254,6 +254,8 @@ function Row({
         // err is 4.34:1 on the hover surface, which fails 4.5:1 as small text, while the
         // glyph only needs 3:1.
         <IconWarn className="h-3.5 w-3.5 text-err" />
+      ) : task.ended ? (
+        <span className="h-1.5 w-1.5 rounded-full border-[1.5px] border-dim" />
       ) : task.status === 'killed' ? (
         <IconNoEntry className="h-3.5 w-3.5 text-dim" />
       ) : (
@@ -309,7 +311,7 @@ function Row({
     </>
   ) : (
     <span className="text-meta text-dim">
-      {task.status === 'killed' ? 'stopped' : task.status === 'failed' ? 'failed' : 'done'}
+      {task.ended ? 'ended' : task.status === 'killed' ? 'stopped' : task.status === 'failed' ? 'failed' : 'done'}
     </span>
   )
 

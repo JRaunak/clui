@@ -112,6 +112,8 @@ export interface BackgroundTask {
   startMs: number
   /** True while a user-requested stop is in flight over the control protocol. */
   stopping?: boolean
+  /** Killed by its session's exit, not by a stop. */
+  ended?: true
   /** Wall-clock ms of its first terminal event. */
   endMs?: number
 }
@@ -886,7 +888,7 @@ interface SessionStore {
    */
   sendMessage: (text: string, attachments?: SendAttachment[], opts?: { now?: boolean; refs?: DraftReference[]; keyed?: boolean }) => Promise<void>
   /** Send a queued message now, cutting the running turn's step, instead of at the turn's end. */
-  sendQueuedNow: (id: string, handleId?: string) => void
+  sendQueuedNow: (id: string, handleId?: string, keyed?: boolean) => void
   /** Edit a still-queued message's text (before it's dispatched at the turn boundary). */
   editQueuedMessage: (id: string, text: string, handleId?: string) => void
   /** Remove a still-queued message (never dispatched). */
@@ -2753,6 +2755,9 @@ const ENDS_RETRY = new Set<DomainEvent['type']>([
   'process-exit'
 ])
 
+const endOpen = (t: ToolCall): ToolCall => (t.result === undefined ? { ...t, result: '', ended: true } : t)
+const openEntry = (m: SubagentMessage): m is Extract<SubagentMessage, { kind: 'tool' }> => m.kind === 'tool' && m.tool.result === undefined
+
 function touchesMessages(type: DomainEvent['type']): boolean {
   return (
     type === 'text-delta' ||
@@ -2766,7 +2771,8 @@ function touchesMessages(type: DomainEvent['type']): boolean {
     type === 'cli-message' ||
     type === 'mod-log' ||
     type === 'compact-boundary' ||
-    type === 'result'
+    type === 'result' ||
+    type === 'process-exit'
   )
 }
 
@@ -2871,8 +2877,8 @@ export const useSession = create<SessionStore>((set, get) => ({
     } finally {
       resumingIds.delete(resumeSessionId)
     }
-    // The stopped slice stays until the new process is up, so a failed resume loses nothing. Its draft
-    // moves over, and dropping it leaves no dead handle the sidebar could still offer.
+    // The stopped slice stays until the new process is up, so a failed resume loses nothing. Its draft and queue
+    // move over, and dropping it leaves no dead handle the sidebar could still offer.
     const dead = slices.find((s) => s.exited && s.sessionId === resumeSessionId)
     if (dead) {
       retireHandle(dead.handleId)
@@ -2880,8 +2886,15 @@ export const useSession = create<SessionStore>((set, get) => ({
         const { [dead.handleId]: old, ...rest } = s.sessions
         const fresh = rest[handle]
         if (!old || !fresh) return { sessions: rest }
-        return { sessions: { ...rest, [handle]: { ...fresh, draftText: old.draftText, draftAttachments: old.draftAttachments, contextRefs: old.contextRefs } } }
+        return { sessions: { ...rest, [handle]: { ...fresh, draftText: old.draftText, draftAttachments: old.draftAttachments, contextRefs: old.contextRefs, queuedMessages: old.queuedMessages } } }
       })
+      // The head goes now, ahead of any send waiting on this resume, and the rest drain at each turn's end.
+      const [head, ...rest] = get().sessions[handle]?.queuedMessages ?? EMPTY_QUEUED
+      if (head) afterRefsChange(handle)
+      if (head && !head.needsReview?.length) {
+        set((s) => patchSlice(s, handle, { queuedMessages: rest }))
+        void dispatchTurn(set, handle, head.text, head.attachments, head.refs)
+      }
     }
     return handle
   },
@@ -3273,10 +3286,13 @@ export const useSession = create<SessionStore>((set, get) => ({
     }
     await dispatchTurn(set, active.handleId, text, attachments, refs)
   },
-  sendQueuedNow: (id, handleId) => {
+  sendQueuedNow: (id, handleId, keyed) => {
     const active = handleId ? (sliceOf(get(), handleId) ?? null) : activeSlice(get())
     const q = active?.queuedMessages.find((m) => m.id === id)
-    if (!active || !q || q.needsReview?.length || !active.busy || active.interrupting) return
+    if (!active || !q || q.needsReview?.length) return
+    // A resume carries the queue over and sends it in order.
+    if (active.exited && !active.side) return stoppedNotice(active, !!keyed)
+    if (!active.busy || active.interrupting) return
     // Out of the queue before anything awaits, so a result landing now can't release it a second time.
     set((s) => patchSlice(s, active.handleId, { queuedMessages: active.queuedMessages.filter((m) => m.id !== id) }))
     afterRefsChange(active.handleId)
@@ -4366,13 +4382,31 @@ export const useSession = create<SessionStore>((set, get) => ({
           patch.droppedWoken = EMPTY_WOKEN
           patch.modStatus = EMPTY_MOD_STATUS
           patch.modelPending = false
-          // SIGTERM to the CLI takes its background shells down too, so none is still running.
+          // The dead process answers no gate, check or call it left open.
+          if (slice.pendingPermissions.length) patch.pendingPermissions = EMPTY_PENDING
+          if (Object.keys(slice.checkingTools).length) patch.checkingTools = EMPTY_CHECKING
+          messages.forEach((m, i) => {
+            if (m.tools.some((t) => t.result === undefined)) messages[i] = { ...m, tools: m.tools.map(endOpen) }
+          })
+          if (Object.values(slice.subagentMessages).some((entries) => entries.some(openEntry)))
+            patch.subagentMessages = Object.fromEntries(
+              Object.entries(slice.subagentMessages).map(([id, entries]) => [
+                id,
+                entries.some(openEntry) ? entries.map((m) => (openEntry(m) ? { ...m, tool: endOpen(m.tool) } : m)) : entries
+              ])
+            )
+          // SIGTERM to the CLI takes its background shells down too, so none is still running. One the user was already
+          // stopping ended by that stop.
           if (Object.values(slice.backgroundTasks).some((t) => t.status === 'running'))
             patch.backgroundTasks = Object.fromEntries(
               Object.entries(slice.backgroundTasks).map(([id, t]) => [
                 id,
-                t.status === 'running' ? { ...t, status: 'killed', stopping: false } : t
+                t.status === 'running' ? { ...t, status: 'killed', stopping: false, ...(t.stopping ? {} : { ended: true as const }) } : t
               ])
+            )
+          if (Object.values(slice.workflows).some((w) => w.endedStatus === null))
+            patch.workflows = Object.fromEntries(
+              Object.entries(slice.workflows).map(([id, w]) => [id, w.endedStatus === null ? { ...w, endedStatus: 'interrupted', stopping: false } : w])
             )
           // A monitor dies with its process, so its row stops claiming to watch.
           if (Object.values(slice.monitors).some((m) => m.status === 'running'))
@@ -5240,12 +5274,15 @@ export const cleanError = (e: unknown): string => String((e as Error)?.message ?
 
 /** What a stopped session answers a send or an attach with. Resume carries the draft over, then `then` runs on the new
  *  handle. `focus`: the action that hit it came from the keyboard. */
+/** A stopped session Resume can bring back: one saved to disk. */
+export const resumable = (s: Pick<PerSessionState, 'sessionId' | 'ephemeral'>): boolean => !!s.sessionId && !s.ephemeral
+
 export function stoppedNotice(slice: PerSessionState, focus: boolean, then?: (handleId: string) => Promise<void>): void {
   const resume = async (): Promise<void> => {
     const h = await resumeStopped(slice.handleId)
     if (h && then) await then(h)
   }
-  useSession.getState().setNotice('This session has stopped.', 'warn', slice.sessionId && !slice.ephemeral ? { label: 'Resume session', run: () => void resume(), focus } : undefined)
+  useSession.getState().setNotice('This session has stopped.', 'warn', resumable(slice) ? { label: 'Resume session', run: () => void resume(), focus } : undefined)
 }
 
 /** Resumes a stopped session the way its sidebar row does. Resolves to the new handle, or null when nothing started. */

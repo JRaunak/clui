@@ -83,6 +83,7 @@ const ev = sideTurns(thread([
     tool('Read', { file_path: '/w/running.ts' }, { result: undefined }),
     tool('Read', { file_path: '/w/stopped.ts' }, { stopped: true }),
     tool('Read', { file_path: '/w/held.ts' }, { notRun: true }),
+    tool('Read', { file_path: '/w/ended.ts' }, { result: '', ended: true }),
     tool('WebFetch', { url: 'https://a.example' }, { result: denied, isError: true }),
     tool('WebFetch', { url: 'https://b.example' }, { result: denied }),
     tool('Bash', { command: 'touch x' }, { isError: true, result: 'PreToolUse:Bash hook error: [/bin/sh x]: denied' }),

@@ -32,8 +32,8 @@ equal(phaseState(['queued', 'queued'], 'stopped'), 'stopped', 'phase: a stopped 
     const s = workflowSummary(wf([agent(1, 'error'), agent(2, 'done'), agent(3, 'start'), agent(4, 'queued', { agentId: undefined })], e, { durationMs: 900 }), [])
     ok(s.state.state === 'stopped' && s.state.durationMs === 900 && s.stopped === 3 && s.failed === 0 && s.done === 1, `summary: under ${e}, an error and a never-started agent count as stopped, not failed or queued`, JSON.stringify(s))
   }
-  const quit = workflowSummary(wf([agent(1, 'done'), agent(2, 'start'), agent(3, 'queued')], 'interrupted'), [])
-  ok(quit.state.state === 'interrupted' && quit.state.reason === 'quit' && quit.states.join() === 'done,interrupted,interrupted', 'summary: a run Clui quit during is interrupted, its unfinished agents too', JSON.stringify(quit))
+  const left = workflowSummary(wf([agent(1, 'done'), agent(2, 'start'), agent(3, 'queued')], 'interrupted'), [])
+  ok(left.state.state === 'interrupted' && left.state.reason === 'ended' && left.states.join() === 'done,interrupted,interrupted', 'summary: a run its session ended during is interrupted, its unfinished agents too', JSON.stringify(left))
   equal(workflowSummary(wf([agent(1, 'error')], 'failed'), []).state.state, 'failed', 'summary: a failed run is failed')
   const failed = workflowSummary(wf([agent(1, 'done'), agent(2, 'start'), agent(3, 'queued', { agentId: undefined })], 'failed'), [])
   ok(failed.states.join() === 'done,interrupted,unrun' && failed.done === 1 && failed.total === 3, 'summary: a failed run interrupts its running agent and never ran the rest', JSON.stringify(failed))
@@ -62,7 +62,7 @@ equal(phaseState(['queued', 'queued'], 'stopped'), 'stopped', 'phase: a stopped 
   const st = agentRunState({ ...slice, workflows: { w1: wf([agent(1, 'done', { durationMs: 800, startedAt: 2 })], 'completed') } }, { by: 'agent', id: 'a1' })
   ok(st.state === 'done' && st.durationMs === 800, "agent tab: a done workflow agent's tab carries its duration")
   const gone = agentRunState({ ...slice, workflows: { w1: wf([agent(2, 'start')], 'interrupted') } }, { by: 'agent', id: 'a2' })
-  ok(gone.state === 'interrupted' && gone.reason === 'quit', "agent tab: a workflow agent Clui quit during reads interrupted")
+  ok(gone.state === 'interrupted' && gone.reason === 'ended', "agent tab: a workflow agent its session ended during reads interrupted")
 }
 
 // A Workflow card opens its run: by the live record that names the call, else by the task id its result names.

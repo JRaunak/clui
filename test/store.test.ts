@@ -1,10 +1,11 @@
-import { CHANGE_REFS, modelUsageRows, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
+import { CHANGE_REFS, modelUsageRows, resumable, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
 import { spokenLine, turnEndLine, wokenLine } from '../src/renderer/src/lib/turnEnd.ts'
-import { monitorMeta } from '../src/renderer/src/lib/instrument.ts'
+import { monitorMeta, monitorRowState, rowState } from '../src/renderer/src/lib/instrument.ts'
 import { noticeLead } from '../src/renderer/src/lib/refCopy.ts'
-import { activityLine, agentRows, agentRunState, hasAgents, runningAgents, toolUsesOf } from '../src/renderer/src/lib/agents.ts'
+import { activityLine, agentRows, agentRunState, hasAgents, runningAgents, stopTargetOf, toolUsesOf } from '../src/renderer/src/lib/agents.ts'
 import { mock } from 'node:test'
-import { hasWorkflows, workflowRows } from '../src/renderer/src/lib/workflow.ts'
+import { hasWorkflows, workflowRows, workflowSummary } from '../src/renderer/src/lib/workflow.ts'
+import { queueHeader, sendNowOf } from '../src/renderer/src/lib/queue.ts'
 import { equal, ok } from './support/harness.mjs'
 import { HOOKS_TOKEN } from '../src/shared/settings.ts'
 import { sidePhase, sideThreadText, sideTools, sideTurns, unhanded } from '../src/renderer/src/lib/side.ts'
@@ -160,6 +161,12 @@ const st = useSession.getState
   reset({ exited: true, sessionId: 'sess-1', ephemeral: true })
   stoppedNotice(cur(), false)
   ok(st().notice?.message === 'This session has stopped.' && !st().notice?.action, 'stopped: a Quick session gets no Resume')
+  for (const over of [{ sessionId: 'sess-1' }, { sessionId: null }, { sessionId: 'sess-1', ephemeral: true }]) {
+    reset({ exited: true, ephemeral: false, ...over })
+    stoppedNotice(cur(), false)
+    equal(!!st().notice?.action, resumable(cur()), `stopped: Resume shows exactly when the session is resumable (${JSON.stringify(over)})`)
+  }
+  ok(resumable({ sessionId: 's', ephemeral: false }) && !resumable({ sessionId: null, ephemeral: false }) && !resumable({ sessionId: 's', ephemeral: true }), 'stopped: resumable needs a saved, non-Quick session')
 }
 
 // Ultra is only gated by the model: a cap keeps it on, a model without Ultra drops it.
@@ -903,6 +910,159 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   st().applyEvent('h1', { type: 'permission-check', toolUseId: 't', checking: true })
   st().applyEvent('h1', { type: 'permission-check', toolUseId: 't', checking: false })
   ok(!cur().checkingTools.t, 'store: done ends the check')
+}
+
+// An exit leaves nothing waiting on the dead process: no gate, no check, no call still running, in its own slice only.
+{
+  const call = (id: string, over: Record<string, unknown> = {}): any => ({ id, name: 'Bash', input: {}, startMs: 0, ...over })
+  const ask = (id: string): any => ({ type: 'permission-request', requestId: `r-${id}`, toolName: 'Bash', input: {}, toolUseId: id })
+  const check = (id: string): any => ({ type: 'permission-check', toolUseId: id, checking: true })
+  const tools = (): any[] => cur().messages.flatMap((m: any) => m.tools)
+  const byId = (id: string): any => tools().find((t) => t.id === id)
+  for (const code of [0, 1, null]) {
+    for (const [kind, gate] of [['request', ask], ['check', check]] as const) {
+      const user = { id: 'u', role: 'user', text: 'go', thinking: '', tools: [], blocks: [] }
+      const done = { id: 'a0', role: 'assistant', text: '', thinking: '', tools: [call('t0', { result: 'ok' })], blocks: [] }
+      const open = { id: 'a1', role: 'assistant', text: '', thinking: '', tools: [call('t1'), call('t2', { result: 'out' }), call('t3', { result: '', stopped: true }), call('ag', { name: 'Agent' })], blocks: [] }
+      reset({ sessionId: 'sess-1', messages: [user, done, open], subagentMessages: { ag: [{ kind: 'tool', tool: call('n1') }, { kind: 'tool', tool: call('n2', { result: 'fine' }) }] } })
+      const h2 = slice({ handleId: 'h2', pendingPermissions: [{ requestId: 'r2', toolName: 'Write', input: {} }], checkingTools: { x: true } })
+      useSession.setState({ sessions: { ...st().sessions, h2 } })
+      st().applyEvent('h1', gate('t1'))
+      const at = `exit ${code}, ${kind}`
+      ok(kind === 'request' ? cur().pendingPermissions.length === 1 : !!cur().checkingTools.t1, `exit: the ${kind} is up before (${at})`)
+      st().applyEvent('h1', { type: 'process-exit', code })
+      equal(cur().pendingPermissions.length, 0, `exit: no permission is left pending (${at})`)
+      equal(Object.keys(cur().checkingTools).length, 0, `exit: no check is left running (${at})`)
+      equal(rowState(byId('t1'), false), 'ended', `exit: the unanswered call reads ended (${at})`)
+      equal(rowState(cur().subagentMessages.ag[0].tool, false), 'ended', `exit: a subagent's unanswered call reads ended (${at})`)
+      equal(cur().subagentMessages.ag[1].tool.result, 'fine', `exit: a subagent's answered call keeps its result (${at})`)
+      equal(agentRunState(cur(), { by: 'tool', id: 'ag' }).state, 'interrupted', `exit: the agent it ended under reads interrupted, never done (${at})`)
+      ok(sessionStatusOf(cur()).kind !== 'needs', `exit: the sidebar no longer says needs you (${at})`)
+      ok(byId('t2').result === 'out' && !byId('t2').ended, `exit: an answered call keeps its result (${at})`)
+      ok(byId('t3').stopped && !byId('t3').ended, `exit: a stopped call stays stopped (${at})`)
+      ok(cur().messages[0] === user && cur().messages[1] === done, `exit: messages with nothing open keep their identity (${at})`)
+      ok(st().sessions.h2 === h2, `exit: another session keeps its own gate and check (${at})`)
+    }
+  }
+
+  reset({ busy: false, messages: [{ id: 'r', role: 'assistant', text: '', thinking: '', tools: [{ id: 'rg', name: 'Agent', input: {}, result: '', ended: true }], blocks: [] }] })
+  equal(agentRunState(cur(), { by: 'tool', id: 'rg' }).state, 'interrupted', 'exit: a reopened agent its process ended under reads interrupted, never done')
+
+  reset({ sessionId: 'sess-1', pendingPermissions: [{ requestId: 'rp', toolName: 'Edit', input: {} }] })
+  const parentBefore = cur()
+  const side = slice({ handleId: 's9', side: { parent: 'h1', openedAt: 0, readOnly: '', readOnlySent: true, ready: true, firstRequest: null, cacheMiss: null }, messages: [{ id: 'sa', role: 'assistant', text: '', thinking: '', tools: [call('st')], blocks: [] }] })
+  useSession.setState({ sideSessions: { s9: side } })
+  st().applyEvent('s9', ask('st'))
+  st().applyEvent('s9', { type: 'process-exit', code: 0 })
+  const s9 = st().sideSessions.s9
+  ok(!!s9 && s9.pendingPermissions.length === 0 && rowState(s9.messages[0].tools[0], false) === 'ended', "exit: a side's exit clears the side's gate and ends its call")
+  ok(cur() === parentBefore && cur().pendingPermissions.length === 1, "exit: a side's exit leaves its parent's gate alone")
+  useSession.setState({ sideSessions: {} })
+}
+
+// Work the exit cut off reads ended, never stopped by the user or completed; a real stop still reads stopped.
+{
+  const bgTask = (taskId: string, toolUseId: string, over: Record<string, unknown> = {}): any => ({ taskId, description: 'd', taskType: 'local_agent', toolUseId, status: 'running', startMs: 0, ...over })
+  const live = { taskId: 'w1', name: 'review', description: '', phases: [], agents: [{ index: 0, label: 'a', phaseIndex: 0, state: 'start', agentId: 'a1' }], endedStatus: null, stopping: true }
+  const finished = { ...live, taskId: 'w2', agents: [], endedStatus: 'completed', stopping: false }
+  const mon = { id: 'm', name: 'Monitor', input: {}, startMs: 0, result: 'watching' }
+  for (const code of [0, 1, null]) {
+    reset({
+      sessionId: 'sess-1',
+      busy: false,
+      messages: [{ id: 'a', role: 'assistant', text: '', thinking: '', tools: [mon], blocks: [] }],
+      workflows: { w1: live, w2: finished },
+      backgroundTasks: { b1: bgTask('b1', 'tb'), b2: bgTask('b2', 'ts', { stopping: true }) },
+      monitors: { m: { taskId: 'tm', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }
+    })
+    st().applyEvent('h1', { type: 'process-exit', code })
+    const at = `exit ${code}`
+    const w = cur().workflows.w1
+    ok(w.endedStatus === 'interrupted' && !w.stopping, `exit: a live workflow ends interrupted, its stop dropped (${at})`)
+    const sum = workflowSummary(w, [])
+    ok(sum.state.state === 'interrupted' && sum.state.reason === 'ended', `exit: the workflow reads interrupted, its session ended (${at})`, JSON.stringify(sum.state))
+    ok(cur().workflows.w2 === finished, `exit: a finished workflow is untouched (${at})`)
+    ok(stopTargetOf(cur(), { kind: 'workflow', key: 'w1' }) === null, `exit: the dead workflow offers no Stop (${at})`)
+    const a = agentRunState(cur(), { by: 'tool', id: 'tb' })
+    ok(a.state === 'interrupted' && a.reason === 'ended', `exit: a background agent reads interrupted, never stopped (${at})`, JSON.stringify(a))
+    equal(agentRunState(cur(), { by: 'tool', id: 'ts' }).state, 'stopped', `exit: an agent the user was already stopping reads stopped (${at})`)
+    equal(monitorRowState(mon, false, false, cur().monitors.m), 'ended', `exit: a monitor reads ended (${at})`)
+  }
+  reset({ busy: false, backgroundTasks: { b1: bgTask('b1', 'tb') } })
+  await st().stopBackgroundTask('h1', 'b1')
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 'b1', status: 'killed' } as any)
+  equal(agentRunState(cur(), { by: 'tool', id: 'tb' }).state, 'stopped', 'exit: a user stop still reads stopped')
+}
+
+// A stopped session's queue: Send now offers Resume, and a resume carries the queue and sends it in order.
+{
+  const q = (id: string, over: Record<string, unknown> = {}): any => ({ id, text: id, refs: [], ...over })
+  const sentTo = (): string[] => calls.filter((c) => c.name === 'sendMessage').map((c) => `${c.args[0]}:${(c.args[1] as { text: string }).text}`)
+  const tick = async (): Promise<void> => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0))
+  }
+  let n = 0
+  Object.assign(replies, {
+    getSettings: () => ({ values: { permissionMode: 'default', model: 'm', effort: 'high' } }),
+    readTranscript: () => ({ messages: [] }),
+    listModels: () => ({ ids: [] }),
+    getSessionModels: () => ({}),
+    getEffortCaps: () => ({}),
+    getChanges: () => null,
+    probeAutoCompact: () => null,
+    startSession: () => ({ handleId: `r${++n}`, browser: false, surfaces: { status: 'none' }, disabled: [], autoCompactWindow: null }),
+    sendMessage: (_h: string, p: { text: string }) => ({ ok: true, packetId: 'p', text: p.text, joined: false })
+  })
+  useSession.setState({ sessionGroups: [] })
+
+  reset({ sessionId: 'sess-1', exited: true, busy: false, queuedMessages: [q('one'), q('two')] })
+  st().sendQueuedNow('one', 'h1', true)
+  ok(st().notice?.message === 'This session has stopped.' && st().notice?.action?.focus === true, 'stopped queue: Send now offers Resume, focused when keyed')
+  ok(!sentTo().length && cur().queuedMessages.length === 2, 'stopped queue: Send now sends nothing and keeps the queue')
+
+  const h = await st().resumeSession('/tmp/w', 'sess-1')
+  await tick()
+  const s = h ? st().sessions[h] : undefined
+  equal(sentTo().join(), `${h}:one`, 'stopped queue: the resume sends the first queued message on the new handle')
+  ok(!st().sessions.h1 && s?.queuedMessages.map((m: any) => m.id).join() === 'two' && s.busy, 'stopped queue: the rest wait behind it', JSON.stringify(s?.queuedMessages))
+  st().applyEvent(h!, { type: 'result', sessionId: 'sess-1', isError: false, result: null } as any)
+  await tick()
+  equal(sentTo().join(), `${h}:one,${h}:two`, 'stopped queue: the next one drains at the turn boundary')
+
+  calls.length = 0
+  reset({ sessionId: 'sess-2', exited: true, busy: false, queuedMessages: [q('held', { needsReview: [{ resourceId: 'x', label: 'x', oldVersion: '', at: 0, reason: 'missing', removed: [] }] }), q('after')] })
+  useSession.setState({ sessionGroups: [] })
+  const h2 = await st().resumeSession('/tmp/w', 'sess-2')
+  await tick()
+  ok(!sentTo().length && st().sessions[h2!]?.queuedMessages.map((m: any) => m.id).join() === 'held,after', 'stopped queue: a paused head holds the carried queue')
+
+  calls.length = 0
+  reset({ sessionId: 'sess-3', exited: true, busy: false, queuedMessages: [q('first')] })
+  useSession.setState({ sessionGroups: [] })
+  await st().sendMessage('typed')
+  st().notice!.action!.run()
+  await tick()
+  const h3 = Object.keys(st().sessions).find((k) => st().sessions[k].sessionId === 'sess-3')!
+  ok(sentTo().join() === `${h3}:first` && st().sessions[h3].queuedMessages.map((m: any) => m.text).join() === 'typed', 'stopped queue: a message sent on the stopped session lands after the carried queue')
+
+  for (const k of ['getSettings', 'readTranscript', 'listModels', 'getSessionModels', 'getEffortCaps', 'getChanges', 'probeAutoCompact', 'startSession', 'sendMessage']) delete replies[k]
+}
+
+// A queued message's controls once its process is gone: a stopped session offers Resume, an ended side can't send.
+{
+  const base = { exited: true, side: false, resumable: true, paused: false, interrupting: false }
+  equal(JSON.stringify(queueHeader({ ...base, exited: false })), JSON.stringify({ text: 'Queued · sends when the current turn finishes', ended: false }), 'queue: a live queue waits for the turn')
+  equal(JSON.stringify(queueHeader(base)), JSON.stringify({ text: 'Queued · sends when you resume the session', ended: false }), 'queue: a stopped session waits for Resume')
+  equal(JSON.stringify(queueHeader({ ...base, side: true })), JSON.stringify({ text: 'Not sent · this side chat ended', ended: true }), 'queue: an ended side says it never sent')
+  equal(JSON.stringify(queueHeader({ ...base, resumable: false })), JSON.stringify({ text: "Not sent · this session can't be resumed", ended: true }), "queue: a stopped session that can't resume says it never sent")
+  const resume = sendNowOf(base)
+  ok(!resume.disabled && resume.label === 'Resume and send' && resume.title === 'Resume the session and send this  ⌘↵' && resume.edit, 'queue: Send now on a stopped session stays live and says Resume and send')
+  const side = sendNowOf({ ...base, side: true })
+  ok(side.disabled && side.label === 'Send now' && side.title === "This side chat ended, so this can't send" && !side.edit, 'queue: an ended side disables Send now and hides Edit')
+  const stuck = sendNowOf({ ...base, resumable: false, paused: true })
+  ok(stuck.disabled && stuck.label === 'Send now' && stuck.title === "This session can't be resumed, so this can't send" && !stuck.edit, "queue: a stopped session that can't resume disables Send now and hides Edit, ahead of a pause")
+  const live = sendNowOf({ ...base, exited: false, side: true, resumable: false })
+  ok(!live.disabled && live.label === 'Send now' && live.edit, 'queue: a live queue sends and edits whatever its resume')
 }
 
 // Usage-limit copy.

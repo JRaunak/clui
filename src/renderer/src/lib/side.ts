@@ -97,7 +97,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 /** A call that ran and came back clean, as its evidence line. Denials arrive as errors; the hook-error prefix is a
  *  second guard in case one ever doesn't. */
 function evidenceOf(t: ToolCall, cwd: string): string | null {
-  if (t.result === undefined || t.isError || t.stopped || t.notRun) return null
+  if (t.result === undefined || t.isError || t.stopped || t.notRun || t.ended) return null
   if (t.result.startsWith('PreToolUse:') && t.result.includes(' hook error: ')) return null
   const i = (t.input ?? {}) as Record<string, unknown>
   const where = str(i.path)

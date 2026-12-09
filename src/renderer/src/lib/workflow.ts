@@ -21,12 +21,12 @@ export function workflowSummary(w: WorkflowState, pending: readonly PendingPermi
     e === null
       ? { state: w.stopping ? 'stopping' : states.includes('needs') ? 'needs' : 'running', startMs: w.startMs }
       : e === 'interrupted'
-        ? { state: 'interrupted', reason: 'quit' }
+        ? { state: 'interrupted', reason: 'ended' }
         : { state: e === 'completed' ? 'done' : e === 'killed' || e === 'stopped' ? 'stopped' : 'failed', durationMs: w.durationMs }
   return { state, states, done: count('done'), failed: count('failed'), stopped: count('stopped'), total: w.agents.length }
 }
 
-/** A phase's state from its agents'. A run that's over never reads running, and one Clui quit during
+/** A phase's state from its agents'. A run that's over never reads running, and one its session ended during
  *  leaves every phase it didn't finish interrupted. */
 export function phaseState(states: readonly RunState[], workflow: RunState): RunState {
   const has = (s: RunState): boolean => states.includes(s)
@@ -62,7 +62,7 @@ export const recordOf = (run: WorkflowRun): WorkflowState => ({
   phases: run.phases,
   agents: run.agents,
   startMs: run.startTime,
-  // The run's process died with the app that launched it.
+  // Still running on disk means its session ended under it.
   endedStatus: run.status === 'running' ? 'interrupted' : run.status,
   durationMs: run.durationMs,
   result: run.result,
