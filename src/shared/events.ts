@@ -258,6 +258,8 @@ export type DomainEvent =
       toolUses?: number
       resolvedModel?: string
     }
+  /** A reply, main thread or subagent, came from this model (its modelKey). Sent once per model per process. */
+  | { type: 'model-replied'; model: string }
   /** Auto mode's classifier has been deciding on this call for a few seconds (`checking`), or stopped. */
   | { type: 'permission-check'; toolUseId: string; checking: boolean }
   | { type: 'rate-limit'; info: RateLimit }

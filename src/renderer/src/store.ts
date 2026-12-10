@@ -28,7 +28,7 @@ import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, EffortCaps
 import { formatCost } from './lib/formatCost'
 import { fmtTokens } from './lib/formatTokens'
 import { loadFailureOf, siteKeyOf, type BrowserEvent, type BrowserPaneState, type BrowserState, type TabState } from '../../shared/browser'
-import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, clampEffort, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, EFFORT_CHOICES, type CluiSettings, type CompactWindow, type EffortChoice, type ModelChoice } from '../../shared/settings'
+import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, clampEffort, modelKey, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, EFFORT_CHOICES, type CluiSettings, type CompactWindow, type EffortChoice, type ModelChoice } from '../../shared/settings'
 import { MAX_TEXT_BYTES, type ProcessedAttachment, type SideMeta } from './lib/images'
 import { pinWords, clipName, type AnnotateEvent, type PointAt } from '../../shared/annotate'
 import {
@@ -414,6 +414,11 @@ export interface PerSessionState {
   costUsd: number | null
   /** True if this session was resumed from history (context carried by the CLI). */
   resumed: boolean
+  /** The models replies came from (modelKey), main thread or subagent. A resumed session's usage spans replies
+   *  Clui never saw, so it records none. */
+  repliedModels: string[]
+  /** The CLI ran this session in auto at some point, whatever the mode now. */
+  ranAuto: boolean
   /** Quick session: spawned with `--no-session-persistence`, so no transcript ever hits disk.
    *  Drives the "Not saved" marker and reduces the sidebar row to a live-only, close-to-discard row. */
   ephemeral: boolean
@@ -1064,9 +1069,10 @@ export function chipMode(mode: PermissionModeChoice, reported: string | null): {
 export const sessionCost = (s: Pick<PerSessionState, 'costUsd' | 'sideCostUsd'> | null): number | null =>
   s && (s.costUsd !== null || s.sideCostUsd) ? (s.costUsd ?? 0) + s.sideCostUsd : null
 
-/** A resumed session's rows lack `canonicalModel`, so the id stands in. */
-/** The By model rows, named as the model picker names them; two rows sharing a name gain their context size. */
-export function modelUsageRows(usage: Record<string, ModelUsage>): { id: string; name: string; detail: string }[] {
+/** The By model rows, named as the model picker names them; two rows sharing a name gain their context size. A
+ *  resumed session's rows lack `canonicalModel`, so the id stands in. Once a reply is seen, a row no reply came from
+ *  is marked and sorts last. Rows match on the key: an envelope names the dated id that `canonicalModel` drops. */
+export function modelUsageRows(usage: Record<string, ModelUsage>, replied: string[]): { id: string; name: string; detail: string; noReplies: boolean }[] {
   const rows = Object.entries(usage).map(([id, m]) => {
     const src = m.canonicalModel ?? id
     const thinking = m.thinkingTokens > 0 ? `, ${fmtTokens(m.thinkingTokens)} thinking` : ''
@@ -1078,7 +1084,9 @@ export function modelUsageRows(usage: Record<string, ModelUsage>): { id: string;
     }
   })
   const clash = (name: string): boolean => rows.filter((r) => r.name === name).length > 1
-  return rows.map(({ id, src, name, detail }) => ({ id, name: clash(name) ? `${name} ${contextSizeLabel(src)}` : name, detail }))
+  return rows
+    .map(({ id, src, name, detail }) => ({ id, name: clash(name) ? `${name} ${contextSizeLabel(src)}` : name, detail, noReplies: !!replied.length && !replied.includes(modelKey(id)) }))
+    .sort((a, b) => Number(a.noReplies) - Number(b.noReplies))
 }
 
 export function sessionDisplayTitle(slice: Pick<PerSessionState, 'title' | 'messages'> | null): string {
@@ -1929,6 +1937,8 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     compactDismissedAtRunway: null,
     costUsd: null,
     resumed: false,
+    repliedModels: [],
+    ranAuto: false,
     ephemeral: false,
     historyCount: 0,
     busy: false,
@@ -3117,6 +3127,7 @@ export const useSession = create<SessionStore>((set, get) => ({
     if (get().sessions[active.handleId]?.modeChoice !== mode) return
     if (ok) {
       if (resolved) set((s) => patchSlice(s, active.handleId, { permissionMode: resolved }))
+      if ((resolved ?? mode) === 'auto') set((s) => patchSlice(s, active.handleId, { ranAuto: true }))
     } else {
       const label = PERMISSION_MODE_LABELS[mode]
       const current = PERMISSION_MODE_LABELS[effectiveMode(prev).mode]
@@ -3215,7 +3226,7 @@ export const useSession = create<SessionStore>((set, get) => ({
     const now = get().sessions[active.handleId]
     if (now?.modeChoice === 'auto' && !now.modelMode && now.permissionMode !== 'auto') {
       const { ok: restored } = await window.clui.setPermissionMode(active.handleId, 'auto')
-      if (restored) set((s) => patchSlice(s, active.handleId, { permissionMode: 'auto' }))
+      if (restored) set((s) => patchSlice(s, active.handleId, { permissionMode: 'auto', ranAuto: true }))
     }
     if (nextEffort !== prevEffort) await window.clui.setEffort(active.handleId, nextEffort)
     if (ultraChanged) await window.clui.setUltracode(active.handleId, nextUltra)
@@ -3624,6 +3635,7 @@ export const useSession = create<SessionStore>((set, get) => ({
           patch.sessionId = e.sessionId
           patch.model = e.model
           patch.permissionMode = e.permissionMode
+          if (e.permissionMode === 'auto') patch.ranAuto = true
           patch.changeRead = e.tools.includes(CHANGE_READ_TOOL)
           patch.liveMcp = e.mcpServers
           patch.initTools = e.tools
@@ -3669,8 +3681,12 @@ export const useSession = create<SessionStore>((set, get) => ({
           // modeChoice, so leaving plan falls back to the user's own pick.
           patch.permissionMode = e.mode
           patch.modelMode = e.mode === 'plan' ? 'plan' : null
+          if (e.mode === 'auto') patch.ranAuto = true
           break
         }
+        case 'model-replied':
+          if (!slice.resumed && !slice.repliedModels.includes(e.model)) patch.repliedModels = [...slice.repliedModels, e.model]
+          break
         case 'text-delta': {
           if (slice.thinkingTokens !== null) patch.thinkingTokens = null
           const m = assistant()

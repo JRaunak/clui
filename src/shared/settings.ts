@@ -327,7 +327,7 @@ function parseModelId(id: string): {
 let liveEfforts: Record<string, EffortChoice[]> = {}
 
 /** A model id with its window suffix, provider prefix and Bedrock `-v1:0` revision stripped. */
-const modelKey = (id: string): string =>
+export const modelKey = (id: string): string =>
   id.toLowerCase().replace(/\[1m\]$/, '').replace(/^(?:[a-z0-9-]+\.)*anthropic\./, '').replace(/-v\d+:\d+$/, '')
 
 /** The effort levels each model in an initialize response's `models[]` takes. An alias also keys its resolved

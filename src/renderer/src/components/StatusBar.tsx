@@ -129,6 +129,8 @@ function SessionCost({ cost }: { cost: string }): JSX.Element {
   const side = useActive((s) => s?.sideCostUsd ?? 0)
   const busy = useActive((s) => !!s?.busy)
   const epoch = useActive((s) => s?.usageEpoch ?? 0)
+  const replied = useActive((s) => s?.repliedModels)
+  const ranAuto = useActive((s) => !!s?.ranAuto)
   const readUsage = useSession((s) => s.readUsage)
   const hasDock = !!document.querySelector('[data-ui="composer-dock"]')
   const p = usePopover({
@@ -166,7 +168,7 @@ function SessionCost({ cost }: { cost: string }): JSX.Element {
 
   const shown = usage?.handleId === handleId ? usage : null
   const note = [side > 0 && `Includes ${formatCost(side)} from side chats`, busy && "The reply in progress isn't counted yet."].filter(Boolean).join('. ')
-  const models = modelUsageRows(shown?.session?.model_usage ?? {})
+  const models = modelUsageRows(shown?.session?.model_usage ?? {}, replied ?? [])
   return (
     <div className="relative min-w-0">
       <button
@@ -204,10 +206,23 @@ function SessionCost({ cost }: { cost: string }): JSX.Element {
                 <div key={row.id} className="flex flex-col gap-0.5">
                   <span className="text-xs font-semibold text-content [overflow-wrap:anywhere]" title={row.id}>
                     {row.name}
+                    {row.noReplies && (
+                      <>
+                        <span className="sr-only">, </span>
+                        <span className="ml-1.5 whitespace-nowrap text-meta font-normal text-dim">No replies</span>
+                      </>
+                    )}
                   </span>
                   <span className="text-meta tabular-nums text-dim">{row.detail}</span>
                 </div>
               ))}
+              {models.some((r) => r.noReplies) && (
+                <p className="mt-1 text-meta text-dim">
+                  {ranAuto
+                    ? "No replies: spend Claude Code made on its own behalf, likely Adaptive mode's safety checks."
+                    : 'No replies: spend Claude Code made on its own behalf.'}
+                </p>
+              )}
             </div>
           )}
         </div>

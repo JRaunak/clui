@@ -54,6 +54,8 @@ const slice = (over: Record<string, unknown> = {}): any => ({
   agentToolUses: {},
   agentActivity: {},
   checkingTools: {},
+  repliedModels: [],
+  ranAuto: false,
   pendingPermissions: [],
   rateLimit: null,
   rateLimitDismissed: false,
@@ -2364,12 +2366,62 @@ const partials = (env: any): any[] =>
 // thinking only when there was some.
 {
   const m = { inputTokens: 1200, outputTokens: 3400, cacheReadInputTokens: 250_000, cacheCreationInputTokens: 21_500, thinkingTokens: 0, costUSD: 1.234 }
-  const [canon] = modelUsageRows({ 'us.anthropic.claude-haiku-4-5-20251001-v1:0': { ...m, canonicalModel: 'claude-haiku-4-5' } })
-  equal(JSON.stringify(canon), JSON.stringify({ id: 'us.anthropic.claude-haiku-4-5-20251001-v1:0', name: 'Haiku 4.5', detail: '1.2K input, 3.4K output, 250K cache read, 21.5K cache write ($1.23)' }), 'usage: picker name, no thinking')
-  const [resumed] = modelUsageRows({ 'us.anthropic.claude-haiku-4-5-20251001-v1:0': { ...m, thinkingTokens: 900 } })
+  const [canon] = modelUsageRows({ 'us.anthropic.claude-haiku-4-5-20251001-v1:0': { ...m, canonicalModel: 'claude-haiku-4-5' } }, [])
+  equal(JSON.stringify(canon), JSON.stringify({ id: 'us.anthropic.claude-haiku-4-5-20251001-v1:0', name: 'Haiku 4.5', detail: '1.2K input, 3.4K output, 250K cache read, 21.5K cache write ($1.23)', noReplies: false }), 'usage: picker name, no thinking')
+  const [resumed] = modelUsageRows({ 'us.anthropic.claude-haiku-4-5-20251001-v1:0': { ...m, thinkingTokens: 900 } }, [])
   equal(resumed.name, 'Haiku 4.5', 'usage: a resumed row, with no canonical name, still reads as the picker names it')
   equal(resumed.detail, '1.2K input, 3.4K output, 250K cache read, 21.5K cache write, 900 thinking ($1.23)', 'usage: thinking listed when nonzero')
-  equal(modelUsageRows({ 'some-new-model': m })[0].name, 'some-new-model', 'usage: an unknown model keeps its id')
-  const both = modelUsageRows({ a: { ...m, canonicalModel: 'claude-sonnet-4-5[1m]' }, b: { ...m, canonicalModel: 'claude-sonnet-4-5' } }).map((r) => r.name)
+  equal(modelUsageRows({ 'some-new-model': m }, [])[0].name, 'some-new-model', 'usage: an unknown model keeps its id')
+  const both = modelUsageRows({ a: { ...m, canonicalModel: 'claude-sonnet-4-5[1m]' }, b: { ...m, canonicalModel: 'claude-sonnet-4-5' } }, []).map((r) => r.name)
   ok(both[0] !== both[1] && both.every((n) => n.startsWith('Sonnet 4.5 ')), `usage: two variants of one model gain their context size (${both})`)
+}
+
+// A row no reply in this session came from is tagged and sorts after the answered ones; before any reply nothing is.
+{
+  const m = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, thinkingTokens: 0, costUSD: 0.01 }
+  const usage = {
+    'us.anthropic.claude-sonnet-5[1m]': { ...m, costUSD: 0.18 },
+    'us.anthropic.claude-haiku-5-5': { ...m, canonicalModel: 'claude-haiku-5-5' },
+    'global.anthropic.claude-opus-5-v1:0': m
+  }
+  const rows = modelUsageRows(usage, ['claude-haiku-5-5', 'claude-opus-5'])
+  equal(rows.map((r) => `${r.name}:${r.noReplies}`).join(), 'Haiku 5.5:false,Opus 5:false,Sonnet 5:true', 'usage: the unanswered row is tagged and last')
+  equal(modelUsageRows(usage, []).map((r) => `${r.name}:${r.noReplies}`).join(), 'Sonnet 5:false,Haiku 5.5:false,Opus 5:false', 'usage: no replies seen tags nothing and keeps the order')
+}
+
+// The model of each reply, main thread or subagent, is recorded from its first envelope; a reopened session records none.
+{
+  reset()
+  const mapper = new EventMapper()
+  const feed = (env: unknown): void => mapper.map(env).forEach((e) => st().applyEvent('h1', e))
+  feed({ type: 'assistant', message: { id: 'm1', model: 'claude-haiku-5-5', role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }] } })
+  equal(cur().repliedModels.join(), 'claude-haiku-5-5', 'replied: a main reply records its model at its first envelope')
+  feed({ type: 'assistant', parent_tool_use_id: 'tu1', message: { id: 'm2', model: 'us.anthropic.claude-opus-5[1m]', role: 'assistant', content: [{ type: 'text', text: 'sub' }] } })
+  feed({ type: 'assistant', message: { id: 'm3', model: 'claude-haiku-5-5', role: 'assistant', content: [{ type: 'text', text: 'again' }] } })
+  equal(cur().repliedModels.join(), 'claude-haiku-5-5,claude-opus-5', 'replied: a subagent reply records its model, normalized, once')
+  feed({ type: 'assistant', message: { id: 'm4', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'remote-cancel' }] }, is_api_error_message: true })
+  equal(cur().repliedModels.join(), 'claude-haiku-5-5,claude-opus-5', "replied: the CLI's synthetic error message is no reply")
+  reset({ resumed: true })
+  feed({ type: 'assistant', message: { id: 'm5', model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'hi' }] } })
+  equal(cur().repliedModels.length, 0, "replied: a reopened session's usage spans replies Clui never saw, so it records none")
+}
+
+// Auto at any point in the session stays known after the mode moves on.
+{
+  const init = { type: 'session-init', sessionId: 'sess-1', model: 'm', permissionMode: 'auto', tools: [], mcpServers: [], cwd: '/tmp/w' } as const
+  reset()
+  st().applyEvent('h1', init)
+  st().applyEvent('h1', { ...init, permissionMode: 'default' })
+  ok(cur().ranAuto, 'ranAuto: an init in auto sticks past a later mode')
+  reset()
+  st().applyEvent('h1', { type: 'permission-mode-changed', mode: 'auto' })
+  ok(cur().ranAuto, 'ranAuto: a reported switch into auto counts')
+  reset({ modeChoice: 'default', permissionMode: 'default' })
+  replies.setPermissionMode = () => ({ ok: false })
+  await st().setPermissionMode('auto')
+  ok(!cur().ranAuto, 'ranAuto: a refused switch to auto never ran it')
+  replies.setPermissionMode = () => ({ ok: true })
+  await st().setPermissionMode('auto')
+  ok(cur().ranAuto, 'ranAuto: an accepted live switch to auto counts')
+  delete replies.setPermissionMode
 }

@@ -6,7 +6,7 @@
  * drift skips the envelope instead of crashing the app.
  */
 import { normalizeSlashCommands, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
-import { contextWindowForModel, deriveModelInfo } from '../../shared/settings'
+import { contextWindowForModel, deriveModelInfo, modelKey } from '../../shared/settings'
 
 type ModelUsage = Record<
   string,
@@ -90,6 +90,7 @@ interface RawEnvelope {
   message?: {
     role?: string
     id?: string
+    model?: string
     content?: Array<{
       type?: string
       text?: string
@@ -221,6 +222,7 @@ function turnUsageFrom(env: RawEnvelope): TurnUsage | undefined {
 export class EventMapper {
   /** The current turn's latest main-thread assistant message id. */
   private lastMessageId: string | undefined
+  private replied = new Set<string>()
 
   /** content-block index → tool_use id (for input-delta association). */
   private indexToToolId = new Map<number, string>()
@@ -400,7 +402,7 @@ export class EventMapper {
         this.gated.delete(env.request_id)
         return [{ type: 'permission-cancel', requestId: env.request_id }]
       case 'assistant': {
-        const out: DomainEvent[] = []
+        const out = this.repliedBy(env)
         if (env.message?.id) this.lastMessageId = env.message.id
         if (env.is_api_error_message) {
           const content = Array.isArray(env.message?.content) ? env.message.content : []
@@ -972,6 +974,16 @@ export class EventMapper {
     return null
   }
 
+  /** The CLI's own messages (API errors) name the model `<synthetic>`, so they are no reply. */
+  private repliedBy(env: RawEnvelope): DomainEvent[] {
+    const id = env.message?.model
+    if (!id || id === '<synthetic>' || env.is_api_error_message) return []
+    const model = modelKey(id)
+    if (this.replied.has(model)) return []
+    this.replied.add(model)
+    return [{ type: 'model-replied', model }]
+  }
+
   /** Blocks are emitted in block order so the transcript renders text and tool cards
    *  in true stream order. Agent/Task tool_use maps to `subagent-nested` (a spawned
    *  child), any other tool_use to `subagent-tool`. */
@@ -979,9 +991,9 @@ export class EventMapper {
     const parentToolUseId = env.parent_tool_use_id
     if (!parentToolUseId) return []
     const role = env.message?.role === 'user' ? 'user' : 'assistant'
+    const out = env.type === 'assistant' ? this.repliedBy(env) : []
     const content = env.message?.content
-    if (!Array.isArray(content)) return []
-    const out: DomainEvent[] = []
+    if (!Array.isArray(content)) return out
     for (const block of content) {
       if (!block || typeof block !== 'object') continue
       if (block.type === 'text' && typeof block.text === 'string' && block.text) {

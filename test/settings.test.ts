@@ -15,6 +15,7 @@ import {
   reconcileModelChoice,
   effortLabel,
   deriveModelInfo,
+  modelKey,
   modelCheckReason,
   effectiveDisabled,
   toggleDisabled,
@@ -61,6 +62,12 @@ ok(clampEffort('us.anthropic.claude-haiku-5-5', 'max') === 'max', 'clampEffort: 
 ok(clampEffort('claude-haiku-4-5-20251001', 'max') === 'max', 'clampEffort: Haiku 4.5 takes no effort, so the stored one is kept')
 ok(clampEffort('claude-sonnet-4-6', 'max') === 'max', 'clampEffort: Sonnet 4.6 keeps max')
 ok(clampEffort('claude-sonnet-4-6', 'xhigh') === 'high', 'clampEffort: Sonnet 4.6 clamps xhigh to high')
+// A modelUsage key and an assistant envelope's model name one model the same way once normalized.
+{
+  const keys = ['claude-haiku-5-5', 'us.anthropic.claude-haiku-5-5', 'global.anthropic.claude-haiku-5-5', 'apac.anthropic.claude-haiku-5-5[1m]', 'anthropic.claude-haiku-5-5-v1:0', 'eu.anthropic.claude-haiku-5-5-v2:0[1m]']
+  equal([...new Set(keys.map(modelKey))].join(), 'claude-haiku-5-5', 'modelKey: region, provider, [1m] and revision all strip')
+  equal(modelKey('anthropic.claude-haiku-4-5-20251001-v1:0'), modelKey('us.anthropic.claude-haiku-4-5-20251001-v1:0'), 'modelKey: an envelope id matches its region-prefixed usage key')
+}
 ok(deriveModelInfo('haiku').efforts.length === 0, 'effortsFor: the bare haiku alias takes no effort')
 ok(deriveModelInfo('claude-haiku-4-5-20251001').efforts.length === 0, 'effortsFor: Haiku 4.5 takes no effort')
 ok(deriveModelInfo('us.anthropic.claude-haiku-5-5').efforts.length === 5, 'effortsFor: Haiku 5.5 takes low..max')
