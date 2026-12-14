@@ -765,6 +765,30 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   ok(!cur().messages[0].tools[0].stopped && cur().messages[0].tools[0].isError, 'store: a call left without a result by a failed turn reads failed')
 }
 
+// too_few_groups: an oversized first message, nothing to summarize yet (live 2.1.346).
+{
+  const user = (text: string): any => ({ id: 'u', role: 'user', text, thinking: '', tools: [], blocks: [] })
+  const tooShort = { type: 'compact-status', state: 'failed', error: 'too_few_groups' } as const
+  reset({ lastError: null, messages: [user('a very long paste')] })
+  st().applyEvent('h1', { type: 'compact-status', state: 'running' })
+  st().applyEvent('h1', tooShort)
+  ok(!cur().compacting && !cur().lastError && cur().statusAnnounce === '', 'store: an auto-compact with too few groups ends quietly')
+  reset({ lastError: null, messages: [user('/compact')] })
+  st().applyEvent('h1', tooShort)
+  equal(cur().lastError, 'Nothing to compact yet. The conversation is too short to summarize.', 'store: a manual /compact with too few groups says why')
+  equal(cur().statusAnnounce, cur().lastError, 'store: and announces it')
+  reset({ lastError: null, contextPercent: null, messages: [user('hi')] })
+  st().applyEvent('h1', { type: 'compact-status', state: 'failed' })
+  ok(cur().lastError?.startsWith('Auto-compact failed.'), 'store: any other auto-compact failure keeps its banner')
+}
+
+// A call skipped for a question keeps which not-run it is.
+{
+  reset({ messages: [{ id: 'a', role: 'assistant', text: '', thinking: '', tools: [{ id: 't', name: 'Bash', input: {} }], blocks: [] }] })
+  st().applyEvent('h1', { type: 'tool-result', toolUseId: 't', content: '[Tool call skipped: …]', isError: true, notRun: 'skipped' })
+  equal(cur().messages[0].tools[0].notRun, 'skipped', 'store: a skipped result marks its call')
+}
+
 // A Stop before anything streamed leaves only the prompt, so the record goes on it. Nothing else does.
 {
   const u = { id: 'u', role: 'user', text: 'hi', thinking: '', tools: [], blocks: [] }

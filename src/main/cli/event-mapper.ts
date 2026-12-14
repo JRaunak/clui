@@ -5,7 +5,7 @@
  * defensive: an unknown envelope maps to nothing rather than throwing, so CLI version
  * drift skips the envelope instead of crashing the app.
  */
-import { normalizeSlashCommands, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
+import { normalizeSlashCommands, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
 import { contextWindowForModel, deriveModelInfo, modelKey } from '../../shared/settings'
 
 type ModelUsage = Record<
@@ -50,6 +50,7 @@ interface RawEnvelope {
   uuid?: unknown
   prevent_continuation?: boolean
   compact_result?: string
+  compact_error?: string
   compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number }
   request_id?: string
   request?: {
@@ -805,7 +806,8 @@ export class EventMapper {
         const out: DomainEvent[] = []
         if (env.status === 'compacting') out.push({ type: 'compact-status', state: 'running' })
         else if (typeof env.compact_result === 'string') {
-          out.push({ type: 'compact-status', state: env.compact_result === 'success' ? 'done' : 'failed' })
+          const done = env.compact_result === 'success'
+          out.push({ type: 'compact-status', state: done ? 'done' : 'failed', ...(!done && env.compact_error ? { error: env.compact_error } : {}) })
         }
         // A live permission-mode switch arrives as a status envelope carrying the new
         // permissionMode; the status:'requesting' heartbeats carry none, so the field's
@@ -958,10 +960,15 @@ export class EventMapper {
     // its error text reached the stream.
     const deniedModel = resultCategory === 'provider_credentials' && status === 403
     if (!err && !deniedModel) return null
+    const info = deriveModelInfo(this.model)
+    const subject = info.family === 'unknown' ? 'This model' : info.label
     if (deniedModel || err?.remedy === 'model_access' || (status === 403 && MODEL_ACCESS_TEXT.test(providerMessage(err?.text ?? '')))) {
-      const info = deriveModelInfo(this.model)
-      const subject = info.family === 'unknown' ? 'This model' : info.label
       return `${subject} isn't enabled on your AWS account in this region. Switch to another model, or ask your AWS admin to enable it in Amazon Bedrock.`
+    }
+    // The region's inference profiles name the model differently, and the CLI's copy offers a --model flag.
+    const suggested = status === 400 ? SUGGESTED_MODEL.exec(err?.text ?? '') : null
+    if (suggested) {
+      return `${subject} isn't offered in this AWS region. Choose a model in the model picker, then send your message again. Bedrock suggests ${suggested[1]}.`
     }
     if (err?.remedy === 'refresh_command') {
       const command = /`([^`]+)`/.exec(err.text)?.[1] ?? 'your AWS sign-in command'
@@ -1054,17 +1061,14 @@ export class EventMapper {
       if (!block || typeof block !== 'object') continue
       if (block.type === 'tool_result' && block.tool_use_id) {
         const kind = env.tool_result_meta?.find((m) => m?.id === block.tool_use_id)?.non_execution_kind
+        const text = stringifyResultContent(block.content)
+        const notRun = notRunOf(kind, text)
         out.push({
           type: 'tool-result',
           toolUseId: block.tool_use_id,
-          content: stringifyResultContent(block.content),
+          content: text,
           isError: Boolean(block.is_error),
-          // The CLI's terminal dims only this kind as "Not run": the classifier never answered, which isn't a refusal.
-          ...(kind === 'automode-unavailable'
-            ? { notRun: true }
-            : kind && STOP_KINDS.has(kind) && (this.interrupted || this.sentNow.size > 0)
-              ? { stopped: true }
-              : {}),
+          ...(kind && STOP_KINDS.has(kind) && (this.interrupted || this.sentNow.size > 0) ? { stopped: true } : notRun ? { notRun } : {}),
           ...(typeof toolUses === 'number' ? { toolUses } : {}),
           ...(typeof resolvedModel === 'string' && resolvedModel ? { resolvedModel } : {})
         })
@@ -1218,6 +1222,8 @@ export function sanitizePluginName(raw: unknown): string {
 }
 
 const MODEL_ACCESS_TEXT = /model access|marketplace|not enabled|enable this model|not authorized to perform|explicit deny/i
+
+const SUGGESTED_MODEL = /run --model (\S+?)\.?$/
 
 // 2.1.337 names the model on some errors: `API Error (claude-x): 400 …`.
 const API_ERROR = /API Error(?: \([^)]*\))?:/g

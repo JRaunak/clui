@@ -82,7 +82,7 @@ const ev = sideTurns(thread([
     tool('Read', { file_path: '/w/rejected.ts' }, { isError: true, result: 'The user rejected this' }),
     tool('Read', { file_path: '/w/running.ts' }, { result: undefined }),
     tool('Read', { file_path: '/w/stopped.ts' }, { stopped: true }),
-    tool('Read', { file_path: '/w/held.ts' }, { notRun: true }),
+    tool('Read', { file_path: '/w/held.ts' }, { notRun: 'unchecked' }),
     tool('Read', { file_path: '/w/ended.ts' }, { result: '', ended: true }),
     tool('WebFetch', { url: 'https://a.example' }, { result: denied, isError: true }),
     tool('WebFetch', { url: 'https://b.example' }, { result: denied }),

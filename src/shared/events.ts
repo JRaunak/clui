@@ -240,7 +240,8 @@ export type DomainEvent =
   /** A streamed chunk of thinking/reasoning text. */
   | { type: 'thinking-delta'; text: string }
   | { type: 'thinking-tokens'; estimated: number }
-  | { type: 'compact-status'; state: 'running' | 'done' | 'failed' }
+  /** `error` is the CLI's `compact_error` code on a failure, e.g. `too_few_groups`. */
+  | { type: 'compact-status'; state: 'running' | 'done' | 'failed'; error?: string }
   | ({ type: 'compact-boundary' } & CompactionMarker)
   | { type: 'tool-use-start'; id: string; name: string }
   | { type: 'tool-use-input-delta'; id: string; partialJson: string }
@@ -250,8 +251,7 @@ export type DomainEvent =
       toolUseId: string
       content: string
       isError: boolean
-      /** The auto-mode classifier couldn't be reached, so the call was held back without running. */
-      notRun?: boolean
+      notRun?: NotRun
       /** A Stop or Send now ended the call while it ran. */
       stopped?: boolean
       /** An Agent call's tool calls and the model it ran on, from its result. */
@@ -527,6 +527,18 @@ export type CliMessage = Extract<DomainEvent, { type: 'cli-message' }>
 /** The agent id an Agent result names, the one SendMessage and the CLI's task events use. Line-anchored: the CLI
  *  indents a foreground agent's report above it, so a report can't forge it. */
 export const agentIdOf = (result?: string): string | null => /^agentId: ([\w-]+)/m.exec(result ?? '')?.[1] ?? null
+
+/** A call that never ran: auto mode's classifier didn't answer (`unchecked`), or Claude's reply also asked a
+ *  question, so the CLI paused the turn before this call (`skipped`, 2.1.345). */
+export type NotRun = 'unchecked' | 'skipped'
+
+/** `kind` is the live `non_execution_kind` or the jsonl's `toolDenialKind`. A skip is told by its text, since
+ *  `cancelled` alone also covers calls a Stop ended. */
+export function notRunOf(kind: unknown, content: string): NotRun | undefined {
+  if (kind === 'automode-unavailable') return 'unchecked'
+  if (content.startsWith('[Tool call skipped: the turn paused before this call ran')) return 'skipped'
+  return undefined
+}
 
 /** Splits the CLI's hook wording into its parts: `<Event>[:<matcher>] says: <message>` for a
  *  systemMessage, and for a blocking UserPromptSubmit hook

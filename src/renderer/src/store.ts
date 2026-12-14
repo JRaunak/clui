@@ -17,7 +17,7 @@
  */
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import { isListPriced, type DomainEvent, type ElicitationResponse, type PermissionDenial, type PermissionSuggestion, type RateLimit, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
+import { isListPriced, type DomainEvent, type ElicitationResponse, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
 import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup, WokenTask } from '../../shared/sessions'
 export type { WokenTask }
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
@@ -344,8 +344,7 @@ export interface ToolCall {
   /** Set when the user backgrounds this running foreground tool: makes the card read
    *  "launched" not "done" (its result lands at move-time but carries no bg flag). */
   sentToBackground?: boolean
-  /** Auto mode couldn't reach its classifier, so the call was held back without running. */
-  notRun?: boolean
+  notRun?: NotRun
   /** A Stop or Send now ended the call while it ran. */
   stopped?: boolean
   /** Rebuilt from disk with no result: the process ended under the call, for whatever reason. */
@@ -3701,17 +3700,25 @@ export const useSession = create<SessionStore>((set, get) => ({
         case 'thinking-tokens':
           patch.thinkingTokens = e.estimated
           break
-        case 'compact-status':
+        case 'compact-status': {
           patch.compacting = e.state === 'running'
           patch.statusAnnounce = e.state === 'running' ? 'Compacting context' : 'Context compacted'
-          if (e.state === 'failed') {
-            const lastUser = messages.findLast((m) => m.role === 'user')
-            patch.lastError = lastUser?.text.trim().startsWith('/compact')
+          if (e.state !== 'failed') break
+          const manual = !!messages.findLast((m) => m.role === 'user')?.text.trim().startsWith('/compact')
+          // One message crossed the threshold before there was any history to summarize, and the turn goes on.
+          const tooShort = e.error === 'too_few_groups'
+          if (tooShort && !manual) {
+            patch.statusAnnounce = ''
+            break
+          }
+          patch.lastError = tooShort
+            ? 'Nothing to compact yet. The conversation is too short to summarize.'
+            : manual
               ? "Couldn't compact the context. Your conversation is unchanged. Run /compact to try again."
               : `Auto-compact failed.${slice.contextPercent !== null ? ` Context is ${slice.contextPercent}% full.` : ''} Run /compact or start a new session.`
-            patch.statusAnnounce = patch.lastError
-          }
+          patch.statusAnnounce = patch.lastError
           break
+        }
         case 'compact-boundary':
           messages.push({
             id: `c-${Date.now()}-${messages.length}`,
@@ -3808,7 +3815,7 @@ export const useSession = create<SessionStore>((set, get) => ({
               t.result = e.content
               t.isError = e.isError
               t.endMs = Date.now()
-              if (e.notRun) t.notRun = true
+              if (e.notRun) t.notRun = e.notRun
               if (e.stopped) t.stopped = true
               if (e.toolUses !== undefined) t.toolUses = e.toolUses
               if (e.resolvedModel) t.resolvedModel = e.resolvedModel

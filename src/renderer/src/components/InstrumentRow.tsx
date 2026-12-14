@@ -81,7 +81,7 @@ export function Bead({ state, lit, placement, bare = false }: { state: RowState;
   )
 }
 
-function StatusText({ state, startMs, reason, exit }: { state: RowState; startMs?: number; reason?: string; exit?: string | null }): JSX.Element {
+function StatusText({ state, startMs, exit }: { state: RowState; startMs?: number; exit?: string | null }): JSX.Element {
   switch (state) {
     case 'running':
       return (
@@ -105,7 +105,7 @@ function StatusText({ state, startMs, reason, exit }: { state: RowState; startMs
       )
     case 'not-run':
       return (
-        <span className="flex items-center gap-1 text-faint" title={reason || undefined}>
+        <span className="flex items-center gap-1 text-faint">
           <IconCircle className="h-3.5 w-3.5 shrink-0" />
           not run
         </span>
@@ -282,7 +282,8 @@ export function InstrumentRow({
   // Checking says why in its word; needs-you only when the CLI gave a reason, never an invented one.
   const exit = state === 'failed' && tool.isError && tool.name === 'Bash' ? bashExit(tool.result ?? '') : null
   const failure = monitor && !tool.isError ? '' : exit?.code ? failureReason(exit.rest) || 'No output' : (tool.isError ? failureReason(tool.result ?? '') : errLine) || 'View error'
-  const reason = state === 'failed' ? failure : state === 'not-run' ? errLine : state === 'needs-you' ? gateReason : ''
+  const notRun = tool.notRun === 'skipped' ? 'Skipped while Claude asked you a question' : errLine
+  const reason = state === 'failed' ? failure : state === 'not-run' ? notRun : state === 'needs-you' ? gateReason : ''
   const showReason = !!reason && !open
   const aside = (isSubagent && !!subType) || !!meta
   const editPath = tier === 'legible' ? editPathOf(tool) : null
@@ -424,7 +425,7 @@ export function InstrumentRow({
               {stopping && watching ? (
                 <span className="text-dim">stopping…</span>
               ) : (
-                state !== 'done' && <StatusText state={state} startMs={watching ? rec?.startMs : tool.startMs} reason={errLine} exit={exit?.code} />
+                state !== 'done' && <StatusText state={state} startMs={watching ? rec?.startMs : tool.startMs} exit={exit?.code} />
               )}
             </span>
             {opens ? (

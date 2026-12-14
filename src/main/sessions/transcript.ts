@@ -14,7 +14,7 @@ import { createInterface } from 'node:readline'
 import { dirname, join } from 'node:path'
 import { claudeHome } from '../lib/claude-home'
 import type { AgentMeta, HistoryMessage, HistoryToolCall, TranscriptResult, WokenTask } from '../../shared/sessions'
-import { agentIdOf, parseCliMessage, type TurnUsage } from '../../shared/events'
+import { agentIdOf, notRunOf, parseCliMessage, type TurnUsage } from '../../shared/events'
 import { readSessionUsage } from './usage'
 
 export const projectsRoot = (): string => join(claudeHome(), 'projects')
@@ -58,6 +58,8 @@ interface RawEntry {
   durationMs?: number
   /** On a tool-result record; a string for some tools. */
   toolUseResult?: unknown
+  /** On a tool-result record for a call that never ran, the live stream's `non_execution_kind`. */
+  toolDenialKind?: string
   /** On a CLI-injected record: what produced it, e.g. `coordinator` for a message main sent a subagent. */
   origin?: { kind?: string; from?: string; senderTaskId?: string; name?: string; body?: string }
 }
@@ -630,6 +632,8 @@ async function parseTranscriptFile(
             if (call) {
               call.result = resultText(b.content)
               call.isError = Boolean(b.is_error)
+              const notRun = notRunOf(entry.toolDenialKind, call.result)
+              if (notRun) call.notRun = notRun
               if (isAgentCall(call)) agentOutcome(call, entry.toolUseResult)
               const task = call.name === 'Monitor' ? MONITOR_STARTED.exec(call.result)?.[1] : undefined
               if (task) monitorsByTask.set(task, call)
@@ -691,6 +695,8 @@ async function parseTranscriptFile(
               if (call) {
                 call.result = resultText(b.content)
                 call.isError = Boolean(b.is_error)
+                const notRun = notRunOf(entry.toolDenialKind, call.result)
+                if (notRun) call.notRun = notRun
               }
             }
             break

@@ -448,6 +448,18 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(!ms.some((m) => m.stopped), 'resume: a woken turn stopped before its reply leaves the finished reply before it alone')
   ms = await read('tool.jsonl', [prompt('hi'), { ...marker, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } }])
   ok(ms.length === 1 && ms[0].stopped, 'resume: the tool-use variant of the marker reads the same')
+  ms = await read('skip.jsonl', [
+    prompt('hi'),
+    { type: 'assistant', uuid: 'a', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'tool_use', id: 'q', name: 'AskUserQuestion', input: {} }, { type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } },
+    {
+      type: 'user',
+      uuid: 'r',
+      toolDenialKind: 'cancelled',
+      toolLeftForMove: true,
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: '[Tool call skipped: the turn paused before this call ran. Nothing refused it and it had no effects; re-run it if still needed.]' }] }
+    }
+  ])
+  ok(ms[1].tools[1].notRun === 'skipped' && ms[1].tools[1].isError && !ms[1].tools[0].notRun, 'resume: a call skipped for a question reopens as not run')
   ms = await read('prose.jsonl', [prompt('why did it say [Request interrupted by user] there?')])
   ok(ms.length === 1 && !ms[0].stopped && ms[0].text.includes('[Request interrupted by user]'), 'resume: the marker inside prose is untouched')
   // 2.1.337 writes a failed /compact as stderr inside a local_command record.
@@ -797,8 +809,55 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(c?.type === 'permission-check' && c.checking, 'mapper: permission_check_status checking')
   ok(!feed(m, [{ type: 'system', subtype: 'permission_check_status', tool_use_id: 't', status: 'done' }])[0].checking, 'mapper: permission_check_status done')
   const tr = (kind: string): any => feed(m, [{ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: 'x' }] }, tool_result_meta: [{ id: 't', non_execution_kind: kind }] }])[0]
-  ok(tr('automode-unavailable').notRun === true, 'mapper: a classifier no-answer is not run')
+  ok(tr('automode-unavailable').notRun === 'unchecked', 'mapper: a classifier no-answer is not run')
   ok(!tr('automode-blocked').notRun && !tr('user-rejected').notRun, 'mapper: a refusal is still a failure')
+}
+
+// 2.1.345: a reply that also holds AskUserQuestion skips its other calls, which never ran.
+{
+  const skip = {
+    type: 'user',
+    message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: '[Tool call skipped: the turn paused before this call ran. Nothing refused it and it had no effects; re-run it if still needed.]' }] },
+    tool_result_meta: [{ id: 't', non_execution_kind: 'cancelled' }]
+  }
+  const [r] = feed(new EventMapper(), [skip])
+  ok(r.notRun === 'skipped' && !r.stopped, 'mapper: a call skipped for a question is not run')
+  const m = new EventMapper()
+  m.markInterrupted()
+  const [s] = feed(m, [skip])
+  ok(s.stopped && !s.notRun, "mapper: a cancelled call during Clui's own stop stays stopped")
+  const [c] = feed(new EventMapper(), [{ ...skip, message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: 'x' }] } }])
+  ok(!c.notRun && !c.stopped && c.isError, 'mapper: any other cancelled call is still a failure')
+}
+
+// An oversized first message crosses the threshold with nothing to summarize (live 2.1.346).
+{
+  const m = new EventMapper()
+  const [f] = m.map({ type: 'system', subtype: 'status', status: null, compact_result: 'failed', compact_error: 'too_few_groups' }) as any[]
+  ok(f?.type === 'compact-status' && f.state === 'failed' && f.error === 'too_few_groups', 'mapper: compact_error rides on the failure')
+  const [g] = m.map({ type: 'system', subtype: 'status', status: null, compact_result: 'failed' }) as any[]
+  ok(g.state === 'failed' && !('error' in g), 'mapper: a failure without a code carries none')
+}
+
+// Bedrock region mismatch (seen live): the CLI's copy offers a --model flag a GUI user has no use for.
+{
+  const text = 'API Error (us.anthropic.claude-haiku-5-5): 400 The provided model identifier is invalid. Your Bedrock inference profiles list this model as eu.anthropic.claude-haiku-5-5. To use it, run --model eu.anthropic.claude-haiku-5-5.'
+  const run = (body: string, model = 'us.anthropic.claude-haiku-5-5'): any[] => {
+    const m = new EventMapper()
+    m.map({ type: 'system', subtype: 'init', model, session_id: 's' })
+    return feed(m, [
+      { type: 'assistant', is_api_error_message: true, api_error_status: 400, error: 'model_not_found', message: { model: '<synthetic>', content: [{ type: 'text', text: body }] } },
+      { type: 'result', subtype: 'success', is_error: true, api_error_status: 400, result: body, session_id: 's' }
+    ])
+  }
+  const evs = run(text)
+  const errors = evs.filter((e) => e.type === 'error')
+  equal(
+    errors.map((e) => e.message).join('|'),
+    "Haiku 5.5 isn't offered in this AWS region. Choose a model in the model picker, then send your message again. Bedrock suggests eu.anthropic.claude-haiku-5-5.",
+    'mapper: a region mismatch points at the model picker'
+  )
+  ok(!evs.some((e) => e.type === 'text-delta'), 'mapper: the --model copy never renders')
 }
 
 // rate_limit_event
