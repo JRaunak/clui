@@ -779,6 +779,7 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(second.sendNowPending === false && second.answersUser, 'mapper: the sent message\'s own result ends it')
   ok(feed(m, [{ type: 'command_lifecycle', command_uuid: 's1', state: 'started' }]).length === 0, 'mapper: Clui\'s own lifecycle frames are not a peer\'s')
   ok(feed(m, [{ type: 'command_lifecycle', command_uuid: 'other', state: 'started' }])[0]?.type === 'peer-pending', 'mapper: a foreign lifecycle still opens a peer placeholder')
+  ok(feed(m, [{ type: 'command_lifecycle', command_uuid: 'cron', state: 'started', wakeup_source: 'schedule_wakeup' }]).length === 0, 'mapper: a scheduled turn opens no peer placeholder')
 }
 
 // terminal_reason: limits and stops are notes, errors keep the box.

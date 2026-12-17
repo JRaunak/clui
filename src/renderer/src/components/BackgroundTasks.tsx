@@ -4,7 +4,7 @@
  * reserved for the foreground turn's verb+timer footer. Blue reads as "ambient /
  * informational, no action needed", distinct from amber foreground running.
  *
- * This tray holds backgrounded subagents (taskType 'local_agent'), bg bash shells and Monitors.
+ * This tray holds backgrounded subagents (taskType 'local_agent'), bg bash shells, Monitors and schedules.
  * A subagent row opens its forwarded transcript, keyed by toolUseId (the parent tool_use id).
  */
 import { useEffect, useRef, useState } from 'react'
@@ -12,7 +12,10 @@ import {
   useActive,
   useSession,
   subagentOwnerOfTask,
+  resetPhrase,
+  EMPTY_SCHEDULES,
   type BackgroundTask,
+  type SessionSchedule,
   type MonitorRecord,
   type NestedSubagent,
   type SubagentMessage
@@ -29,11 +32,14 @@ const EMPTY_MONITORS: Record<string, MonitorRecord> = {}
 
 const LINGER_MS = 15_000
 
+const HOLLOW_RING = <span className="h-1.5 w-1.5 rounded-full border-[1.5px] border-dim" />
+
 export function BackgroundTasks(): JSX.Element | null {
   const tasks = useActive((s) => s?.backgroundTasks ?? EMPTY)
   const subMsgs = useActive((s) => s?.subagentMessages ?? EMPTY_SUB_MSGS)
   const subChildren = useActive((s) => s?.subagentChildren ?? EMPTY_SUB_CHILDREN)
   const monitors = useActive((s) => s?.monitors ?? EMPTY_MONITORS)
+  const schedules = useActive((s) => s?.schedules ?? EMPTY_SCHEDULES)
   const handleId = useActive((s) => s?.handleId ?? null)
   const stopTask = useSession((s) => s.stopBackgroundTask)
   const openAgentTab = useSession((s) => s.openAgentTab)
@@ -50,6 +56,8 @@ export function BackgroundTasks(): JSX.Element | null {
   const stopped = list.filter((t) => t.status === 'killed').length - ended
   const failed = list.filter((t) => t.status === 'failed').length
   const done = list.length - running.length - stopped - ended - failed
+  const timed = [...schedules].sort((a, b) => +!!a.ended - +!!b.ended || a.nextFireAt - b.nextFireAt)
+  const scheduled = schedules.filter((x) => !x.ended).length
   // Work the user's own turn started, split by kind. Anything a subagent started (a shell
   // it ran, or an agent it spawned) nests under that agent. Only one level of indent,
   // because the popover is 420px wide and deeper chains would march right past the edge.
@@ -115,7 +123,7 @@ export function BackgroundTasks(): JSX.Element | null {
       }
     }
   }, [lingering.length, running.length, clearCompleted])
-  if (list.length === 0) return null
+  if (list.length === 0 && schedules.length === 0) return null
 
   return (
     <div className="relative">
@@ -123,13 +131,24 @@ export function BackgroundTasks(): JSX.Element | null {
         {...p.triggerProps}
         data-ui="bg-tasks"
         className={`flex h-6 items-center gap-1.5 rounded-full bg-control px-2 text-meta transition-colors hover:bg-control-hover ${running.length > 0 ? 'text-info' : 'text-dim'}`}
-        title={running.length > 0 ? `${running.length} background task${running.length > 1 ? 's' : ''}` : 'Background tasks'}
+        title={
+          running.length > 0
+            ? `${running.length} background task${running.length > 1 ? 's' : ''}`
+            : scheduled > 0
+              ? `${scheduled} scheduled`
+              : 'Background tasks'
+        }
       >
         {(running.length > 0 || failed > 0) && <span className={`h-1.5 w-1.5 rounded-full ${running.length > 0 ? 'bg-info' : 'bg-err'}`} aria-hidden="true" />}
         {running.length > 0 ? (
           <>
             <span>{running.length}</span>
             <span className="@max-[560px]:sr-only"> background task{running.length > 1 ? 's' : ''}</span>
+          </>
+        ) : scheduled > 0 ? (
+          <>
+            <span>{scheduled}</span>
+            <span className="@max-[560px]:sr-only"> scheduled</span>
           </>
         ) : (
           'Background tasks'
@@ -153,6 +172,7 @@ export function BackgroundTasks(): JSX.Element | null {
                   {failed} failed
                 </span>
               )}
+              {scheduled > 0 ? ` · ${scheduled} scheduled` : ''}
             </span>
           </div>
           <div className="max-h-[40vh] overflow-y-auto py-1">
@@ -205,6 +225,15 @@ export function BackgroundTasks(): JSX.Element | null {
                 ))}
               </>
             )}
+            {timed.length > 0 && (
+              <>
+                <SectionLabel>Scheduled</SectionLabel>
+                {timed.map((x) => (
+                  <ScheduleRow key={x.id} schedule={x} />
+                ))}
+                <div className="px-3 pb-2 text-meta text-dim">Ask Claude to cancel a schedule</div>
+              </>
+            )}
           </div>
       </div>
     </div>
@@ -255,7 +284,7 @@ function Row({
         // glyph only needs 3:1.
         <IconWarn className="h-3.5 w-3.5 text-err" />
       ) : task.ended ? (
-        <span className="h-1.5 w-1.5 rounded-full border-[1.5px] border-dim" />
+        HOLLOW_RING
       ) : task.status === 'killed' ? (
         <IconNoEntry className="h-3.5 w-3.5 text-dim" />
       ) : (
@@ -342,6 +371,27 @@ function Row({
       {statusDot}
       <span className="flex min-w-0 flex-1 items-center gap-1.5">{labelInner}</span>
       {trailing}
+    </div>
+  )
+}
+
+/** Read-only: CronDelete is the model's tool, and a button that asked Claude to delete would be a turn the user
+ *  never wrote. The time is a clock time, so nothing ticks. */
+function ScheduleRow({ schedule: x }: { schedule: SessionSchedule }): JSX.Element {
+  const when = x.ended
+    ? 'ended'
+    : x.nextFireAt <= Date.now()
+      ? 'due'
+      : `${x.recurring ? 'next' : 'once'} ${resetPhrase(x.nextFireAt / 1000, false)}`
+  return (
+    <div className="flex min-h-10 items-center gap-2.5 py-1 pl-3 pr-3">
+      <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden="true">
+        {HOLLOW_RING}
+      </span>
+      <span className={`min-w-0 flex-1 truncate font-mono text-xs ${x.ended ? 'text-dim' : 'text-content'}`} title={`${x.prompt} · ${x.schedule}`}>
+        {x.prompt}
+      </span>
+      <span className="text-meta text-dim tabular-nums">{when}</span>
     </div>
   )
 }

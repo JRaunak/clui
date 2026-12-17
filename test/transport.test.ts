@@ -512,6 +512,37 @@ reset()
   equal(JSON.stringify(ready({ capabilities: 'get_usage_detached_v1' })), '[{"type":"session-ready"}]', 'ready: capabilities that are not a list enable nothing')
 }
 
+// Schedules: the ACK seeds them; a schedule tool's result and a scheduled turn read them back with the same flags.
+reset()
+{
+  const s = mk()
+  const seen: any[] = []
+  s.on('event', (e) => e.type === 'schedules' && seen.push(e.schedules))
+  s.start()
+  const c = spawns()[0]
+  const out = (o: object): void => void c.stdout.emit('data', JSON.stringify(o) + '\n')
+  const cron = { id: 'a1', schedule: '*/10 * * * *', recurring: true, prompt: 'say tick', next_fire_at: 1797512550515.7766 }
+  out({ type: 'control_response', response: { subtype: 'success', request_id: initId(c), response: { work_in_flight: { session_cron_list: [cron, { id: 'bad' }] } } } })
+  equal(
+    JSON.stringify(seen),
+    JSON.stringify([[{ id: 'a1', prompt: 'say tick', schedule: '*/10 * * * *', recurring: true, nextFireAt: cron.next_fire_at }]]),
+    'schedules: the ACK seeds the list and drops a malformed entry'
+  )
+  const rereads = (): any[] => W(c).filter((o: any) => o.request?.subtype === 'initialize').slice(1)
+  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'CronCreate', input: {} }, { type: 'tool_use', id: 't2', name: 'Bash', input: {} }] } })
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: 'ok' }] } })
+  equal(rereads().length, 0, 'schedules: an unrelated result reads nothing back')
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Scheduled' }] } })
+  ok(rereads().length === 1 && rereads()[0].request.forwardSubagentText && rereads()[0].request.perTaskStopAffordance, 'schedules: a CronCreate result reads the list back with the spawn flags')
+  respond(c, 'initialize', 'success', { work_in_flight: { session_cron_list: [] } })
+  await tick()
+  equal(JSON.stringify(seen.at(-1)), '[]', 'schedules: the read-back replaces the list')
+  out({ type: 'command_lifecycle', command_uuid: 'x', state: 'started' })
+  equal(rereads().length, 1, "schedules: a peer's turn reads nothing back")
+  out({ type: 'command_lifecycle', command_uuid: 'y', state: 'started', wakeup_source: 'schedule_wakeup' })
+  equal(rereads().length, 2, 'schedules: a scheduled turn reads the list back')
+}
+
 // get_usage's session parses only with every total present; a malformed model row is dropped.
 {
   const totals = { total_cost_usd: 1.5, total_api_duration_ms: 1000, total_duration_ms: 2000, total_lines_added: 3, total_lines_removed: 1 }

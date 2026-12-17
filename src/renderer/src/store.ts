@@ -17,7 +17,7 @@
  */
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import { isListPriced, type DomainEvent, type ElicitationResponse, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
+import { isListPriced, type DomainEvent, type ElicitationResponse, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
 import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup, WokenTask } from '../../shared/sessions'
 export type { WokenTask }
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
@@ -480,6 +480,8 @@ export interface PerSessionState {
   agentActivity: Record<string, string>
   /** Monitor tool calls by tool_use id. */
   monitors: Record<string, MonitorRecord>
+  /** The process's schedules, plus the ones a dead process took with it (`ended`). */
+  schedules: SessionSchedule[]
   /** The CLI's live slash-command list (from the initialize response). The
    *  composer filters this to a curated headless-safe allowlist. Empty until the
    *  init handshake lands → composer falls back to the hardcoded built-ins. */
@@ -1389,6 +1391,8 @@ const sameGit = (a: GitPathStatus | undefined, b: GitPathStatus): boolean => !!a
 
 const EMPTY_WOKEN: WokenTask[] = []
 const EMPTY_MONITORS: Record<string, MonitorRecord> = {}
+export const EMPTY_SCHEDULES: SessionSchedule[] = []
+export type SessionSchedule = Schedule & { ended?: true }
 const EMPTY_RUNS: Record<string, WokenTask> = {}
 // An end whose turn never runs would otherwise stay for the session.
 const ENDED_RUNS_CAP = 32
@@ -1969,6 +1973,7 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     agentToolUses: {},
     agentActivity: {},
     monitors: EMPTY_MONITORS,
+    schedules: EMPTY_SCHEDULES,
     slashCommands: EMPTY_SLASH_COMMANDS,
     tasks: EMPTY_TASKS,
     lastError: null,
@@ -2260,7 +2265,7 @@ const resumingIds = new Set<string>()
 let refreshGen = 0
 
 /** A session is doing live work (not evictable) if a turn is streaming, a message is
- *  queued, a permission is pending, or a background task / workflow is still running.
+ *  queued, a permission is pending, a background task / workflow is still running, or a schedule waits to fire.
  *  `!busy` alone reads a session with a running background agent as idle. */
 function hasLiveWork(s: PerSessionState): boolean {
   return (
@@ -2268,7 +2273,8 @@ function hasLiveWork(s: PerSessionState): boolean {
     s.queuedMessages.length > 0 ||
     s.pendingPermissions.length > 0 ||
     Object.values(s.backgroundTasks).some((t) => t.status === 'running') ||
-    Object.values(s.workflows).some((w) => w.endedStatus === null)
+    Object.values(s.workflows).some((w) => w.endedStatus === null) ||
+    s.schedules.some((x) => !x.ended)
   )
 }
 
@@ -2789,8 +2795,8 @@ const ENDS_RETRY = new Set<DomainEvent['type']>([
 const endOpen = (t: ToolCall): ToolCall => (t.result === undefined ? { ...t, result: '', ended: true } : t)
 const openEntry = (m: SubagentMessage): m is Extract<SubagentMessage, { kind: 'tool' }> => m.kind === 'tool' && m.tool.result === undefined
 
-/** SIGTERM to the CLI takes its background shells, workflows and monitors down too, whether it exits or a respawn
- *  replaces it. A task the user was already stopping ended by that stop. */
+/** SIGTERM to the CLI takes its background shells, workflows, monitors and schedules down too, whether it exits or a
+ *  respawn replaces it. A task the user was already stopping ended by that stop. */
 function endBackground(slice: PerSessionState): Partial<PerSessionState> {
   const patch: Partial<PerSessionState> = {}
   if (Object.values(slice.backgroundTasks).some((t) => t.status === 'running'))
@@ -2808,6 +2814,7 @@ function endBackground(slice: PerSessionState): Partial<PerSessionState> {
     patch.monitors = Object.fromEntries(
       Object.entries(slice.monitors).map(([id, m]) => [id, m.status === 'running' ? { ...m, status: 'completed' } : m])
     )
+  if (slice.schedules.some((x) => !x.ended)) patch.schedules = slice.schedules.map((x) => (x.ended ? x : { ...x, ended: true }))
   return patch
 }
 
@@ -3969,6 +3976,10 @@ export const useSession = create<SessionStore>((set, get) => ({
           // The CLI's live command list from the initialize response. Stored raw;
           // the composer curates it to a headless-safe allowlist at render time.
           patch.slashCommands = e.commands
+          break
+        case 'schedules':
+          if (e.schedules.length || slice.schedules.some((x) => !x.ended))
+            patch.schedules = [...slice.schedules.filter((x) => x.ended), ...e.schedules]
           break
         case 'task-list':
           // Authoritative disk snapshot (last-write-wins). Fall back to the shared

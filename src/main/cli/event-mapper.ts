@@ -164,6 +164,8 @@ interface RawEnvelope {
    *  own stdin turns carry no client-supplied uuid, so they never get a lifecycle. */
   command_uuid?: string
   state?: string
+  /** Set on a turn a schedule fired (`schedule_wakeup` for a cron job, `loop_wakeup` for ScheduleWakeup, 2.1.351). */
+  wakeup_source?: string
   // Background-task lifecycle (system/{task_started,task_updated,task_notification,
   // background_tasks_changed}). Verified live: task_id is stable; tasks[] is the
   // authoritative running snapshot; patch carries the status change.
@@ -570,9 +572,9 @@ export class EventMapper {
           }
           return []
         }
-        // Brackets a peer-triggered turn. `started` fires before the reply, so the placeholder
-        // lands above it; the terminal state sweeps a placeholder that never resolved.
-        if (env.state === 'started') return [{ type: 'peer-pending' }]
+        // Brackets a peer-triggered turn, or a scheduled one, which no peer sent. `started` fires before the reply, so
+        // the placeholder lands above it; the terminal state sweeps a placeholder that never resolved.
+        if (env.state === 'started') return env.wakeup_source ? [] : [{ type: 'peer-pending' }]
         if (env.state === 'completed' || env.state === 'cancelled') return [{ type: 'peer-lifecycle-end' }]
         return []
       default:

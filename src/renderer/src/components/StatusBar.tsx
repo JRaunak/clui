@@ -15,7 +15,7 @@ export function StatusBar(): JSX.Element {
   const cwd = useActive((s) => s?.cwd ?? null)
   const sessionId = useActive((s) => s?.sessionId ?? null)
   const costUsd = useActive(sessionCost)
-  const hasTasks = useActive((s) => Object.keys(s?.backgroundTasks ?? {}).length > 0)
+  const hasTasks = useActive((s) => !!s && (Object.keys(s.backgroundTasks).length > 0 || s.schedules.length > 0))
   const sessionGroups = useSession((s) => s.sessionGroups)
   const sliceTitle = useActive((s) => sessionDisplayTitle(s))
   const activeTitle = useActive((s) => s?.title ?? null)

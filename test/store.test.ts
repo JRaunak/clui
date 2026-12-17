@@ -65,6 +65,7 @@ const slice = (over: Record<string, unknown> = {}): any => ({
   endedRuns: {},
   droppedWoken: [],
   monitors: {},
+  schedules: [],
   turnStartMs: null,
   annotate: { at: null, note: null },
   contextRefs: [],
@@ -880,6 +881,26 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   st().applyEvent('h1', { type: 'process-replaced' })
   ok(cur().backgroundTasks.a.status === 'killed' && cur().backgroundTasks.a.ended, 'bg task: a respawn kills a running task')
   ok(cur().monitors.m.status === 'completed' && !cur().exited, 'monitor: a respawn stops it and the session stays live')
+}
+// Schedules die with their process: a respawn ends them and its seed adds the new process's list beside them.
+{
+  const sched = (id: string, nextFireAt: number): any => ({ id, prompt: id, schedule: '* * * * *', recurring: true, nextFireAt })
+  reset({ modStatus: [] })
+  st().applyEvent('h1', { type: 'schedules', schedules: [sched('a', 2), sched('b', 1)] })
+  equal(cur().schedules.map((x: any) => x.id).join(), 'a,b', 'schedules: the seed is stored as listed')
+  st().applyEvent('h1', { type: 'schedules', schedules: [sched('a', 3)] })
+  equal(cur().schedules.map((x: any) => `${x.id}${x.nextFireAt}`).join(), 'a3', 'schedules: a read-back replaces the live list')
+  st().applyEvent('h1', { type: 'process-replaced' })
+  ok(cur().schedules[0].ended === true, 'schedules: a respawn ends them')
+  st().applyEvent('h1', { type: 'schedules', schedules: [sched('c', 4)] })
+  equal(cur().schedules.map((x: any) => `${x.id}${x.ended ? '-' : '+'}`).join(), 'a-,c+', "schedules: the new process's seed keeps the ended rows")
+  const before = cur().schedules
+  st().applyEvent('h1', { type: 'process-exit', code: 0 })
+  st().applyEvent('h1', { type: 'schedules', schedules: [] })
+  ok(cur().schedules.every((x: any) => x.ended) && cur().schedules !== before, 'schedules: an exit ends them')
+  const ended = cur().schedules
+  st().applyEvent('h1', { type: 'schedules', schedules: [] })
+  ok(cur().schedules === ended, 'schedules: an empty seed with nothing live keeps the same list')
 }
 // A Monitor reads stopped only when the user stopped it; the CLI reports a closed socket or a timeout as killed too.
 {

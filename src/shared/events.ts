@@ -79,6 +79,28 @@ export function normalizeSlashCommands(raw: unknown): SlashCommandInfo[] {
   return out
 }
 
+/** A schedule the CLI process will fire (CronCreate, ScheduleWakeup, /loop). It lives in that process's memory only. */
+export interface Schedule {
+  id: string
+  prompt: string
+  /** Raw cron. */
+  schedule: string
+  recurring: boolean
+  /** Epoch ms. */
+  nextFireAt: number
+}
+
+/** The schedules in an initialize response's `work_in_flight.session_cron_list`, dropping malformed entries. */
+export function schedulesOf(response: unknown): Schedule[] {
+  const list = (response as { work_in_flight?: { session_cron_list?: unknown } } | undefined)?.work_in_flight?.session_cron_list
+  if (!Array.isArray(list)) return []
+  return list.flatMap((c: Record<string, unknown> | null) =>
+    c && typeof c.id === 'string' && typeof c.prompt === 'string' && typeof c.next_fire_at === 'number'
+      ? [{ id: c.id, prompt: c.prompt, schedule: typeof c.schedule === 'string' ? c.schedule : '', recurring: c.recurring === true, nextFireAt: c.next_fire_at }]
+      : []
+  )
+}
+
 /** An action the CLI suggests alongside a permission request (2.1.245+), e.g.
  *  {type:'setMode', mode:'acceptEdits', destination:'session'}. */
 export interface PermissionSuggestion {
@@ -526,6 +548,8 @@ export type DomainEvent =
    *  what ends the background work that died with it. The new child starts with no plugin status and the CLI never
    *  replays it. */
   | { type: 'process-replaced' }
+  /** The process's full schedule list, read from initialize at spawn and again after each change or fire. */
+  | { type: 'schedules'; schedules: Schedule[] }
 
 export type CliMessage = Extract<DomainEvent, { type: 'cli-message' }>
 

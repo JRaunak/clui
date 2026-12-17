@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
-import { normalizeSlashCommands, type DomainEvent, type ElicitationResponse } from '../../shared/events'
+import { normalizeSlashCommands, schedulesOf, type DomainEvent, type ElicitationResponse } from '../../shared/events'
 import { API_PROVIDERS, type DispatchResult, type ModeChangeResult, type ModelSwitchResult, type ModelUsage, type SessionUsage, type UsageResult } from '../../shared/ipc'
 import { HOOKS_TOKEN, clampEffort, deriveModelInfo, effortsFromCatalog, isEffortChoice, setLiveEfforts } from '../../shared/settings'
 import { NdjsonParser } from './ndjson'
@@ -204,6 +204,15 @@ const EPHEMERAL_DISALLOWED_TOOLS = [
  *  start, not slow reasoning. A hung AWS sign-in helper has been seen to hold the ACK to 60.2s. */
 const INIT_TIMEOUT_MS = 64_000
 
+// forwardSubagentText makes the CLI stream a running subagent's own assistant/user text as envelopes
+// tagged with parent_tool_use_id (verified live). Without it, only tool_use/tool_result forward as
+// agent_progress. perTaskStopAffordance: the tray stops background tasks one by one (stop_task), so a
+// Stop only aborts the turn and spares them. Public protocol (2.1.296); re-verify on a CLI bump.
+const INIT_FLAGS = { forwardSubagentText: true, perTaskStopAffordance: true }
+
+/** Tools whose result changes the process's schedule list. */
+const SCHEDULE_TOOLS = new Set(['CronCreate', 'CronDelete', 'ScheduleWakeup'])
+
 export class ClaudeSession extends EventEmitter {
   private child: ChildProcessWithoutNullStreams | null = null
   // Recreated per child generation (a respawn must not reuse a decoder holding the old
@@ -242,6 +251,8 @@ export class ClaudeSession extends EventEmitter {
   private stderrBuf = ''
   /** Send-now messages waiting for the CLI to queue them before the interrupt goes out, by uuid. */
   private pendingCuts = new Map<string, ReturnType<typeof setTimeout>>()
+  /** tool_use ids of schedule tool calls still waiting on their result. */
+  private scheduleCalls = new Set<string>()
   /** request_ids of elicitations the user hasn't answered yet. */
   private elicitations = new Set<string>()
   /**
@@ -380,6 +391,7 @@ export class ClaudeSession extends EventEmitter {
     this.reconnecting = false
     this.parser = new NdjsonParser()
     this.mapper = new EventMapper(this.opts.model)
+    this.scheduleCalls.clear()
     if (gen > 1) this.emitEvent({ type: 'process-replaced' })
     this.stderrBuf = ''
     this.fault = null
@@ -428,12 +440,7 @@ export class ClaudeSession extends EventEmitter {
       this.writeLine({
         type: 'control_request',
         request_id: this.initRequestId,
-        // forwardSubagentText makes the CLI stream a running subagent's own
-        // assistant/user text as envelopes tagged with parent_tool_use_id (verified
-        // live). Without it, only tool_use/tool_result forward as agent_progress.
-        // perTaskStopAffordance: the tray stops background tasks one by one (stop_task), so a Stop
-        // only aborts the turn and spares them. Public protocol (2.1.296); re-verify on a CLI bump.
-        request: { subtype: 'initialize', forwardSubagentText: true, perTaskStopAffordance: true }
+        request: { subtype: 'initialize', ...INIT_FLAGS }
       })
       this.initTimer = setTimeout(() => {
         if (this.initAcked || this.closed || gen !== this.generation) return
@@ -528,7 +535,10 @@ export class ClaudeSession extends EventEmitter {
       if (this.takeFault(raw)) continue
       // In gated mode, intercept control-protocol envelopes (the mapper ignores
       // control_response) to drive the handshake before mapping to domain events.
-      if (this.opts.gated) this.handleControlEnvelope(raw)
+      if (this.opts.gated) {
+        this.handleControlEnvelope(raw)
+        this.watchSchedules(raw)
+      }
       this.emitWire(raw)
       const life = raw as { type?: string; command_uuid?: string; state?: string }
       if (life?.type === 'command_lifecycle' && life.command_uuid && this.pendingCuts.has(life.command_uuid)) {
@@ -641,6 +651,7 @@ export class ClaudeSession extends EventEmitter {
       // (event-mapper) replaces it mid-session.
       const commands = normalizeSlashCommands(env.response?.response?.commands)
       if (commands.length) this.emitEvent({ type: 'slash-commands', commands })
+      this.emitEvent({ type: 'schedules', schedules: schedulesOf(env.response?.response) })
       const account = env.response?.response?.account as { apiProvider?: unknown } | undefined
       const provider = API_PROVIDERS.find((p) => p === account?.apiProvider)
       const caps = env.response?.response?.capabilities
@@ -672,6 +683,30 @@ export class ClaudeSession extends EventEmitter {
         error: typeof error === 'string' ? error : undefined
       })
     }
+  }
+
+  /** A schedule tool's result or a scheduled turn starting means the CLI's list changed. The stream names neither
+   *  the job that fired nor its next time, so the list is read back whole. */
+  private watchSchedules(raw: unknown): void {
+    const env = raw as { type?: string; state?: string; wakeup_source?: string; message?: { content?: unknown } }
+    if (env?.type === 'command_lifecycle') {
+      if (env.state === 'started' && env.wakeup_source) void this.rereadSchedules()
+      return
+    }
+    const content = env?.message?.content
+    if (!Array.isArray(content)) return
+    for (const b of content as { type?: string; id?: string; name?: string; tool_use_id?: string }[]) {
+      if (env.type === 'assistant' && b?.type === 'tool_use' && b.id && SCHEDULE_TOOLS.has(b.name ?? '')) this.scheduleCalls.add(b.id)
+      if (env.type === 'user' && b?.type === 'tool_result' && this.scheduleCalls.delete(b.tool_use_id ?? '')) void this.rereadSchedules()
+    }
+  }
+
+  /** The CLI answers a repeat initialize on a live process with its current `work_in_flight` (2.1.351, mid-turn
+   *  too). The same flags go again so the repeat can't switch them off. */
+  private async rereadSchedules(): Promise<void> {
+    const gen = this.generation
+    const r = await this.sendControlResult('initialize', INIT_FLAGS)
+    if (r.ok && gen === this.generation) this.emitEvent({ type: 'schedules', schedules: schedulesOf(r.payload) })
   }
 
   /**
