@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useActive, useSession, ensureModelPrefsLoaded } from './store'
+import { useActive, useSession, ensureModelPrefsLoaded, focusFallback } from './store'
 import { SessionsSidebar } from './components/SessionsSidebar'
 import { GateAnnouncer, SideNeedsAnnouncer } from './components/Gate'
 import { Customizations } from './components/Customizations'
@@ -89,11 +89,8 @@ export function App(): JSX.Element {
     // Only on a real close, not mount: a launch-time .focus() paints the focus-visible ring unprompted.
     if (!anyOverlayOpen && wasOverlayOpenRef.current) {
       const prev = lastBgFocusRef.current
-      const fallback =
-        document.querySelector<HTMLElement>('[data-composer-input]') ??
-        document.querySelector<HTMLElement>('[data-new-session]')
       if (prev && document.contains(prev)) prev.focus()
-      else fallback?.focus()
+      else focusFallback()
     }
     wasOverlayOpenRef.current = anyOverlayOpen
   }, [anyOverlayOpen])

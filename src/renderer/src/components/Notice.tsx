@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useSession, useActive, apiRetryCopy, rateLimitCopy, type NoticeAction, type NoticeTone } from '../store'
+import { useSession, useActive, apiRetryCopy, rateLimitCopy, focusFallback, type NoticeAction, type NoticeTone } from '../store'
 import { IconCheck, IconWarn, IconNoEntry, IconClose, IconInfo, IconRefresh } from './Icon'
 
 type Glyph = (p: { className?: string }) => JSX.Element
@@ -15,8 +15,6 @@ const NOTICE_STYLES: Record<
   error: { cls: 'border-err/40 bg-err/10', Icon: IconNoEntry, tint: 'text-err' },
   info: { cls: 'border-info/40 bg-info/10', Icon: IconInfo, tint: 'text-info' }
 }
-
-const focusComposer = (): void => document.querySelector<HTMLElement>('[data-composer-input]')?.focus()
 
 /** The app-level notice strip, or else the viewed session's usage limit or API retry. A global
  *  notice always wins, so a retry never hides an error, and a blocked account outranks a retry that
@@ -62,14 +60,14 @@ export function Notice(): JSX.Element {
                 className="h-7 shrink-0 rounded-md border border-border px-2 text-label font-medium text-content pointer-fine:hover:bg-bg-raised"
                 onClick={() => {
                   dismissNotice()
-                  focusComposer()
                   action.run()
+                  focusFallback()
                 }}
                 onKeyDown={(e) => {
                   if (e.key !== 'Escape') return
                   e.preventDefault()
                   dismissNotice()
-                  focusComposer()
+                  focusFallback()
                 }}
               >
                 {action.label}

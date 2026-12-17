@@ -54,7 +54,7 @@ import {
   type SourceVersion
 } from '../../shared/context'
 import { removalSpoken, pausedText, resourceLabel, shortLabel } from './lib/refCopy'
-import type { Via } from './lib/motion'
+import { lastVia, type Via } from './lib/motion'
 import { CHANGE_BYTES_MAX, CHANGE_TEXT_BUDGET, type ChangeGitStatus, type FileChangeSummary, type GitPathStatus } from '../../shared/changes'
 import { agentKey, agentRefOf, isViewKind, isSvg, kindForPath, restoreKinds, SINGLETON_KINDS, SURFACE_TAB_CAP, surfaceIdOf, UNSAVED_KINDS, type AgentRef, type OpenIntent, type PaneKind, type OpenedBy, type SavedTab, type SurfaceSelection, type SurfaceSet, type SurfaceTab, type SurfacesRestore, type SurfacesSave } from '../../shared/surfaces'
 import { clean, type Lines, type SurfaceCommand, type SurfaceReply, type SurfaceTarget, type TabFact } from '../../shared/surface-tools'
@@ -2263,7 +2263,24 @@ function relaunchRestoring(get: () => SessionStore, set: (fn: (s: SessionStore) 
     launch.resumeSessionId && !launch.fork
       ? get().resumeSession(launch.cwd, launch.resumeSessionId, launch.permissionMode, launch.name, where)
       : beginSession(get, set, { ...launch, restoring: where })
-  void again.catch((e) => get().setNotice(cleanError(e), 'error'))
+  void again
+    .then((h) => {
+      if (!h || get().activeHandleId !== h) return
+      // The click parked focus on New session, or lost it with a swapped composer; anywhere else the user put it.
+      requestAnimationFrame(() => {
+        const at = document.activeElement
+        if (at === document.body || at?.matches('[data-new-session]')) focusFallback()
+      })
+    })
+    .catch((e) => get().setNotice(cleanError(e), 'error'))
+}
+
+/** Where focus goes when the control holding it goes away: the composer, else New session. */
+export function focusFallback(): void {
+  for (const sel of ['[data-composer-input]', '#app-sidebar [data-new-session]']) {
+    const el = [...document.querySelectorAll<HTMLElement>(sel)].find((e) => !e.closest('[inert]'))
+    if (el) return el.focus()
+  }
 }
 
 /** In-flight resume ids: a reservation so two concurrent resumes of the SAME durable
@@ -4531,7 +4548,7 @@ export const useSession = create<SessionStore>((set, get) => ({
               message: `Claude's config file at ${where} is corrupted, so sessions can't start. Claude keeps a backup. Restoring it undoes changes made to the file since the backup was taken.`,
               tone: 'error',
               config: true,
-              ...(launch ? { action: { label: 'Restore from backup and retry', run: () => relaunchRestoring(get, set, launch, where) } } : {})
+              ...(launch ? { action: { label: 'Restore from backup and retry', run: () => relaunchRestoring(get, set, launch, where), focus: lastVia() === 'keyboard' } } : {})
             }
           break
         }

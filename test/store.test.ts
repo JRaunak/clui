@@ -2553,6 +2553,7 @@ const partials = (env: any): any[] =>
   st().applyEvent('h1', fault)
   const first = st().notice
   ok(first?.tone === 'error' && first.config === true && first.action?.label === 'Restore from backup and retry' && cur().lastError === null, 'config: a fresh launch gets the strip with the restore action')
+  ok(first?.action?.focus === false, 'config: a launch with no keypress behind it leaves focus where it is')
   ok(first?.message.startsWith(`Claude's config file at ${path} is corrupted, so sessions can't start. Claude keeps a backup.`), 'config: the strip states the fault and that a backup exists')
   st().applyEvent('h1', { type: 'process-exit', code: 1 })
   ok(!st().sessions.h1 && st().notice === first, 'config: the dropped fresh slice leaves the strip up')
@@ -2570,11 +2571,28 @@ const partials = (env: any): any[] =>
   replies.startSession = () => ({ handleId: 'h9', browser: false, surfaces: { status: 'none' }, disabled: [], autoCompactWindow: 'auto' })
   reset({ model: null, sessionId: null, launch })
   st().applyEvent('h1', fault)
+  // Focus parked on New session moves to the relaunched composer; focus the user moved stays put.
+  const focused: string[] = []
+  const node = (name: string): any => ({ name, focus: () => focused.push(name), closest: () => null, matches: (sel: string) => sel === '[data-new-session]' && name === 'new' })
+  const parked = node('new')
+  const dom: any = { body: node('body'), activeElement: parked, querySelectorAll: (sel: string) => (sel === '[data-composer-input]' ? [node('composer')] : [parked]) }
+  ;(globalThis as any).document = dom
+  ;(globalThis as any).requestAnimationFrame = (f: () => void) => f()
   st().notice!.action!.run()
   ok(st().notice?.untilInit === true && st().notice?.tone === 'info' && st().notice?.message === `Restoring ${path} from its backup…`, 'config: the click shows the restoring status')
   await new Promise((r) => setTimeout(r, 0))
   const asked = calls.find((c) => c.name === 'startSession')?.args[0] as any
   ok(asked?.restoreConfig === true && asked.cwd === '/tmp/w' && !('restoring' in asked), 'config: the relaunch asks main to restore, once')
+  ok(focused.join() === 'composer', 'config: focus parked on New session moves to the relaunched composer')
+  reset({ model: null, sessionId: null, launch })
+  st().applyEvent('h1', fault)
+  focused.length = 0
+  dom.activeElement = node('elsewhere')
+  st().notice!.action!.run()
+  await new Promise((r) => setTimeout(r, 0))
+  ok(focused.length === 0, 'config: focus the user moved during the relaunch stays put')
+  delete (globalThis as any).document
+  delete (globalThis as any).requestAnimationFrame
   delete replies.getSettings
   delete replies.listModels
   delete replies.startSession

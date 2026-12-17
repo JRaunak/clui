@@ -16,6 +16,19 @@ export function viaOf(e: { detail: number } | null | undefined): Via {
   return e && e.detail > 0 ? 'pointer' : 'keyboard'
 }
 
+let via: Via = 'pointer'
+// The node test suites load this module without a DOM.
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', () => (via = 'pointer'), true)
+  document.addEventListener('keydown', () => (via = 'keyboard'), true)
+}
+
+/** How the user last pressed something, for work that lands after a gap no event spans (a spawn, a
+ *  native folder dialog). It never expires: the press that started the work is still the last one. */
+export function lastVia(): Via {
+  return via
+}
+
 export function reducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
