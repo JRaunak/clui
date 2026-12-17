@@ -26,6 +26,7 @@ import { Button } from './Button'
 import { parseRefs, type ContextReference } from '../../../shared/context'
 import { baseOf } from '../lib/refCopy'
 import { viaOf, type Via } from '../lib/motion'
+import { useGuardedAsync } from '../lib/useGuardedAsync'
 import { peerSenderOf } from '../lib/agents'
 import { diveInto } from '../lib/dive'
 import { InstrumentRow } from './InstrumentRow'
@@ -348,8 +349,37 @@ function HookNotes({ notes }: { notes: HookNote[] }): JSX.Element {
   )
 }
 
-/** A hook's message, muted: it's context the user configured, not something to act on. */
 function HookNoteRow({ note }: { note: HookNote }): JSX.Element {
+  return note.level === 'warning' && !note.event && !note.plugin ? <CliWarningRow note={note} /> : <HookLine note={note} />
+}
+
+/** A session-wide warning from the CLI itself, which the user can act on, so it reads at body weight. */
+function CliWarningRow({ note }: { note: HookNote }): JSX.Element {
+  const live = useActive((s) => !!s && !s.exited)
+  const cwd = useActive((s) => s?.cwd ?? '')
+  const ephemeral = useActive((s) => !!s?.ephemeral)
+  const startSession = useSession((s) => s.startSession)
+  const [startHere, pending] = useGuardedAsync(() => startSession(cwd, undefined, ephemeral ? { ephemeral: true } : undefined))
+  return (
+    <div data-ui="cli-warning" className="flex items-center gap-2 text-label text-content">
+      <IconWarn className="h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
+      <span className="min-w-0 whitespace-pre-wrap break-words">{note.text}</span>
+      {note.remedy === 'new-session' && live && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => void startHere()}
+          className="h-7 shrink-0 rounded-md border border-border px-2 text-label font-medium text-content pointer-fine:hover:bg-bg-raised"
+        >
+          New session here
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** A hook's message, muted: it's context the user configured, not something to act on. */
+function HookLine({ note }: { note: HookNote }): JSX.Element {
   const textRef = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   // Measured clamped: once open, the clamp is off and the text always fits.

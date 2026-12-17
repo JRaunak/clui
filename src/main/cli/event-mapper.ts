@@ -43,6 +43,7 @@ interface RawEnvelope {
   estimated_tokens?: number
   /** `system/informational`: the notice text, and whether it ended the turn. */
   content?: string
+  level?: string
   // system/ui_{status,toast,log} from a user's plugin. Untrusted, so typed loosely.
   plugin?: unknown
   text?: unknown
@@ -841,8 +842,16 @@ export class EventMapper {
           }
         ]
       }
-      case 'informational':
-        return typeof env.content === 'string' && env.content.trim() ? [parseCliMessage(env.content, !!env.prevent_continuation)] : []
+      // The CLI pairs this with a system/notification key 'plain-mode' carrying the same news. That one stays
+      // unmapped (default below), or the downgrade would show twice.
+      case 'informational': {
+        if (typeof env.content !== 'string' || !env.content.trim()) return []
+        // /clear isn't runnable in Clui, and a new session in the same folder is the honest swap.
+        if (PLAIN_MODE.test(env.content.trim()))
+          return [{ type: 'cli-message', blocked: false, text: PLAIN_MODE_TEXT, level: 'warning', remedy: 'new-session' }]
+        const msg = parseCliMessage(env.content, !!env.prevent_continuation)
+        return [env.level === 'warning' ? { ...msg, level: 'warning' } : msg]
+      }
       case 'ui_status':
       case 'ui_toast':
       case 'ui_log':
@@ -1138,12 +1147,14 @@ export class EventMapper {
   }
 }
 
+const PLAIN_MODE = /^Optional API features are off after a refused request\.\s*\/clear turns them back on\.$/
+const PLAIN_MODE_TEXT = 'Optional API features are off after a refused request. A new session turns them back on.'
+
 /** How the CLI marks a tool an interrupt ended (2.1.296: a Stop and a Send now cut both report
  *  user-rejected). Only read while Clui's own interrupt is outstanding, since a refused permission
  *  prompt reports user-rejected too. */
 const STOP_KINDS = new Set(['user-rejected', 'interrupted', 'cancelled'])
 
-/** Turn ends the CLI reports as non-errors (2.1.296): the turn stopped short, and nothing failed. */
 function liveMcp(raw: unknown): { name: string; status: string }[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap((m) =>
@@ -1151,6 +1162,7 @@ function liveMcp(raw: unknown): { name: string; status: string }[] {
   )
 }
 
+/** Turn ends the CLI reports as non-errors (2.1.296): the turn stopped short, and nothing failed. */
 const EARLY_ENDS = new Set(['max_turns', 'aborted_streaming', 'aborted_tools', 'stop_hook_prevented', 'hook_stopped', 'tool_deferred', 'background_requested'])
 
 /** Only a safety check and the classifier need the user to step in; everything else the CLI

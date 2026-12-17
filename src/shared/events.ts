@@ -447,6 +447,8 @@ export type DomainEvent =
       blocked: boolean
       command?: string
       prompt?: string
+      level?: 'warning'
+      remedy?: 'new-session'
     }
   /** An MCP server asked the user to continue in the browser (url) or fill a form. */
   | { type: 'elicitation-request'; requestId: string; request: ElicitationRequest }

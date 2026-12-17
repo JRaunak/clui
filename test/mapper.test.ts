@@ -1125,3 +1125,15 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   const long = feed(m, [{ type: 'system', subtype: 'task_progress', task_id: 'sub1', description: 'x'.repeat(400) }])
   ok(long[0]?.type === 'agent-usage' && long[0].activity?.length === 300, 'mapper: an activity is capped at 300 chars')
 }
+
+// optional API features off: /clear becomes a new session, the level rides along, plain-mode stays unmapped
+{
+  const m = new EventMapper()
+  const [off] = m.map({ type: 'system', subtype: 'informational', level: 'warning', content: 'Optional API features are off after a refused request. /clear turns them back on.' })
+  equal(JSON.stringify(off), JSON.stringify({ type: 'cli-message', blocked: false, text: 'Optional API features are off after a refused request. A new session turns them back on.', level: 'warning', remedy: 'new-session' }), 'mapper: plain-mode informational offers a new session')
+  const [other] = m.map({ type: 'system', subtype: 'informational', level: 'warning', content: 'Something else.' })
+  equal(JSON.stringify(other), JSON.stringify({ type: 'cli-message', blocked: false, text: 'Something else.', level: 'warning' }), 'mapper: an unmatched warning keeps its text and level')
+  const [info] = m.map({ type: 'system', subtype: 'informational', level: 'info', content: 'Stop says: hi' })
+  ok(!('level' in info) && !('remedy' in info), 'mapper: a non-warning informational carries no level')
+  equal(m.map({ type: 'system', subtype: 'notification', key: 'plain-mode', color: 'warning' }).length, 0, 'mapper: plain-mode notification stays unmapped')
+}

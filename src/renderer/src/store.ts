@@ -189,6 +189,8 @@ export interface HookNote {
   plugin?: string
   text: string
   count: number
+  level?: 'warning'
+  remedy?: 'new-session'
 }
 
 /** One plugin's `ui_status` line. */
@@ -3855,7 +3857,9 @@ export const useSession = create<SessionStore>((set, get) => ({
             event: (cut < 0 ? src : src.slice(0, cut)) || undefined,
             matcher: cut < 0 ? undefined : src.slice(cut + 1),
             text: e.text,
-            count: 1
+            count: 1,
+            ...(e.level ? { level: e.level } : {}),
+            ...(e.remedy ? { remedy: e.remedy } : {})
           }
           // SessionStart isn't about the prompt it happens to arrive with, so it stands alone.
           placeNote(messages, note, !slice.busy || note.event === 'SessionStart')

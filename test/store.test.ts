@@ -2572,3 +2572,13 @@ const partials = (env: any): any[] =>
   st().applyEvent('h1', { type: 'process-exit', code: 1 })
   ok(st().notice?.tone === 'error' && st().notice?.message.startsWith("Restoring from the backup didn't fix"), 'config: a restore run that dies before its handshake failed too')
 }
+
+// A CLI warning note keeps its level and remedy; a hook note gains neither.
+{
+  reset({ busy: false })
+  st().applyEvent('h1', { type: 'cli-message', blocked: false, text: 'Optional API features are off after a refused request. A new session turns them back on.', level: 'warning', remedy: 'new-session' })
+  st().applyEvent('h1', { type: 'cli-message', blocked: false, source: 'Stop', text: 'hi' })
+  const [warn, hook] = cur().messages[0].hookNotes
+  ok(warn.level === 'warning' && warn.remedy === 'new-session' && !warn.event, 'cli-message: a warning note carries level and remedy')
+  ok(!('level' in hook) && !('remedy' in hook), 'cli-message: a hook note carries no level')
+}
