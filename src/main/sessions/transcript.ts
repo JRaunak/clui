@@ -68,6 +68,11 @@ interface RawEntry {
 const COORDINATOR = /^The coordinator sent a message while you were working:\n([\s\S]*)\n\nAddress this before completing your current task\.$/
 /** The whole text of the user record a Stop leaves (2.1.337), the second one when it stopped a tool call. */
 const INTERRUPTED = new Set(['[Request interrupted by user]', '[Request interrupted by user for tool use]'])
+/** What a `--resume` (2.1.351) writes for the call a killed process died under. The call keeps no result,
+ *  as when the CLI writes none, so it reopens as ended rather than failed. */
+const ENDED_UNDER = '[Tool call interrupted: the session ended'
+/** The reply the same resume writes after it. Other `<synthetic>` records are API errors and stay. */
+const NO_RESPONSE = 'No response requested.'
 
 /** Unwrap a slash command's <local-command-stdout> or, for a command that failed, <local-command-stderr>. */
 function stripCommandOutput(raw: unknown): string {
@@ -596,6 +601,7 @@ async function parseTranscriptFile(
       const role = entry.message?.role
       if (entry.type !== 'user' && entry.type !== 'assistant') continue
       if (role !== 'user' && role !== 'assistant') continue
+      if (entry.message?.model === '<synthetic>' && contentText(entry.message.content) === NO_RESPONSE) continue
       if (!agentModel && role === 'assistant' && typeof entry.message?.model === 'string') {
         agentModel = entry.message.model
         agentEffort = typeof entry.effort === 'string' ? entry.effort : null
@@ -629,7 +635,7 @@ async function parseTranscriptFile(
           if (!b || typeof b !== 'object') continue
           if (b.type === 'tool_result' && b.tool_use_id) {
             const call = toolCallsById.get(b.tool_use_id)
-            if (call) {
+            if (call && !contentText(b.content).startsWith(ENDED_UNDER)) {
               call.result = resultText(b.content)
               call.isError = Boolean(b.is_error)
               const notRun = notRunOf(entry.toolDenialKind, call.result)
@@ -692,7 +698,7 @@ async function parseTranscriptFile(
             // A tool_result mixed into an assistant/other message; attach it.
             if (b.tool_use_id) {
               const call = toolCallsById.get(b.tool_use_id)
-              if (call) {
+              if (call && !contentText(b.content).startsWith(ENDED_UNDER)) {
                 call.result = resultText(b.content)
                 call.isError = Boolean(b.is_error)
                 const notRun = notRunOf(entry.toolDenialKind, call.result)

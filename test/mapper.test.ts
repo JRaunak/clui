@@ -460,6 +460,20 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
     }
   ])
   ok(ms[1].tools[1].notRun === 'skipped' && ms[1].tools[1].isError && !ms[1].tools[0].notRun, 'resume: a call skipped for a question reopens as not run')
+  const bash = { type: 'assistant', uuid: 'a', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }
+  const denied = (kind: string, content: string) => ({ type: 'user', uuid: 'r', toolDenialKind: kind, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content }] } })
+  ms = await read('ended.jsonl', [
+    prompt('hi'),
+    bash,
+    denied('interrupted', "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown.]"),
+    { type: 'assistant', uuid: 's', message: { id: 'msg_2', role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } }
+  ])
+  ok(ms.length === 2 && ms[1].tools[0].result === undefined && !ms[1].tools[0].isError, 'resume: a call a killed process died under keeps no result, so it reopens as ended, and the synthetic reply drops')
+  const rejected = "The user doesn't want to proceed with this tool use. The tool use was rejected."
+  ms = await read('stop-tool.jsonl', [prompt('hi'), bash, denied('user-rejected', rejected)])
+  ok(ms[1].tools[0].result === rejected && ms[1].tools[0].isError, "resume: a Stop's rejected result stays")
+  ms = await read('api-error.jsonl', [prompt('hi'), { type: 'assistant', uuid: 'e', message: { id: 'msg_3', role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'API Error: 500' }] } }])
+  ok(ms.length === 2 && ms[1].text === 'API Error: 500', 'resume: a synthetic API error record still renders')
   ms = await read('prose.jsonl', [prompt('why did it say [Request interrupted by user] there?')])
   ok(ms.length === 1 && !ms[0].stopped && ms[0].text.includes('[Request interrupted by user]'), 'resume: the marker inside prose is untouched')
   // 2.1.337 writes a failed /compact as stderr inside a local_command record.
