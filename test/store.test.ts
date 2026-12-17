@@ -1,4 +1,4 @@
-import { CHANGE_REFS, modelUsageRows, resumable, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
+import { CHANGE_REFS, mcpAuthCopy, modelUsageRows, resumable, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
 import { spokenLine, turnEndLine, wokenLine } from '../src/renderer/src/lib/turnEnd.ts'
 import { monitorMeta, monitorRowState, rowState } from '../src/renderer/src/lib/instrument.ts'
 import { noticeLead } from '../src/renderer/src/lib/refCopy.ts'
@@ -73,6 +73,7 @@ const slice = (over: Record<string, unknown> = {}): any => ({
   changeRead: null,
   launchedDisabled: [],
   liveMcp: [],
+  mcpAuth: {},
   referenceEditTarget: null,
   refAnnounce: '',
   surfaces: { order: [], active: null, tabs: {}, browserLastViewedAt: {}, browserUnseen: {} },
@@ -2622,4 +2623,63 @@ const partials = (env: any): any[] =>
   const [warn, hook] = cur().messages[0].hookNotes
   ok(warn.level === 'warning' && warn.remedy === 'new-session' && !warn.event, 'cli-message: a warning note carries level and remedy')
   ok(!('level' in hook) && !('remedy' in hook), 'cli-message: a hook note carries no level')
+}
+
+// MCP sign-in: one state per server, confirmed only by the CLI's own status.
+{
+  const heard = (): string => cur().statusAnnounce.replace(/\u200b/g, '')
+  const line = (server: string): string => mcpAuthCopy(cur().mcpAuth[server]).join(server)
+  const tool = (id: string): any => ({ id, name: 'mcp__srv__echo', input: {} })
+  reset({ statusAnnounce: '', messages: [{ id: 'a', role: 'assistant', text: '', thinking: '', tools: [tool('t1'), tool('t2')], blocks: [] }] })
+  const fail = (id: string): void =>
+    st().applyEvent('h1', { type: 'tool-result', toolUseId: id, content: 'MCP server "srv" needs you to sign in again (run /mcp to re-authenticate)', isError: true, needsAuth: { server: 'srv', only: true } })
+  fail('t1')
+  equal(cur().messages[0].tools[0].needsAuth?.server, 'srv', 'mcp auth: the failed call names its server')
+  equal(line('srv'), 'MCP server "srv" needs you to sign in again.', 'mcp auth: an unasked server reads as needing sign-in')
+
+  replies.mcpSignIn = () => ({ ok: true, opened: true })
+  await st().mcpSignIn('h1', 'srv')
+  equal(cur().mcpAuth.srv.state, 'waiting', 'mcp auth: an opened link waits on the browser')
+  equal(heard(), 'Opened sign-in for srv in your browser.', 'mcp auth: and says so')
+  equal(line('srv'), 'Finish signing in to srv in your browser.', 'mcp auth: waiting copy')
+
+  st().applyEvent('h1', { type: 'mcp-servers', servers: [{ name: 'srv', status: 'needs-auth' }] })
+  equal(cur().mcpAuth.srv.state, 'waiting', 'mcp auth: needs-auth from the poll keeps waiting')
+  st().applyEvent('h1', { type: 'mcp-servers', servers: [{ name: 'srv', status: 'connected' }] })
+  equal(cur().mcpAuth.srv.state, 'signed-in', 'mcp auth: connected is signed in')
+  equal(cur().liveMcp[0].status, 'connected', 'mcp auth: the poll updates the live MCP list')
+  equal(heard(), 'Signed in to srv.', 'mcp auth: and announces it')
+
+  fail('t2')
+  equal(cur().mcpAuth.srv, undefined, 'mcp auth: a fresh failure needs signing in again')
+
+  replies.mcpSignIn = () => ({ ok: false, error: 'Server not found: srv' })
+  await st().mcpSignIn('h1', 'srv')
+  equal(line('srv'), "Couldn't start sign-in for srv. Server not found: srv.", 'mcp auth: the CLI error closes as a sentence')
+  equal(heard(), line('srv'), 'mcp auth: and announces the error line')
+
+  replies.mcpSignIn = () => ({ ok: false, badUrl: true })
+  await st().mcpSignIn('h1', 'srv')
+  equal(line('srv'), "Clui didn't open the sign-in link for srv because it isn't a web address.", 'mcp auth: a non-web link is not opened')
+
+  replies.mcpSignIn = () => ({ ok: true, opened: false })
+  await st().mcpSignIn('h1', 'srv')
+  equal(cur().mcpAuth.srv.state, 'confirming', 'mcp auth: no browser step goes straight to confirming')
+  equal(line('srv'), 'Connecting to srv.', 'mcp auth: confirming copy')
+  st().applyEvent('h1', { type: 'mcp-auth-expired', server: 'srv' })
+  equal(cur().mcpAuth.srv, undefined, 'mcp auth: an expired sign-in starts over')
+  equal(line('srv'), 'MCP server "srv" needs you to sign in again.', 'mcp auth: and reads as needing sign-in')
+
+  let release = (): void => {}
+  replies.mcpSignIn = () => new Promise((r) => (release = () => r({ ok: true, opened: true })))
+  const first = st().mcpSignIn('h1', 'srv')
+  ok(cur().mcpAuth.srv.busy, 'mcp auth: a request in flight marks the control busy')
+  calls.length = 0
+  await st().mcpSignIn('h1', 'srv')
+  equal(calls.length, 0, 'mcp auth: a busy control ignores clicks')
+  st().applyEvent('h1', { type: 'mcp-servers', servers: [{ name: 'srv', status: 'connected' }] })
+  release()
+  await first
+  equal(cur().mcpAuth.srv.state, 'signed-in', 'mcp auth: a late reply never undoes a confirmed sign-in')
+  delete replies.mcpSignIn
 }

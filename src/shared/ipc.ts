@@ -110,6 +110,10 @@ export interface SessionUsage {
 
 export type UsageResult = { ok: true; session: SessionUsage } | { ok: false }
 
+/** `opened: false`: nothing for the person to do in a browser, and Clui is confirming with the CLI. `badUrl`: the
+ *  CLI's sign-in link wasn't a web address, so it wasn't opened. `error` is the CLI's own words, possibly empty. */
+export type McpSignInResult = { ok: true; opened: boolean } | { ok: false; badUrl: true } | { ok: false; error: string }
+
 /** Result of starting a session: our local handle for it. */
 export interface StartSessionResult {
   /** App-local id used to route events/sends before the CLI session id is known. */
@@ -288,6 +292,8 @@ export interface CluiApi {
   backgroundTask: (handleId: string, toolUseId: string) => Promise<boolean>
   /** The session's usage from `get_usage`; `ok:false` when the CLI errors or takes over 2s. */
   getUsage: (handleId: string) => Promise<UsageResult>
+  /** Start an MCP server's OAuth sign-in in the default browser. The link stays in main. */
+  mcpSignIn: (handleId: string, server: string) => Promise<McpSignInResult>
   /** Change a running session's permission mode mid-session. Resolves false if the CLI
    *  rejected the change, so the renderer can revert its optimistic UI. */
   setPermissionMode: (handleId: string, mode: PermissionModeChoice) => Promise<ModeChangeResult>
@@ -627,6 +633,7 @@ export const IpcChannels = {
   stopTask: 'clui:stopTask',
   backgroundTask: 'clui:backgroundTask',
   getUsage: 'clui:getUsage',
+  mcpSignIn: 'clui:mcpSignIn',
   setPermissionMode: 'clui:setPermissionMode',
   setModel: 'clui:setModel',
   setEffort: 'clui:setEffort',

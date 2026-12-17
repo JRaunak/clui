@@ -17,10 +17,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { normalizeSlashCommands, schedulesOf, type DomainEvent, type ElicitationResponse } from '../../shared/events'
-import { API_PROVIDERS, type DispatchResult, type ModeChangeResult, type ModelSwitchResult, type ModelUsage, type SessionUsage, type UsageResult } from '../../shared/ipc'
+import { API_PROVIDERS, type DispatchResult, type McpSignInResult, type ModeChangeResult, type ModelSwitchResult, type ModelUsage, type SessionUsage, type UsageResult } from '../../shared/ipc'
 import { HOOKS_TOKEN, clampEffort, deriveModelInfo, effortsFromCatalog, isEffortChoice, setLiveEfforts } from '../../shared/settings'
 import { NdjsonParser } from './ndjson'
-import { EventMapper } from './event-mapper'
+import { EventMapper, liveMcp } from './event-mapper'
 import { stripRuntimeMarkers } from './shell-env'
 import { recordTurnUsage } from '../sessions/usage'
 
@@ -28,6 +28,24 @@ import { recordTurnUsage } from '../sessions/usage'
 type Prepared = { ok: true; content: string | unknown[]; text: string; onWritten?: () => void } | Extract<DispatchResult, { ok: false }>
 
 const GONE = 'This session is no longer running.'
+
+/** The CLI closes an abandoned sign-in's callback listener after about 5 minutes (2.1.351). */
+const MCP_AUTH_WINDOW_MS = 5 * 60_000
+
+type McpList = { name: string; status: string }[]
+const connected = (servers: McpList, name: string): boolean => servers.some((m) => m.name === name && m.status === 'connected')
+
+/** The link goes to the person's default browser, so it must be a web page: `http:` only on this machine, where
+ *  the CLI's own callback runs. */
+export function isSignInUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'))
+  } catch {
+    return false
+  }
+}
 
 // These print on every spawn, effort and model respawns included.
 const shownNotices = new Set<string>()
@@ -277,6 +295,10 @@ export class ClaudeSession extends EventEmitter {
    * (it gates message flushing and predates this map).
    */
   private pendingControl = new Map<string, { resolve: (r: ControlResult) => void; timer: ReturnType<typeof setTimeout> }>()
+  /** MCP servers waiting on a browser sign-in, by when Clui stops asking. */
+  private mcpWaits = new Map<string, number>()
+  private mcpPoll: ReturnType<typeof setTimeout> | null = null
+  private mcpSeen = ''
 
   // Mutable so live changes (set_model) and respawns (effort) can update them.
   private opts: ClaudeSessionOptions
@@ -526,6 +548,7 @@ export class ClaudeSession extends EventEmitter {
       this.initTimer = null
     }
     this.dropSpawnDir()
+    this.dropMcpWaits()
     this.cancelElicitations()
     if (this.stderrBuf.trim()) this.classifyStderrLine(this.stderrBuf)
     this.stderrBuf = ''
@@ -1024,6 +1047,76 @@ export class ClaudeSession extends EventEmitter {
   }
 
   /**
+   * Start an MCP server's OAuth sign-in. The CLI hosts the localhost callback and emits nothing when it lands
+   * (2.1.351), so `mcp_status` is read every second until the server is `connected` or the callback window closes.
+   */
+  async mcpSignIn(server: string, open: (url: string) => Promise<void>): Promise<McpSignInResult> {
+    // A host that serves OAuth metadata gets an authUrl even when it needs nothing.
+    const before = await this.readMcpStatus()
+    if (before && connected(before, server)) {
+      this.reportMcp(before, true)
+      return { ok: true, opened: false }
+    }
+    const r = await this.sendControlResult('mcp_authenticate', { serverName: server })
+    if (!r.ok) return { ok: false, error: r.error ?? '' }
+    const opened = r.payload?.requiresUserAction !== false
+    if (opened) {
+      const url = r.payload?.authUrl
+      if (!isSignInUrl(url)) return { ok: false, badUrl: true }
+      try {
+        await open(url)
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : '' }
+      }
+    }
+    this.mcpWaits.set(server, Date.now() + MCP_AUTH_WINDOW_MS)
+    this.pollMcp()
+    return { ok: true, opened }
+  }
+
+  private async readMcpStatus(): Promise<McpList | null> {
+    const r = await this.sendControlResult('mcp_status', {}, 2000)
+    return r.ok ? liveMcp(r.payload?.mcpServers) : null
+  }
+
+  /** `landed`: a waiting server just connected, which the renderer must hear even if the list reads as before. */
+  private reportMcp(servers: McpList, landed: boolean): void {
+    const sig = JSON.stringify(servers)
+    if (!landed && sig === this.mcpSeen) return
+    this.mcpSeen = sig
+    this.emitEvent({ type: 'mcp-servers', servers })
+  }
+
+  private pollMcp(): void {
+    if (this.mcpPoll || !this.mcpWaits.size) return
+    this.mcpPoll = setTimeout(() => void this.tickMcp(), 1000)
+  }
+
+  private async tickMcp(): Promise<void> {
+    this.mcpPoll = null
+    const servers = await this.readMcpStatus()
+    if (this.closed) return
+    let landed = false
+    for (const [name, until] of this.mcpWaits) {
+      if (servers && connected(servers, name)) {
+        this.mcpWaits.delete(name)
+        landed = true
+      } else if (Date.now() > until) {
+        this.mcpWaits.delete(name)
+        this.emitEvent({ type: 'mcp-auth-expired', server: name })
+      }
+    }
+    if (servers) this.reportMcp(servers, landed)
+    this.pollMcp()
+  }
+
+  private dropMcpWaits(): void {
+    this.mcpWaits.clear()
+    if (this.mcpPoll) clearTimeout(this.mcpPoll)
+    this.mcpPoll = null
+  }
+
+  /**
    * Answer a pending permission request. `allow` echoes/overrides the input;
    * deny surfaces `message` back to the model.
    */
@@ -1063,6 +1156,7 @@ export class ClaudeSession extends EventEmitter {
     this.respawning = false
     this.effortDeferred = false
     this.dropSpawnDir()
+    this.dropMcpWaits()
     this.cancelElicitations()
     // Resolve any awaited control_requests as failed + clear their timers.
     for (const [, p] of this.pendingControl) {

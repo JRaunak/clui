@@ -119,7 +119,12 @@ interface RawEnvelope {
   /** Set on a local slash command's result (/usage, /context), which ran no model turn. */
   local_command?: string
   /** On a user/tool_result envelope: why a call didn't run, keyed by tool_use_id. */
-  tool_result_meta?: Array<{ id?: string; non_execution_kind?: string }>
+  tool_result_meta?: Array<{
+    id?: string
+    non_execution_kind?: string
+    remedy?: { kind?: string; servers?: unknown; sign_in?: string }
+    rewritten_by_plugin?: unknown
+  }>
   /** On a user/tool_result envelope: the tool's structured result, a string for some tools. */
   tool_use_result?: { totalToolUseCount?: unknown; resolvedModel?: unknown } | string | null
   rate_limit_info?: {
@@ -1071,9 +1076,11 @@ export class EventMapper {
     for (const block of content) {
       if (!block || typeof block !== 'object') continue
       if (block.type === 'tool_result' && block.tool_use_id) {
-        const kind = env.tool_result_meta?.find((m) => m?.id === block.tool_use_id)?.non_execution_kind
+        const meta = env.tool_result_meta?.find((m) => m?.id === block.tool_use_id)
+        const kind = meta?.non_execution_kind
         const text = stringifyResultContent(block.content)
         const notRun = notRunOf(kind, text)
+        const server = meta?.remedy?.kind === 'mcp_needs_auth' && Array.isArray(meta.remedy.servers) ? meta.remedy.servers[0] : undefined
         out.push({
           type: 'tool-result',
           toolUseId: block.tool_use_id,
@@ -1081,7 +1088,10 @@ export class EventMapper {
           isError: Boolean(block.is_error),
           ...(kind && STOP_KINDS.has(kind) && (this.interrupted || this.sentNow.size > 0) ? { stopped: true } : notRun ? { notRun } : {}),
           ...(typeof toolUses === 'number' ? { toolUses } : {}),
-          ...(typeof resolvedModel === 'string' && resolvedModel ? { resolvedModel } : {})
+          ...(typeof resolvedModel === 'string' && resolvedModel ? { resolvedModel } : {}),
+          // A tool belongs to one server, so the remedy names one. `only` is the CLI's leave to word it, which a
+          // plugin's rewrite of the text takes back.
+          ...(typeof server === 'string' && server ? { needsAuth: { server, only: meta?.remedy?.sign_in === 'only' && !meta.rewritten_by_plugin } } : {})
         })
       }
     }
@@ -1155,7 +1165,7 @@ const PLAIN_MODE_TEXT = 'Optional API features are off after a refused request. 
  *  prompt reports user-rejected too. */
 const STOP_KINDS = new Set(['user-rejected', 'interrupted', 'cancelled'])
 
-function liveMcp(raw: unknown): { name: string; status: string }[] {
+export function liveMcp(raw: unknown): { name: string; status: string }[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap((m) =>
     m && typeof m.name === 'string' && typeof m.status === 'string' ? [{ name: m.name, status: m.status }] : []

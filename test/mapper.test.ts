@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { EventMapper, providerMessage } from '../src/main/cli/event-mapper.ts'
 import { equal, ok } from './support/harness.mjs'
+import { withoutMcpAdvice } from '../src/shared/events.ts'
 
 const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.map(e))
 
@@ -1136,4 +1137,20 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   const [info] = m.map({ type: 'system', subtype: 'informational', level: 'info', content: 'Stop says: hi' })
   ok(!('level' in info) && !('remedy' in info), 'mapper: a non-warning informational carries no level')
   equal(m.map({ type: 'system', subtype: 'notification', key: 'plain-mode', color: 'warning' }).length, 0, 'mapper: plain-mode notification stays unmapped')
+}
+
+// 2.1.351: a call that failed on an MCP server's sign-in names the server in tool_result_meta's remedy.
+{
+  const text = 'MCP server "srv" needs you to sign in again (run /mcp to re-authenticate)'
+  const tr = (meta: object): any =>
+    feed(new EventMapper(), [{ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: text }] }, tool_result_meta: [{ id: 't', ...meta }] }])[0]
+  const remedy = { kind: 'mcp_needs_auth', servers: ['srv'], sign_in: 'only' }
+  equal(JSON.stringify(tr({ mcp_error_source: 'user_auth', remedy }).needsAuth), '{"server":"srv","only":true}', 'mapper: needs-auth remedy names the server')
+  equal(tr({ remedy, rewritten_by_plugin: true }).needsAuth.only, false, "mapper: a plugin's rewrite takes back the leave to word it")
+  equal(tr({ remedy: { ...remedy, sign_in: 'also' } }).needsAuth.only, false, 'mapper: a result saying more keeps its words')
+  ok(!tr({ remedy: { kind: 'mcp_disabled', servers: ['srv'] } }).needsAuth, 'mapper: another remedy offers no sign-in')
+  ok(!tr({ remedy: { kind: 'mcp_needs_auth', servers: [] } }).needsAuth, 'mapper: a remedy naming no server offers none')
+  equal(tr({ remedy }).content, text, 'mapper: the result text is untouched')
+  equal(withoutMcpAdvice(text), 'MCP server "srv" needs you to sign in again.', 'mcp advice: the /mcp pointer is cut and the sentence closed')
+  equal(withoutMcpAdvice('Token refused.'), 'Token refused.', 'mcp advice: other text is kept')
 }

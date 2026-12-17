@@ -1,7 +1,9 @@
 import { fileLinkTitle, LinkedText, openFileLink, useLinkTarget } from '../lib/openLink'
 import { openFileLabel, toolPathIn } from '../lib/fileLinks'
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
-import { useActive, useSession, type MonitorRecord, type ToolCall } from '../store'
+import { mcpAuthCopy, useActive, useSession, type McpAuth, type MonitorRecord, type ToolCall } from '../store'
+import { withoutMcpAdvice } from '../../../shared/events'
+import { focusComposer } from './gates/GateFrame'
 import { formatElapsed } from '../lib/turnEnd'
 import { useDelayedFlag } from '../lib/useDelayedFlag'
 import { useStopFocus } from '../lib/useStopFocus'
@@ -139,6 +141,20 @@ function StatusText({ state, startMs, exit }: { state: RowState; startMs?: numbe
   }
 }
 
+/** The sign-in control a server's state offers: the first ask names the server, a repeat doesn't. */
+function signInAction(a: McpAuth | undefined): 'sign-in' | 'Open again' | 'Try again' | null {
+  switch (a?.state ?? 'idle') {
+    case 'idle':
+      return 'sign-in'
+    case 'waiting':
+      return 'Open again'
+    case 'error':
+      return 'Try again'
+    default:
+      return null
+  }
+}
+
 /** With an aside (agent badge, monitor meta) the target takes only its own width and the aside the rest, so the aside
  *  sits right after the target; under 520px of run width the target spans both and the aside drops to a second row. */
 const gridCols = (placement: Placement, actions: boolean, aside: boolean): string =>
@@ -234,6 +250,19 @@ export function InstrumentRow({
   const stopping = useActive((s) => !!rec && !!s?.backgroundTasks[rec.taskId]?.stopping)
   const handleId = useActive((s) => s?.handleId ?? '')
   const stopTask = useSession((s) => s.stopBackgroundTask)
+  const auth = tool.needsAuth
+  const authState = useActive((s) => (auth ? s?.mcpAuth[auth.server] : undefined))
+  const signIn = useSession((s) => s.mcpSignIn)
+  const authAction = auth ? signInAction(authState) : null
+  // Before the first click, a result that says more than the sign-in advice keeps its own words.
+  const authLine = auth && (auth.only || authState) ? mcpAuthCopy(authState) : null
+  const side = useActive((s) => !!s?.side)
+  const signInFocused = useRef(false)
+  useEffect(() => {
+    if (authAction || !signInFocused.current) return
+    signInFocused.current = false
+    if (document.activeElement === document.body) focusComposer(side)
+  }, [authAction, side])
   const state = monitor ? monitorRowState(tool, needsYou, checking, rec) : rowState(tool, needsYou, checking)
   const tier = tierOf(tool, state)
   const input = (tool.input && typeof tool.input === 'object' ? tool.input : {}) as Record<string, unknown>
@@ -275,16 +304,19 @@ export function InstrumentRow({
   // A failed call's file may not exist, and a Quick session has no folder to open it in.
   const cwd = useActive((s) => (FILE_TOOLS.has(tool.name) && s && !s.ephemeral ? s.cwd : null))
   const filePath = state === 'done' ? toolPathIn(tool.input, cwd) : null
-  const actions = opens || canSendToBackground || canStopMonitor || (browser && hasBrowser) || !!filePath
-  const errLine = sent && !tool.isError ? (sent.ok ? '' : sent.note) : tool.isError ? firstLine(tool.result ?? '') : ''
-  const output = sent ? sent.note : tool.result
+  const actions = opens || canSendToBackground || canStopMonitor || (browser && hasBrowser) || !!filePath || !!authAction
+  // The model still reads the CLI's /mcp advice; the row doesn't offer it, because /mcp can't sign in headless.
+  const result = auth ? withoutMcpAdvice(tool.result ?? '') : tool.result
+  const errLine = sent && !tool.isError ? (sent.ok ? '' : sent.note) : tool.isError ? firstLine(result ?? '') : ''
+  const output = sent ? sent.note : result
   const loud = tier === 'loud'
   // Checking says why in its word; needs-you only when the CLI gave a reason, never an invented one.
   const exit = state === 'failed' && tool.isError && tool.name === 'Bash' ? bashExit(tool.result ?? '') : null
-  const failure = monitor && !tool.isError ? '' : exit?.code ? failureReason(exit.rest) || 'No output' : (tool.isError ? failureReason(tool.result ?? '') : errLine) || 'View error'
+  const failure = monitor && !tool.isError ? '' : exit?.code ? failureReason(exit.rest) || 'No output' : (tool.isError ? failureReason(result ?? '') : errLine) || 'View error'
   const notRun = tool.notRun === 'skipped' ? 'Skipped while Claude asked you a question' : errLine
   const reason = state === 'failed' ? failure : state === 'not-run' ? notRun : state === 'needs-you' ? gateReason : ''
-  const showReason = !!reason && !open
+  // A sign-in line is live state, so it stays in view with the row open.
+  const showReason = (!!reason && !open) || !!authLine
   const aside = (isSubagent && !!subType) || !!meta
   const editPath = tier === 'legible' ? editPathOf(tool) : null
   const relPath = editPath && cwd && editPath.startsWith(`${cwd}/`) ? editPath.slice(cwd.length + 1) : editPath
@@ -460,6 +492,36 @@ export function InstrumentRow({
                     <IconStop className="h-3.5 w-3.5" />
                   </button>
                 )}
+                {auth && authAction && (
+                  <button
+                    type="button"
+                    data-ui="row-mcp-sign-in"
+                    aria-busy={authState?.busy || undefined}
+                    aria-describedby={showReason ? reasonId : undefined}
+                    // The flex gap is the space between the words, which the accessibility tree doesn't see.
+                    aria-label={authAction === 'sign-in' ? `Sign in to ${auth.server}` : undefined}
+                    onClick={() => void signIn(handleId, auth.server)}
+                    onFocus={() => {
+                      signInFocused.current = true
+                    }}
+                    // A blur to nowhere can be the button unmounting under the focus, which the effect above hands on.
+                    onBlur={(e) => {
+                      if (e.relatedTarget) signInFocused.current = false
+                    }}
+                    className="flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-meta text-dim transition-colors hover:text-content focus-visible:text-content focus-visible:outline-offset-[-2px] aria-busy:cursor-default"
+                  >
+                    {authAction === 'sign-in' ? (
+                      <>
+                        <span>Sign in to</span>
+                        <span className="max-w-56 truncate font-mono" title={auth.server}>
+                          {auth.server}
+                        </span>
+                      </>
+                    ) : (
+                      authAction
+                    )}
+                  </button>
+                )}
                 {browser && hasBrowser && (
                   <button
                     type="button"
@@ -525,7 +587,15 @@ export function InstrumentRow({
             title={(state === 'needs-you' ? reason : (output ?? reason)).slice(0, 500)}
           >
             {/* The clamp sits inside the padding, which would otherwise show the top of a fourth line. */}
-            <p className="line-clamp-3 whitespace-pre-line break-words [overflow-wrap:anywhere]">{reason}</p>
+            {authLine && auth ? (
+              <p data-ui="row-mcp-auth" className="line-clamp-3 break-words font-sans [overflow-wrap:anywhere]">
+                {authLine[0]}
+                <span className="font-mono">{auth.server}</span>
+                {authLine[1]}
+              </p>
+            ) : (
+              <p className="line-clamp-3 whitespace-pre-line break-words [overflow-wrap:anywhere]">{reason}</p>
+            )}
           </div>
         )}
         {open && (

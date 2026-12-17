@@ -1,6 +1,6 @@
 // Boundary: the CLI transport (`ClaudeSession`) driven against a fake child.
 // Covers reconnect, generation, settlement, and the child's env.
-import { ClaudeSession, childEnv, parseUsage } from '../src/main/cli/session.ts'
+import { ClaudeSession, childEnv, isSignInUrl, parseUsage } from '../src/main/cli/session.ts'
 import { parseAutoCompact } from '../src/main/cli/autocompact.ts'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
@@ -733,5 +733,67 @@ reset()
   c1.emit('close', 0)
   await tick()
   equal(events.find((e) => e.type === 'process-replaced')?.midTurn, true, 'transport: a mid-turn respawn reports the cut turn')
+  s.stop()
+}
+
+// MCP sign-in: only a web link opens, and the poll reports the server once it connects.
+{
+  ok(isSignInUrl('https://idp.example/authorize?x=1'), 'sign-in url: https opens')
+  ok(isSignInUrl('http://localhost:8123/authorize') && isSignInUrl('http://127.0.0.1/a'), 'sign-in url: http opens on this machine')
+  ok(!isSignInUrl('http://idp.example/authorize'), 'sign-in url: http elsewhere does not')
+  ok(!isSignInUrl('file:///etc/passwd') && !isSignInUrl('javascript:alert(1)') && !isSignInUrl('x-app://a') && !isSignInUrl(42), 'sign-in url: nothing else opens')
+}
+reset()
+{
+  const s = mk()
+  s.start()
+  const c = spawns()[0]
+  ackInit(c)
+  const events: any[] = []
+  s.on('event', (e) => events.push(e))
+  const opened: string[] = []
+  const open = async (url: string): Promise<void> => void opened.push(url)
+  const status = (st: string): void => respond(c, 'mcp_status', 'success', { mcpServers: [{ name: 'srv', status: st, transport: 'http' }] })
+  const sub = (name: string): number => W(c).filter((o: any) => o.request?.subtype === name).length
+
+  let r = s.mcpSignIn('srv', open)
+  await tick()
+  status('needs-auth')
+  await tick()
+  respond(c, 'mcp_authenticate', 'success', { authUrl: 'file:///etc/passwd', requiresUserAction: true })
+  equal(JSON.stringify(await r), '{"ok":false,"badUrl":true}', 'transport: a non-web authUrl is refused')
+  equal(opened.length, 0, 'transport: and never opened')
+
+  r = s.mcpSignIn('srv', open)
+  await tick()
+  status('needs-auth')
+  await tick()
+  const id = W(c).filter((o: any) => o.request?.subtype === 'mcp_authenticate').pop().request_id
+  c.stdout.emit('data', JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: id, error: 'Server not found: srv' } }) + '\n')
+  equal(JSON.stringify(await r), '{"ok":false,"error":"Server not found: srv"}', 'transport: an error reply is final, in the CLI\'s words')
+
+  r = s.mcpSignIn('srv', open)
+  await tick()
+  status('needs-auth')
+  await tick()
+  equal(W(c).filter((o: any) => o.request?.subtype === 'mcp_authenticate').pop().request.serverName, 'srv', 'transport: mcp_authenticate names the server')
+  respond(c, 'mcp_authenticate', 'success', { authUrl: 'http://localhost:9/authorize', requiresUserAction: true, callbackExpected: true })
+  equal(JSON.stringify(await r), '{"ok":true,"opened":true}', 'transport: a web authUrl opens')
+  equal(opened[0], 'http://localhost:9/authorize', 'transport: in the default browser')
+  const before = sub('mcp_status')
+  await new Promise((res) => setTimeout(res, 1050))
+  equal(sub('mcp_status'), before + 1, 'transport: the sign-in is polled')
+  status('connected')
+  await tick()
+  const up = events.filter((e) => e.type === 'mcp-servers').pop()
+  equal(up?.servers[0].status, 'connected', 'transport: a connected server is reported')
+  await new Promise((res) => setTimeout(res, 1050))
+  equal(sub('mcp_status'), before + 1, 'transport: and the poll stops')
+
+  r = s.mcpSignIn('srv', open)
+  await tick()
+  status('connected')
+  equal(JSON.stringify(await r), '{"ok":true,"opened":false}', 'transport: an already connected server skips the browser')
+  ok(events.filter((e) => e.type === 'mcp-servers').length === 2, 'transport: and is reported again, unchanged list or not')
   s.stop()
 }

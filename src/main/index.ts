@@ -929,6 +929,10 @@ function registerIpc(): void {
   })
 
   handle(IpcChannels.getUsage, async (_e, handleId: string) => manager.getUsage(handleId))
+  // Always the default browser: the person's IdP session lives there, and Clui's browser can't use security keys.
+  handle(IpcChannels.mcpSignIn, async (_e, handleId: unknown, server: unknown) =>
+    typeof handleId === 'string' && typeof server === 'string' ? manager.mcpSignIn(handleId, server, (url) => shell.openExternal(url)) : { ok: false, error: '' }
+  )
 
   handle(
     IpcChannels.setPermissionMode,

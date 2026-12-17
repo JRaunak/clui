@@ -279,7 +279,12 @@ export type DomainEvent =
       /** An Agent call's tool calls and the model it ran on, from its result. */
       toolUses?: number
       resolvedModel?: string
+      needsAuth?: NeedsAuth
     }
+  /** The live MCP list from `mcp_status`, read while a sign-in waits on the browser. */
+  | { type: 'mcp-servers'; servers: { name: string; status: string }[] }
+  /** A sign-in Clui was waiting on never reached `connected`: the CLI drops its callback after ~5 minutes. */
+  | { type: 'mcp-auth-expired'; server: string }
   /** A reply, main thread or subagent, came from this model (its modelKey). Sent once per model per process. */
   | { type: 'model-replied'; model: string }
   /** Auto mode's classifier has been deciding on this call for a few seconds (`checking`), or stopped. */
@@ -562,6 +567,21 @@ export const agentIdOf = (result?: string): string | null => /^agentId: ([\w-]+)
 /** A call that never ran: auto mode's classifier didn't answer (`unchecked`), or Claude's reply also asked a
  *  question, so the CLI paused the turn before this call (`skipped`, 2.1.345). */
 export type NotRun = 'unchecked' | 'skipped'
+
+/** A call failed because its MCP server needs the person to sign in (`remedy.kind: 'mcp_needs_auth'`). `only`: the
+ *  result text is the CLI's sign-in advice and nothing else, so Clui may word it itself. */
+export interface NeedsAuth {
+  server: string
+  only: boolean
+}
+
+export const sentence = (text: string): string => {
+  const t = text.trim()
+  return t && !/[.!?]$/.test(t) ? `${t}.` : t
+}
+
+/** The CLI's advice points at `/mcp`, which can't sign in headless. */
+export const withoutMcpAdvice = (text: string): string => sentence(text.replace(/\s*\(run \/mcp to re-authenticate\)\.?$/, ''))
 
 /** `kind` is the live `non_execution_kind` or the jsonl's `toolDenialKind`. A skip is told by its text, since
  *  `cancelled` alone also covers calls a Stop ended. */

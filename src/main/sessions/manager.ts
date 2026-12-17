@@ -5,7 +5,7 @@
  */
 import { ClaudeSession, type ClaudeSessionOptions } from '../cli/session'
 import type { DomainEvent, ElicitationResponse } from '../../shared/events'
-import type { DispatchResult, ModeChangeResult, ModelSwitchResult, PermissionVerdict, UsageResult } from '../../shared/ipc'
+import type { DispatchResult, McpSignInResult, ModeChangeResult, ModelSwitchResult, PermissionVerdict, UsageResult } from '../../shared/ipc'
 import type { FileChangeSummary } from '../../shared/changes'
 import { ChangeLedger, type PublishFn, type SegmentView } from '../surfaces/ledger'
 import { readTasks } from './tasks'
@@ -147,6 +147,10 @@ export class SessionManager {
 
   getUsage(handleId: string): Promise<UsageResult> {
     return this.sessions.get(handleId)?.getUsage() ?? Promise.resolve({ ok: false })
+  }
+
+  mcpSignIn(handleId: string, server: string, open: (url: string) => Promise<void>): Promise<McpSignInResult> {
+    return this.sessions.get(handleId)?.mcpSignIn(server, open) ?? Promise.resolve({ ok: false, error: 'This session is no longer running.' })
   }
 
   setPermissionMode(handleId: string, mode: string): Promise<ModeChangeResult> {

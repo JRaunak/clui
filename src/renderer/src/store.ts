@@ -17,14 +17,14 @@
  */
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import { isListPriced, type DomainEvent, type ElicitationResponse, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
+import { isListPriced, sentence, type DomainEvent, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
 import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup, WokenTask } from '../../shared/sessions'
 export type { WokenTask }
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
 import { recordOf, workflowSummary } from './lib/workflow'
 import type { CurrentTurn } from './lib/instrument'
 import { compactPoint, suggestAt } from './lib/compaction'
-import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, EffortCaps, ModelUsage, PermissionModeChoice, PermissionVerdict, SessionRuns, SessionUsage, WireAttachment } from '../../shared/ipc'
+import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, McpSignInResult, EffortCaps, ModelUsage, PermissionModeChoice, PermissionVerdict, SessionRuns, SessionUsage, WireAttachment } from '../../shared/ipc'
 import { formatCost } from './lib/formatCost'
 import { fmtTokens } from './lib/formatTokens'
 import { loadFailureOf, siteKeyOf, type BrowserEvent, type BrowserPaneState, type BrowserState, type TabState } from '../../shared/browser'
@@ -365,7 +365,37 @@ export interface ToolCall {
   wakes?: number
   /** A backgrounded Bash call: how its shell ended, in the tray's word. Its result only says the shell started. */
   bgEnd?: 'done' | 'failed' | 'stopped' | 'ended'
+  /** Live only: the stream's remedy isn't in the transcript, so a resumed row has no sign-in. */
+  needsAuth?: NeedsAuth
 }
+
+/** An MCP server's sign-in, shared by every row that failed on it. `confirming`: the CLI needed no browser, and Clui
+ *  waits for `connected`. `busy`: a request is out, and the control ignores clicks. */
+export interface McpAuth {
+  state: 'idle' | 'waiting' | 'confirming' | 'signed-in' | 'error' | 'bad-url'
+  busy?: true
+  error?: string
+}
+
+/** A sign-in line as text around the server name, which the row sets in mono. */
+export function mcpAuthCopy(a: McpAuth | undefined): [string, string] {
+  switch (a?.state) {
+    case 'waiting':
+      return ['Finish signing in to ', ' in your browser.']
+    case 'signed-in':
+      return ['Signed in to ', '. Ask Claude to try again.']
+    case 'confirming':
+      return ['Connecting to ', '.']
+    case 'error':
+      return ["Couldn't start sign-in for ", `.${a.error ? ` ${sentence(a.error)}` : ''}`]
+    case 'bad-url':
+      return ["Clui didn't open the sign-in link for ", " because it isn't a web address."]
+    default:
+      return ['MCP server "', '" needs you to sign in again.']
+  }
+}
+
+const mcpAuthLine = (server: string, a: McpAuth): string => mcpAuthCopy(a).join(server)
 
 /** All state for a single live session, keyed by its `handleId` in the store. */
 export interface PerSessionState {
@@ -562,6 +592,8 @@ export interface PerSessionState {
   launch: LaunchOpts | null
   /** The MCP servers from the latest init, with their connection status. Empty before the first one. */
   liveMcp: { name: string; status: string }[]
+  /** Sign-ins by MCP server name. A server with no entry hasn't been asked. */
+  mcpAuth: Record<string, McpAuth>
   /** The tools from the latest init. Empty before the first one. */
   initTools: string[]
   /** The provider from this process's initialize ACK; null before it, or when the CLI named none. */
@@ -657,6 +689,7 @@ export interface AnnotateDraft {
 const IDLE_ANNOTATE: AnnotateDraft = { at: null, note: null }
 export const EMPTY_REFS: DraftReference[] = []
 export const EMPTY_NOTICES: Record<string, ReferenceInvalidation> = {}
+const EMPTY_MCP_AUTH: Record<string, McpAuth> = {}
 
 export const DRIVING_NOTE = "Point when it's done."
 
@@ -922,6 +955,8 @@ interface SessionStore {
   /** Stops the turn of `handleId` (a side's, say), else the active session's. */
   interrupt: (handleId?: string) => Promise<void>
   stopBackgroundTask: (handleId: string, taskId: string) => Promise<void>
+  /** Start, or start again, a sign-in for an MCP server a tool call failed on. */
+  mcpSignIn: (handleId: string, server: string) => Promise<void>
   /** The session's `get_usage` answer, or null on an error or timeout. Raises `costUsd` to its total. */
   readUsage: (handleId: string) => Promise<SessionUsage | null>
   /** An agent or workflow tab's Stop. */
@@ -2015,6 +2050,7 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     launchedDisabled: EMPTY_STRINGS,
     launch: null,
     liveMcp: [],
+    mcpAuth: EMPTY_MCP_AUTH,
     initTools: EMPTY_STRINGS,
     apiProvider: null,
     side: null,
@@ -3560,6 +3596,28 @@ export const useSession = create<SessionStore>((set, get) => ({
     }))
   },
 
+  mcpSignIn: async (handleId, server) => {
+    const now = sliceOf(get(), handleId)?.mcpAuth[server] ?? { state: 'idle' as const }
+    if (now.busy) return
+    const put = (a: McpAuth, say?: string): void =>
+      set((s) => {
+        const slice = sliceOf(s, handleId)
+        return slice ? patchSlice(s, handleId, { mcpAuth: { ...slice.mcpAuth, [server]: a }, ...(say ? said(say) : {}) }) : {}
+      })
+    put({ ...now, busy: true })
+    let r: McpSignInResult
+    try {
+      r = await window.clui.mcpSignIn(handleId, server)
+    } catch {
+      r = { ok: false, error: '' }
+    }
+    // The poll can confirm before this reply lands.
+    if (sliceOf(get(), handleId)?.mcpAuth[server]?.state === 'signed-in') return
+    if (r.ok) return put({ state: r.opened ? 'waiting' : 'confirming' }, r.opened ? `Opened sign-in for ${server} in your browser.` : undefined)
+    const next: McpAuth = 'badUrl' in r ? { state: 'bad-url' } : { state: 'error', error: r.error }
+    put(next, mcpAuthLine(server, next))
+  },
+
   stopRun: async (handleId, target) => {
     if (target.kind === 'task') return get().stopBackgroundTask(handleId, target.taskId)
     if (target.kind === 'turn') return get().interrupt()
@@ -3966,6 +4024,11 @@ export const useSession = create<SessionStore>((set, get) => ({
               if (e.stopped) t.stopped = true
               if (e.toolUses !== undefined) t.toolUses = e.toolUses
               if (e.resolvedModel) t.resolvedModel = e.resolvedModel
+              if (e.needsAuth) {
+                t.needsAuth = e.needsAuth
+                // A fresh failure means the server needs signing in again, whatever an earlier row last read.
+                if (slice.mcpAuth[e.needsAuth.server]) patch.mcpAuth = withoutKey(slice.mcpAuth, e.needsAuth.server)
+              }
               const sent = t.name === 'SendMessage' && !e.isError ? sendResultOf(e.content) : null
               const send = sent?.ok ? sendInputOf(t.input) : null
               const to = sent && send ? sendTargetOf(slice, send, sent.pinId) : null
@@ -3976,6 +4039,20 @@ export const useSession = create<SessionStore>((set, get) => ({
             }
           }
           if (slice.checkingTools[e.toolUseId]) patch.checkingTools = withoutKey(slice.checkingTools, e.toolUseId)
+          break
+        }
+        case 'mcp-servers': {
+          patch.liveMcp = e.servers
+          const up = Object.keys(slice.mcpAuth).filter((n) => slice.mcpAuth[n].state !== 'signed-in' && e.servers.some((m) => m.name === n && m.status === 'connected'))
+          if (!up.length) break
+          patch.mcpAuth = { ...slice.mcpAuth, ...Object.fromEntries(up.map((n) => [n, { state: 'signed-in' as const }])) }
+          Object.assign(patch, said(up.map((n) => `Signed in to ${n}.`).join(' ')))
+          break
+        }
+        case 'mcp-auth-expired': {
+          const a = slice.mcpAuth[e.server]
+          // The CLI's callback is gone, so the row starts over: a click asks for a fresh link.
+          if (a?.state === 'waiting' || a?.state === 'confirming') patch.mcpAuth = withoutKey(slice.mcpAuth, e.server)
           break
         }
         case 'permission-check':
