@@ -11,6 +11,9 @@ import { equal, ok } from './support/harness.mjs'
 
 equal(childEnv({ enableTaskTools: true }, { CLAUDE_CODE_ENABLE_TODO_TOOLS: '0' }).CLAUDE_CODE_ENABLE_TODO_TOOLS, '0', 'env: a shell task-tools value wins')
 equal('CLAUDE_CODE_SESSION_ID' in childEnv({}, { CLAUDE_CODE_SESSION_ID: 'x' }), false, 'env: runtime markers are stripped')
+for (const k of ['CLAUDE_CODE_CHILD_NOTES_DIR', 'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS', 'CLAUDE_CODE_3P_PROBE_WROTE_HAIKU_DEFAULT', 'CLAUDE_CODE_3P_PROBE_WROTE_OPUS_DEFAULT', 'CLAUDE_CODE_3P_PROBE_WROTE_SONNET_DEFAULT', 'CLAUDE_CODE_3P_SEEDED_OPUS_DEFAULT', 'CLAUDE_CODE_3P_SEEDED_SONNET_DEFAULT'])
+  equal(k in childEnv({}, { [k]: 'x' }), false, `env: the parent's ${k} is stripped`)
+equal(childEnv({}, { CLAUDE_CODE_PLUGIN_DIRS: '/p' }).CLAUDE_CODE_PLUGIN_DIRS, '/p', 'env: user-set plugin dirs pass through')
 equal(childEnv({}, { CLAUDE_CODE_AUTO_MODE_SERVER: '0' }).CLAUDE_CODE_AUTO_MODE_SERVER, '0', "env: the shell's own classifier choice passes through")
 
 const spawns = (): any[] => (globalThis as any).__spawns__ || []
