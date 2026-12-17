@@ -1,16 +1,20 @@
 /** The foreground "working" line: the bead that carries the Lumen, a label, and an elapsed timer. The label is a
- *  randomized verb, "Thinking" with a live token estimate, "N agents running" while tools run in parallel, or
- *  "Compacting context…". It lives at the transcript tail where the next output appears, and is absent during
- *  background work.
+ *  randomized verb, "Thinking" with a live token estimate, "N agents running" while tools run in parallel,
+ *  "Compacting context…", or "No response yet" once the API has sent the turn nothing for a minute. That one shows
+ *  even under the task puck, whose activeForm would claim work that isn't happening. It lives at the transcript tail
+ *  where the next output appears, and is absent during background work.
  *  The verb rotates every few seconds so a long turn never reads as frozen. When the task puck is present, the verb
  *  is dropped because the puck's in_progress activeForm already narrates the work; the compacting label still shows. */
 import { useEffect, useState } from 'react'
-import { useActive } from '../store'
+import { useActive, useSession } from '../store'
 import { Lumen } from './Lumen'
 import { runningCountOf, useLumenSite } from '../lib/lumen'
 import { randomWorkingVerb } from '../lib/workingVerbs'
 import { fmtTokens } from '../lib/formatTokens'
 import { formatElapsed } from '../lib/turnEnd'
+
+/** A minute with no byte is past even a very large context's first-byte latency on Bedrock. */
+const STALL_MS = 60_000
 
 export function WorkingStatus({ taskMerged = false, afterPrompt = false }: { taskMerged?: boolean; afterPrompt?: boolean }): JSX.Element {
   // Elapsed derives from the turn's start timestamp in the slice, not component mount, so switching sessions
@@ -20,6 +24,20 @@ export function WorkingStatus({ taskMerged = false, afterPrompt = false }: { tas
   const compacting = useActive((s) => s?.compacting ?? false)
   const parallel = useActive((s) => runningCountOf(s).n)
   const agents = useActive((s) => runningCountOf(s).agents)
+  const handleId = useActive((s) => s?.handleId ?? null)
+  // Open tools, gates, compaction and a retry Notice each explain the silence themselves.
+  const quietSince = useActive((s) => (s?.busy && !s.compacting && !s.apiRetry && !s.pendingPermissions.length && !runningCountOf(s).n ? s.streamMs : null))
+  const [stalled, setStalled] = useState(() => quietSince !== null && Date.now() - quietSince >= STALL_MS)
+  useEffect(() => {
+    const wait = quietSince === null ? null : quietSince + STALL_MS - Date.now()
+    setStalled(wait !== null && wait <= 0)
+    if (wait === null || wait <= 0 || !handleId) return
+    const t = setTimeout(() => {
+      setStalled(true)
+      useSession.getState().announceStatus(handleId, 'No response from the API yet.')
+    }, wait)
+    return () => clearTimeout(t)
+  }, [quietSince, handleId])
   const count = parallel >= 2 ? `${parallel} ${agents ? 'agents' : 'tools'} running` : null
   // The tail lights while text or thinking streams, or while tools run in parallel; one running tool's own bead takes the light.
   const lit = useLumenSite()?.kind === 'tail'
@@ -47,12 +65,14 @@ export function WorkingStatus({ taskMerged = false, afterPrompt = false }: { tas
       </span>
       {compacting ? (
         <span className="text-content">Compacting context…</span>
+      ) : stalled ? (
+        <span className="font-medium text-content">No response yet</span>
       ) : (
         !taskMerged && (
           <span className="font-medium text-content">{count ?? (thinkingTokens !== null ? 'Thinking' : `${verb}…`)}</span>
         )
       )}
-      {!compacting && !count && thinkingTokens !== null && (
+      {!compacting && !stalled && !count && thinkingTokens !== null && (
         <span aria-hidden="true" className="font-mono tabular-nums text-dim">
           <span className="inline-block min-w-[6ch] text-right">~{fmtTokens(thinkingTokens)}</span>{' '}
           {thinkingTokens === 1 ? 'token' : 'tokens'}

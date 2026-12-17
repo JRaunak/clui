@@ -312,9 +312,9 @@ const st = useSession.getState
 {
   const r = { attempt: 3, maxRetries: 10, delayMs: 11200, status: 403 as number | null }
   equal(apiRetryCopy(r), 'The API returned 403. Retrying in 12s, attempt 3 of 10.', 'store: retry copy with a status')
-  equal(apiRetryCopy({ ...r, status: null }), "Couldn't reach the API. Retrying in 12s, attempt 3 of 10.", 'store: retry copy without a response')
+  equal(apiRetryCopy({ ...r, status: null }), "No response from the API. Retrying in 12s, attempt 3 of 10.", 'store: retry copy without a response')
   equal(apiRetryCopy({ ...r, attempt: 10 }), 'The API returned 403. Last retry in 12s.', 'store: last retry copy')
-  equal(apiRetryCopy({ ...r, status: null, attempt: 10 }), "Couldn't reach the API. Last retry in 12s.", 'store: last retry copy without a response')
+  equal(apiRetryCopy({ ...r, status: null, attempt: 10 }), "No response from the API. Last retry in 12s.", 'store: last retry copy without a response')
   equal(apiRetryCopy({ ...r, delayMs: 200 }), 'The API returned 403. Retrying in 1s, attempt 3 of 10.', 'store: retry delay floors at 1s')
   ok(![apiRetryCopy(r), apiRetryCopy({ ...r, status: null, attempt: 10 })].some((c) => /[–—…]/.test(c)), 'store: retry copy has no dashes or ellipsis')
 }
@@ -342,6 +342,29 @@ const retry = (attempt: number, status: number | null = 403): any => ({ type: 'a
   st().applyEvent('h1', retry(3))
   st().applyEvent('h1', { type: 'result', sessionId: 's', isError: false, result: null, fromTaskNotification: true } as any)
   ok(cur().apiRetry?.attempt === 3, 'store: a bg result leaves the foreground retry')
+}
+
+// streamMs moves only on what the API itself sends for the turn.
+{
+  const bumps: any[] = [
+    { type: 'message-start' },
+    { type: 'text-delta', text: 'hi' },
+    { type: 'thinking-delta', text: 'hm' },
+    { type: 'thinking-tokens', estimated: 40 },
+    { type: 'tool-use-start', id: 't1', name: 'Read' },
+    { type: 'tool-result', toolUseId: 't1', content: 'ok', isError: false },
+    { type: 'compact-status', state: 'done' }
+  ]
+  for (const e of bumps) {
+    reset({ streamMs: 1 })
+    st().applyEvent('h1', e)
+    ok(cur().streamMs > 1, `store: ${e.type} bumps streamMs`)
+  }
+  for (const e of [retry(1), { type: 'elicitation-request', requestId: 'r', request: { serverName: 'm' } }, { type: 'subagent-message', parentToolUseId: 'p', role: 'assistant', kind: 'text', text: 'x' }] as any[]) {
+    reset({ streamMs: 1 })
+    st().applyEvent('h1', e)
+    ok(cur().streamMs === 1, `store: ${e.type} leaves streamMs`)
+  }
 }
 
 // Dismiss holds for the run; the live text changes only on the first and last attempts.

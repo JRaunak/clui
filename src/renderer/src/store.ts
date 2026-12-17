@@ -437,6 +437,9 @@ export interface PerSessionState {
    *  WorkingStatus timer from the clock so it survives session-switch / detail remounts and
    *  resets per queued turn. */
   turnStartMs: number | null
+  /** When the API last sent this turn anything (`STREAMED`), from the turn's start. Not `lastActivityMs`, which
+   *  unrelated events bump. */
+  streamMs: number | null
   thinkingTokens: number | null
   compacting: boolean
   /** Polite transcript-level announcement: compaction progress, a hook-blocked prompt. */
@@ -697,7 +700,7 @@ export type ApiRetry = Omit<Extract<DomainEvent, { type: 'api-retry' }>, 'type'>
 
 export function apiRetryCopy(r: ApiRetry): string {
   const secs = Math.max(1, Math.ceil(r.delayMs / 1000))
-  const cause = r.status === null ? "Couldn't reach the API." : `The API returned ${r.status}.`
+  const cause = r.status === null ? 'No response from the API.' : `The API returned ${r.status}.`
   return r.attempt === r.maxRetries
     ? `${cause} Last retry in ${secs}s.`
     : `${cause} Retrying in ${secs}s, attempt ${r.attempt} of ${r.maxRetries}.`
@@ -1957,6 +1960,7 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     busy: false,
     interrupting: false,
     turnStartMs: null,
+    streamMs: null,
     thinkingTokens: null,
     compacting: false,
     statusAnnounce: '',
@@ -2465,6 +2469,7 @@ async function dispatchTurn(set: Setter, handleId: string, text: string, attachm
       busy: true,
       interrupting: false,
       turnStartMs: now,
+      streamMs: now,
       lastError: null,
       statusAnnounce: '',
       lastActivityMs: now
@@ -2572,7 +2577,8 @@ async function sendNowTurn(set: Setter, handleId: string, text: string, attachme
   else {
     set((s) => {
       const slice = sliceOf(s, handleId)
-      return slice && !slice.busy ? patchSlice(s, handleId, { busy: true, interrupting: false, turnStartMs: Date.now() }) : {}
+      const now = Date.now()
+      return slice && !slice.busy ? patchSlice(s, handleId, { busy: true, interrupting: false, turnStartMs: now, streamMs: now }) : {}
     })
   }
 }
@@ -2796,6 +2802,11 @@ const ENDS_RETRY = new Set<DomainEvent['type']>([
   'context-usage',
   'process-exit'
 ])
+
+/** Main-thread events only the API's own reply produces. `message-start` stands for the assistant message: the
+ *  mapper's `model-replied` fires once per model, not per message. A compaction's end restarts the quiet clock for
+ *  the request after it. */
+const STREAMED = new Set<DomainEvent['type']>(['message-start', 'text-delta', 'thinking-delta', 'thinking-tokens', 'tool-use-start', 'tool-result', 'compact-status'])
 
 const endOpen = (t: ToolCall): ToolCall => (t.result === undefined ? { ...t, result: '', ended: true } : t)
 const openEntry = (m: SubagentMessage): m is Extract<SubagentMessage, { kind: 'tool' }> => m.kind === 'tool' && m.tool.result === undefined
@@ -3718,6 +3729,7 @@ export const useSession = create<SessionStore>((set, get) => ({
         if (messages.length > before && slice.endedTasks.length && m.wokenBy) patch.endedTasks = EMPTY_WOKEN
         return m
       }
+      if (STREAMED.has(e.type)) patch.streamMs = Date.now()
 
       switch (e.type) {
         case 'api-retry': {
@@ -4379,7 +4391,8 @@ export const useSession = create<SessionStore>((set, get) => ({
               // This is the turn a Send now cut; the sent message's own turn is still to come, so the
               // queue waits for that turn's end.
               patch.busy = true
-              if (wasInterrupting || slice.turnStartMs === null) patch.turnStartMs = Date.now()
+              patch.streamMs = Date.now()
+              if (wasInterrupting || slice.turnStartMs === null) patch.turnStartMs = patch.streamMs
             } else {
               patch.busy = false
               patch.turnStartMs = null
