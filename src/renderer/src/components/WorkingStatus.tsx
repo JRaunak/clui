@@ -12,7 +12,7 @@ import { randomWorkingVerb } from '../lib/workingVerbs'
 import { fmtTokens } from '../lib/formatTokens'
 import { formatElapsed } from '../lib/turnEnd'
 
-export function WorkingStatus({ taskMerged = false }: { taskMerged?: boolean }): JSX.Element {
+export function WorkingStatus({ taskMerged = false, afterPrompt = false }: { taskMerged?: boolean; afterPrompt?: boolean }): JSX.Element {
   // Elapsed derives from the turn's start timestamp in the slice, not component mount, so switching sessions
   // or entering a detail view doesn't reset a live turn's timer, and each queued turn restarts it.
   const startMs = useActive((s) => s?.turnStartMs ?? null)
@@ -38,7 +38,7 @@ export function WorkingStatus({ taskMerged = false }: { taskMerged?: boolean }):
     }
   }, [startMs])
   return (
-    <span className="flex items-center gap-2 text-label" data-ui="working-status">
+    <span className={`flex items-center gap-2 text-label ${afterPrompt ? 'mt-6' : ''}`} data-ui="working-status">
       {/* mr-1 keeps the first glyph 16px from the bead's centre, clear of the light's 11px reach. */}
       <span className="relative mr-1 flex h-2 w-2 shrink-0" role="status" aria-label="Working">
         {/* The light goes first so the bead, the later positioned sibling, paints over its additive blend. */}

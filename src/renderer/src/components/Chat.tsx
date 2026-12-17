@@ -455,6 +455,8 @@ function ChatFooter({ context }: { context: FooterContext }): JSX.Element {
   // compete. Gated on the same condition as the puck, so they stay in lockstep.
   const tasks = useActive((s) => s?.tasks ?? EMPTY_TASKS)
   const taskMerged = useTaskUiActive(tasks, busy)
+  // The last prompt's row drops its bottom padding, so the status supplies the 24px a reply would sit below it.
+  const afterPrompt = useActive((s) => s?.messages.at(-1)?.role === 'user')
   // The Footer grows for non-list-items (WorkingStatus, a queued draft) that Chat's list observer
   // can't see, so observe our height and ask Chat to re-pin. rAF sidesteps the ResizeObserver-loop warning.
   const rootRef = useRef<HTMLDivElement>(null)
@@ -484,7 +486,7 @@ function ChatFooter({ context }: { context: FooterContext }): JSX.Element {
       <span className="sr-only" role="status" aria-live="polite">
         {statusAnnounce}
       </span>
-      {(busy || compacting) && <WorkingStatus taskMerged={taskMerged} />}
+      {(busy || compacting) && <WorkingStatus taskMerged={taskMerged} afterPrompt={afterPrompt} />}
       {/* Queued messages live at the tail, below the response: renderer-held drafts, not committed
           transcript, so they stay editable and cancelable before reaching the CLI. */}
       <QueuedMessages />
