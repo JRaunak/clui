@@ -33,14 +33,12 @@ export interface Grant extends Locator {
 interface Entry extends Grant { owners: Set<string> }
 interface Handle {
   key: string
-  quick: boolean
   available: boolean | null
   /** Insertion order is age, so the first is the one to evict. */
   drafts: Map<string, Locator>
 }
 
 const DRAFTS_MAX = 256
-const QUICK_MAX = 256
 const GRANTS_MAX = 4000
 // Memory only, so the text total is what bounds the registry: 4,000 grants at the 32 KiB body cap would hold 125 MiB.
 const GRANT_BYTES_MAX = 16 << 20
@@ -57,16 +55,16 @@ export class ChangeRefs {
     this.now = now
   }
 
-  track(handleId: string, o: { quick: boolean; sessionId: string | null; forkOf?: string }): void {
-    const key = !o.quick && o.sessionId ? o.sessionId : `handle:${handleId}`
-    this.handles.set(handleId, { key, quick: o.quick, available: null, drafts: new Map() })
+  track(handleId: string, o: { sessionId: string | null; forkOf?: string }): void {
+    const key = o.sessionId ?? `handle:${handleId}`
+    this.handles.set(handleId, { key, available: null, drafts: new Map() })
     // A fork's prefix is the source's whole history now, so it inherits exactly what the source owns now.
     if (o.forkOf) for (const g of this.grants.values()) if (g.owners.has(o.forkOf)) g.owners.add(key)
   }
 
   bind(handleId: string, sessionId: string): void {
     const h = this.handles.get(handleId)
-    if (!h || h.quick || h.key === sessionId) return
+    if (!h || h.key === sessionId) return
     for (const g of this.grants.values()) {
       if (!g.owners.delete(h.key)) continue
       g.owners.add(sessionId)
@@ -124,10 +122,6 @@ export class ChangeRefs {
       this.grants.delete(ref)
       this.grants.set(ref, { ...loc, ref, packetId, at: this.now(), owners: prev?.owners ?? new Set([h.key]) })
     }
-    if (h.quick) {
-      const mine = [...this.grants.values()].filter((g) => g.owners.has(h.key))
-      for (const g of mine.slice(0, Math.max(0, mine.length - QUICK_MAX))) this.disown(g, h.key)
-    }
     let total = 0
     for (const g of this.grants.values()) total += g.bytes
     for (const [ref, g] of this.grants) {
@@ -145,7 +139,7 @@ export class ChangeRefs {
     return grant
   }
 
-  /** Process exit or Stop. A bound normal session's grants stay for a resume in this launch. */
+  /** Process exit or Stop. A bound session's grants stay for a resume in this launch. */
   dispose(handleId: string): void {
     const h = this.handles.get(handleId)
     if (!h) return

@@ -195,7 +195,7 @@ app.on('web-contents-created', (_e, wc) => {
  * omits them silently breaks clipboard shortcuts, the classic Electron gotcha).
  */
 const TAKES_TYPING = new Set<MenuAction>(['find-in-conversation', 'find-next', 'find-prev', 'open-file', 'file-goto', 'open-palette', 'open-command-palette', 'search-global', 'side-chat'])
-let menuState: MenuState = { browser: 'none', pane: 'none', surface: 'none', canPane: false, close: 'session', external: { kind: 'none', enabled: false }, fileLines: false, presentation: 'none', reload: false, back: false, zoom: 'none', pages: false }
+let menuState: MenuState = { browser: 'none', pane: 'none', surface: 'none', canPane: false, canSide: false, close: 'session', external: { kind: 'none', enabled: false }, fileLines: false, presentation: 'none', reload: false, back: false, zoom: 'none', pages: false }
 const EXTERNAL_LABEL: Record<MenuState['external']['kind'], string> = {
   file: 'Open in Editor',
   diff: 'Open Diff in Editor',
@@ -260,7 +260,7 @@ function buildMenu(): void {
         // Native accelerators, not DOM keys, so they still fire while focus sits inside a native view.
         { label: 'Open File…', accelerator: 'CmdOrCtrl+P', enabled: menuState.canPane, click: () => send('open-file') },
         // Enabled wherever a fork isn't possible too, so ⌘/ answers with the reason instead of doing nothing.
-        { label: 'Side Chat', accelerator: 'CmdOrCtrl+/', enabled: menuState.canPane, click: () => send('side-chat') },
+        { label: 'Side Chat', accelerator: 'CmdOrCtrl+/', enabled: menuState.canSide, click: () => send('side-chat') },
         {
           label: menuState.surface === 'none' ? 'Show Pane' : 'Hide Pane',
           accelerator: 'Alt+CmdOrCtrl+0',
@@ -770,9 +770,9 @@ function registerIpc(): void {
   handle(IpcChannels.getOsTheme, () => (systemPreferences.getUserDefault('AppleInterfaceStyle', 'string') === 'Dark' ? 'dark' : 'light'))
 
   // One shape for both launches: a side fork's MCP config must match its parent's server for server.
-  const cluiServers = async (handleId: string, withBrowser: boolean) => ({
+  const cluiServers = async (handleId: string) => ({
     'clui-surface': await surfaceRoute.entry(handleId),
-    ...(withBrowser ? { 'clui-browser': await mcp.entry(handleId) } : {})
+    'clui-browser': await mcp.entry(handleId)
   })
 
   handle(IpcChannels.startSession, async (_e, opts: StartSessionOptions) => {
@@ -787,12 +787,9 @@ function registerIpc(): void {
     // The token in the config is bound to the handle, so the handle exists before the process does.
     const handleId = randomUUID()
     const withBrowser = !opts.ephemeral
-    const servers = await cluiServers(handleId, withBrowser)
-    // Quick has no pane-backed session to present into.
-    const presents = !opts.ephemeral
-    surface.setPresentation(handleId, presents)
-    // Tool-level for the surface, so a disabled presentation tool never rides a server-wide rule.
-    const allow = [CHANGE_READ_TOOL, ...(presents ? [SURFACE_STATE_TOOL, SURFACE_OPEN_TOOL] : []), ...(withBrowser ? ['mcp__clui-browser'] : [])]
+    // Quick has no pane, so it gets none of Clui's servers.
+    const allow = [CHANGE_READ_TOOL, SURFACE_STATE_TOOL, SURFACE_OPEN_TOOL, 'mcp__clui-browser']
+    const cluiMcp = withBrowser ? { config: JSON.stringify({ mcpServers: await cluiServers(handleId) }), allow } : undefined
     const restore: SurfacesRestore = opts.resumeSessionId && !opts.ephemeral ? await loadSurfaces(opts.resumeSessionId) : { status: 'none' }
     const saved = restore.status === 'ok' ? restore.entry : null
     const disabled = effectiveDisabled(settings.disabledConfig, opts.cwd, chatDirOf(settings), [await realpath(opts.cwd).catch(() => opts.cwd)])
@@ -820,11 +817,11 @@ function registerIpc(): void {
       // (honor ~/.claude/settings.json). Never writes any settings file.
       permissionMode: modeToFlag(opts.permissionMode ?? settings.permissionMode),
       appendSystemPrompt: systemAppend({ quick: !!opts.ephemeral, additional: settings.additionalInstructions }) ?? undefined,
-      cluiMcp: { config: JSON.stringify({ mcpServers: servers }), allow },
+      cluiMcp,
       mcpConfigPath: process.env.CLUI_TEST_MCP_CONFIG,
       restoreConfig: opts.restoreConfig === true
     })
-    changeRefs.track(handleId, { quick: !!opts.ephemeral, sessionId: opts.fork ? null : (opts.resumeSessionId ?? null), ...(opts.fork && opts.resumeSessionId ? { forkOf: opts.resumeSessionId } : {}) })
+    if (!opts.ephemeral) changeRefs.track(handleId, { sessionId: opts.fork ? null : (opts.resumeSessionId ?? null), ...(opts.fork && opts.resumeSessionId ? { forkOf: opts.resumeSessionId } : {}) })
     trackSession(handleId, { quick: !!opts.ephemeral, sessionId: opts.fork ? null : (opts.resumeSessionId ?? null), seed: opts.fork ? saved : null })
     if (withBrowser) browser.enable(handleId, saved?.browserTabs)
     const surfaces: SurfacesRestore = saved ? { status: 'ok', entry: { ...saved, browserTabs: withBrowser ? browser.records(handleId) : null } } : restore
@@ -869,7 +866,7 @@ function registerIpc(): void {
       fork: true,
       permissionMode,
       side: { hook },
-      cluiMcp: { config: JSON.stringify({ mcpServers: await cluiServers(handleId, true) }), allow: parent.cluiMcp?.allow ?? [] }
+      cluiMcp: { config: JSON.stringify({ mcpServers: await cluiServers(handleId) }), allow: parent.cluiMcp?.allow ?? [] }
     })
     sides.set(handleId, parentHandleId)
     return { ok: true, handleId }

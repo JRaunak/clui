@@ -298,10 +298,9 @@ function partsShown(o: Opened, v: { missing?: unknown; diagram?: unknown; source
   return `Shown: ${o.label}, ${found} of ${asked.size} parts. Not in the diagram: ${missing.map(clean).join(', ')}.`
 }
 
-export function surfaceServer(refs: ChangeRefs, present: Presenter, now = Date.now): McpHandler & { revoke(handleId: string): void; setPresentation(handleId: string, on: boolean): void } {
+export function surfaceServer(refs: ChangeRefs, present: Presenter, now = Date.now): McpHandler & { revoke(handleId: string): void } {
   // A rolling window per handle: no turn identity reaches the server, and no result event resets it.
   const reads = new Map<string, { at: number; bytes: number }[]>()
-  const presenting = new Set<string>()
   // Shared by the parent and its subagents: it's per handle.
   const focuses = new Map<string, number[]>()
 
@@ -426,7 +425,7 @@ export function surfaceServer(refs: ChangeRefs, present: Presenter, now = Date.n
   async function open(handleId: string, a: Record<string, unknown>): Promise<ToolResult> {
     const o = await opened(handleId, a)
     if (typeof o === 'string') return text(o, true)
-    if (!presenting.has(handleId)) return GONE
+    if (present.cwd(handleId) === null) return GONE
     let limited = false
     if (o.focus) {
       const t = now()
@@ -473,13 +472,10 @@ export function surfaceServer(refs: ChangeRefs, present: Presenter, now = Date.n
 
   return {
     name: 'clui-surface',
-    tools: (handleId) => [CHANGE_READ, ...(presenting.has(handleId) ? [SURFACE_STATE, SURFACE_OPEN] : [])],
+    tools: () => [CHANGE_READ, SURFACE_STATE, SURFACE_OPEN],
     async call(handleId, name, args) {
-      // A presentation tool the handle wasn't given answers exactly like a name that never existed.
-      if (name === 'surface_state' || name === 'surface_open') {
-        if (!presenting.has(handleId)) return unknownTool(name)
-        return name === 'surface_state' ? state(handleId) : open(handleId, args)
-      }
+      if (name === 'surface_state') return state(handleId)
+      if (name === 'surface_open') return open(handleId, args)
       if (name !== 'change_read') return unknownTool(name)
       const ref = args.ref
       if (typeof ref !== 'string' || !CHANGE_REF.test(ref)) return UNAVAILABLE
@@ -503,10 +499,8 @@ export function surfaceServer(refs: ChangeRefs, present: Presenter, now = Date.n
       const meta = { path: g.label, side: g.side, ...(g.old ? { old: g.old } : {}), ...(g.new ? { new: g.new } : {}), complete: true }
       return { content: [{ type: 'text', text: `${JSON.stringify(meta)}\n${LABEL}` }, { type: 'text', text: g.text }] }
     },
-    setPresentation: (handleId, on) => void (on ? presenting.add(handleId) : presenting.delete(handleId)),
     revoke(handleId) {
       reads.delete(handleId)
-      presenting.delete(handleId)
       focuses.delete(handleId)
     }
   }

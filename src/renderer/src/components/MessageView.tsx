@@ -3,6 +3,7 @@ import type { BlockedPrompt, CompactionMarker } from '../../../shared/sessions'
 import { fmtTokens } from '../lib/formatTokens'
 import {
   activeSlice,
+  paneable,
   useActive,
   useSession,
   type ChatMessage,
@@ -902,12 +903,13 @@ function ThinkingBlock({ text }: { text: string }): JSX.Element {
 
 /** A sent message's reference block shows as chips; the block itself went to Claude only. A current reference
  *  claims its crop by content-array index. A legacy block can only pair by order: its crops travel first among
- *  the images, in pin order. Every chip opens its card; ⌘-click opens a file or folder, and a change's file in
- *  Claude changes while the session still has them. A page has nothing to open, since its document is gone. */
+ *  the images, in pin order. Every chip opens its card; with a pane, ⌘-click opens a file or folder, and a change's
+ *  file in Claude changes while the session still has them. A page has nothing to open, since its document is gone. */
 function UserContent({ message, rebuilt }: { message: ChatMessage; rebuilt: boolean }): JSX.Element {
   const handleId = useActive((s) => s?.handleId ?? null)
   const cwd = useActive((s) => s?.cwd ?? null)
   const changes = useActive((s) => s?.changes)
+  const pane = useActive(paneable)
   const changeRead = useActive((s) => s?.changeRead ?? null)
   // A side chat's first message leads with the read-only line it was sent with, shown as sent.
   const readOnly = useActive((s) => s?.side?.readOnly ?? null)
@@ -952,7 +954,7 @@ function UserContent({ message, rebuilt }: { message: ChatMessage; rebuilt: bool
   })
   // The sent revision may be stale, so a file opens scrolled to the range with nothing selected.
   const opener = (ref: ContextReference | null): ((via: Via) => void) | undefined => {
-    if (!handleId || !ref || ref.kind === 'browser' || ref.kind === 'path') return undefined
+    if (!pane || !handleId || !ref || ref.kind === 'browser' || ref.kind === 'path') return undefined
     const abs = absOf(cwd, ref.path)
     if (ref.kind === 'change') return changes?.some((c) => c.path === abs) ? (via) => openRef(handleId, { ref: { ...ref, path: abs } }, via) : undefined
     const line = ref.kind === 'file' ? ref.lines?.start : undefined

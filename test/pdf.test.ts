@@ -195,7 +195,6 @@ const point: RefInput = { ...base, pageSize: { w: 612, h: 792 }, point: { x: 0.4
     browserTabs: () => null,
     request: async (_h, op) => (sent.push(op), { ok: true, value: { outcome: 'shown' } })
   })
-  srv.setPresentation('h', true)
   const said = async (args: Record<string, unknown>): Promise<string> => ((await srv.call('h', 'surface_open', args)).content[0] as { text: string }).text
   const both = 'surface_open takes page for a PDF and line for other files.'
   equal(await said({ path: 'paper.pdf', line: 3 }), both, 'claude: line on a PDF is refused')

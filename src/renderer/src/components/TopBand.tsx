@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { activeSlice, anyTabIn, paneTarget, selectPaneOpen, surfaceKindOf, useActive, useSession } from '../store'
+import { activeSlice, anyTabIn, paneable, paneTarget, selectPaneOpen, surfaceKindOf, useActive, useSession } from '../store'
 import { CurrentTurnHeader } from './CurrentTurnHeader'
 import { FindBar } from './FindBar'
 import { IconPaneRight } from './Icon'
@@ -33,7 +33,7 @@ export function TopBand({
   scrolled: boolean
 }): JSX.Element {
   const reported = useSession((s) => s.activeHandleId !== null && s.primaryScrolledFor === s.activeHandleId)
-  const showToggle = useActive((s) => !!s?.cwd)
+  const showToggle = useActive(paneable)
   // An open find bar's dim text sits on the band, and a compositor-scrolled first frame can reach
   // it before any script runs, so the band stays tinted for as long as find is open.
   const findOpen = useSession((s) => s.findOpen)

@@ -317,7 +317,7 @@ export function Chat({ onScrollbarWidth }: { onScrollbarWidth?: (w: number) => v
     const body = resumed
       ? 'No messages were saved yet. Continue below; the CLI still has its context.'
       : ephemeral
-        ? 'A quick, unsaved chat. Nothing is written to disk.'
+        ? "A quick chat that isn't saved."
         : isDirectoryless
           ? 'Type a message below to begin. Not tied to a project folder.'
           : 'Type a message below to begin. Claude runs in this directory.'
@@ -339,7 +339,7 @@ export function Chat({ onScrollbarWidth }: { onScrollbarWidth?: (w: number) => v
             <p className="text-xs leading-relaxed text-faint">
               {familyWord}
               {efforts.length ? ' at high effort' : ', which takes no effort level'}. Claude{' '}
-              {QUICK_PERMISSION_PHRASE[modeChoice] ?? 'uses your default permissions'}, with a limited tool set.
+              {QUICK_PERMISSION_PHRASE[modeChoice] ?? 'uses your default permissions'}, with read‑only file tools.
             </p>
           )}
         </div>

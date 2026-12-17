@@ -10,7 +10,7 @@ import {
   type ReactNode,
   type RefObject
 } from 'react'
-import { browserTabOf, surfaceKindOf, useActive, useSession, viewedTabOf, EMPTY_PENDING, selectPaneOpen } from '../store'
+import { browserTabOf, surfaceKindOf, useActive, useSession, viewedTabOf, EMPTY_PENDING, paneable, selectPaneOpen } from '../store'
 import { Chat } from './Chat'
 import { Composer } from './Composer'
 import { ChangedFiles } from './ChangedFiles'
@@ -114,8 +114,9 @@ export function Stage({
   const [focusInSecondary, setFocusInSecondary] = useState(false)
 
   const paneOpen = useActive(selectPaneOpen)
+  const canPane = useActive(paneable)
   const surfacePaneFull = useActive((s) => !!s?.surfacePaneFull)
-  const kind = cwd && paneOpen ? 'surfaces' : null
+  const kind = canPane && paneOpen ? 'surfaces' : null
   const full = surfacePaneFull
   const state: PaneState = !kind ? 'collapsed' : wide && !full ? 'half' : 'full'
   useEffect(() => {
@@ -155,7 +156,8 @@ export function Stage({
       browser: !hasBrowser ? 'none' : onBrowser ? 'shown' : 'hidden',
       pane: !kind || !wide ? 'none' : state === 'full' ? 'full' : 'split',
       surface: kind === 'surfaces' ? (activeKind ?? 'picker') : 'none',
-      canPane: !!cwd,
+      canPane,
+      canSide: !!cwd,
       close: kind !== 'surfaces' || !focusInSecondary ? 'session' : activeKind ? 'tab' : 'none',
       external: onBrowser
         ? { kind: 'browser', enabled: !externalBlocked }
@@ -174,7 +176,7 @@ export function Stage({
       back: ((shown === 'preview' && !!filePath && isMarkdown(filePath)) || fileKind === 'doc') && hasBack && focusInSecondary,
       zoom: fileKind === 'image' && shown !== 'source' ? 'image' : fileKind === 'doc' && fileStatus === 'binary' ? (office && !converted && !wordPages ? 'text' : 'doc') : 'none'
     })
-  }, [hasBrowser, onBrowser, onDiff, onTree, diffOpenable, filePath, fileStatus, shown, kind, wide, state, externalBlocked, cwd, activeKind, focusInSecondary, hasBack, fileKind, office, wordPages, converted])
+  }, [hasBrowser, onBrowser, onDiff, onTree, diffOpenable, filePath, fileStatus, shown, kind, wide, state, externalBlocked, cwd, canPane, activeKind, focusInSecondary, hasBack, fileKind, office, wordPages, converted])
 
   const pane = useMemo<PaneApi>(
     () => ({

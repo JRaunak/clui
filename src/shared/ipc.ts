@@ -766,8 +766,10 @@ export interface MenuState {
   pane: 'none' | 'split' | 'full'
   /** The pane's active kind while it shows, 'picker' with no tab active. */
   surface: PaneKind | 'picker' | 'none'
-  /** The active session has a cwd, so it has files to open and a pane to show them in. */
+  /** The active session has files to open and a pane to show them in. */
   canPane: boolean
+  /** The active session has a cwd, so ⌘/ can fork it or say why it can't. */
+  canSide: boolean
   /** What ⌘W closes, as far as the renderer's focus tells. Main overrides it while a native page has focus. */
   close: 'session' | 'tab' | 'none'
   /** The active surface's Open externally target, and whether it can open now. */

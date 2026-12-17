@@ -136,17 +136,16 @@ equal((await call({ path: path(b1.url), token: b1.token, body: list })).status, 
     equal(r, unavailable, `change_read: ${what} is unavailable`)
   }
 
-  equal(JSON.stringify(srv.tools('h1')), JSON.stringify([CHANGE_READ]), 'change_read: tools/list is exactly change_read')
   equal(JSON.stringify(CHANGE_READ).length, 433, 'change_read: the schema JSON length, recorded')
   const unknown = await srv.call('h1', 'change_list', {})
   ok(unknown.isError === true && unknown.content[0].type === 'text' && unknown.content[0].text === 'Unknown tool change_list.', 'change_read: an unknown tool')
 
-  refs.track('h1', { quick: false, sessionId: null })
+  refs.track('h1', { sessionId: null })
   const draft = refs.mint('h1', loc())!
   ok(/^chg_[0-9a-f]{32}$/.test(draft), 'mint: chg_ and 128 random bits')
   equal(refs.mint('h1', loc({ text: 'other bytes' })), draft, 'mint: the same selection mints the same ref')
   ok(refs.mint('h1', loc({ rows: { start: 1, end: 1 } })) !== draft, 'mint: another selection mints another')
-  refs.track('h2', { quick: false, sessionId: null })
+  refs.track('h2', { sessionId: null })
   ok(refs.mint('h2', loc()) !== draft, 'mint: the same selection on another handle is another random ref')
   equal(refs.mint('nobody', loc()), null, 'mint: an untracked handle mints nothing')
 
@@ -176,9 +175,9 @@ equal((await call({ path: path(b1.url), token: b1.token, body: list })).status, 
   refs.bind('h1', 'S1')
   ok(refs.resolve('h1', draft)?.packetId === 'pkt-1', 'bind: the handle-keyed grant moves to the session id')
   refs.dispose('h1')
-  refs.track('h3', { quick: false, sessionId: 'S1' })
+  refs.track('h3', { sessionId: 'S1' })
   equal(refs.resolve('h3', draft)?.text, 'l3', 'resume: a bound grant resolves for the resumed session in this launch')
-  refs.track('f1', { quick: false, sessionId: null, forkOf: 'S1' })
+  refs.track('f1', { sessionId: null, forkOf: 'S1' })
   const late = refs.mint('h3', loc({ hunkId: hex('d') }))!
   refs.activate('h3', 'pkt-2', [late])
   ok(!!refs.resolve('f1', draft) && !refs.resolve('f1', late), 'fork: inherits the grant from before track, not one activated after')
@@ -188,44 +187,29 @@ equal((await call({ path: path(b1.url), token: b1.token, body: list })).status, 
   await miss('h3', { ref: draft }, 'a deleted session')
   ok(!!refs.resolve('f1', draft), "delete: the fork's ownership survives the source's deletion")
 
-  refs.track('u1', { quick: false, sessionId: null })
+  refs.track('u1', { sessionId: null })
   const unbound = refs.mint('u1', loc())!
   refs.activate('u1', 'pkt-3', [unbound])
   refs.dispose('u1')
   await miss('u1', { ref: unbound }, 'an unbound grant after exit')
-  refs.track('u2', { quick: false, sessionId: null })
+  refs.track('u2', { sessionId: null })
   ok(!refs.resolve('u2', unbound), 'dispose: an unbound grant leaves no owner behind')
 
-  refs.track('q1', { quick: true, sessionId: null })
-  const quick = refs.mint('q1', loc())!
-  refs.activate('q1', 'pkt-4', [quick])
-  refs.bind('q1', 'Q1')
-  equal(refs.resolve('q1', quick)?.text, 'l3', 'quick: resolves while live')
-  refs.dispose('q1')
-  await miss('q1', { ref: quick }, 'a Quick ref after exit')
-  refs.track('q2', { quick: false, sessionId: 'Q1' })
-  ok(!refs.resolve('q2', quick), 'quick: never bound, so nothing resumes it')
-
-  refs.track('d1', { quick: false, sessionId: null })
+  refs.track('d1', { sessionId: null })
   refs.setAvailable('d1', false)
   const denied = refs.mint('d1', loc())!
   equal(refs.check('d1', denied), 'denied', 'check: denied once init lacks the tool')
   ok(refs.available('d1') === false && refs.available('h2') === null, 'available: false from init, null before it')
 
-  refs.track('e1', { quick: false, sessionId: null })
+  refs.track('e1', { sessionId: null })
   const first = refs.mint('e1', loc({ hunkId: hex('0') }))!
   for (let i = 1; i <= 256; i++) refs.mint('e1', loc({ rows: { start: i, end: i } }))
   equal(refs.check('e1', first), 'missing', 'drafts: the 257th evicts the oldest')
-  refs.track('q3', { quick: true, sessionId: null })
-  const qs = Array.from({ length: 257 }, (_, i) => refs.mint('q3', loc({ rows: { start: i + 1, end: i + 1 } }))!)
-  refs.activate('q3', 'pkt-5', qs)
-  ok(!refs.resolve('q3', qs[0]) && !!refs.resolve('q3', qs[1]) && !!refs.resolve('q3', qs[256]), 'quick: 256 grants, the oldest evicted')
-  await miss('q3', { ref: qs[0] }, 'an evicted ref')
 
   equal(new Set(misses).size, 1, 'change_read: every unavailable reply is the same bytes')
 
   // A rolling 60 s window of 128 KiB per handle; nothing but time frees it.
-  refs.track('b1', { quick: false, sessionId: null })
+  refs.track('b1', { sessionId: null })
   const big = Array.from({ length: 5 }, (_, i) => refs.mint('b1', loc({ hunkId: hex(String(i)), text: 'x'.repeat(32 * 1024), bytes: 32 * 1024 }))!)
   refs.activate('b1', 'pkt-6', big)
   for (const [i, ref] of big.slice(0, 4).entries()) {
@@ -255,7 +239,7 @@ equal((await call({ path: path(b1.url), token: b1.token, body: list })).status, 
   const hex = (n: number): string => n.toString(16).padStart(32, '0')
   const big = 'x'.repeat(32 * 1024)
   const refs = new ChangeRefs(() => 0)
-  refs.track('g1', { quick: false, sessionId: 'sess-g' })
+  refs.track('g1', { sessionId: 'sess-g' })
   const sent: string[] = []
   for (let i = 0; i < 520; i++) {
     const ref = refs.mint('g1', { path: '/w/a.ts', label: 'a.ts', segmentId: hex(i), revision: hex(i), hunkId: hex(i), side: 'diff', text: big, bytes: big.length })!
@@ -287,14 +271,7 @@ equal((await call({ path: path(b1.url), token: b1.token, body: list })).status, 
   const said = (r: { content: { type: string; text?: string }[]; isError?: boolean }): string => (r.content[0] as { text: string }).text
   const open = (args: Record<string, unknown>, h = 'p1') => srv.call(h, 'surface_open', args)
 
-  equal(JSON.stringify(srv.tools('p1')), JSON.stringify([CHANGE_READ]), 'presentation: off by default, change_read only')
-  const off = JSON.stringify(await srv.call('p1', 'surface_open', { path: 'a.ts' }))
-  equal(off, JSON.stringify({ content: [{ type: 'text', text: 'Unknown tool surface_open.' }], isError: true }), 'presentation: a disabled tool answers as an unknown one')
-  equal(off.replace('surface_open', 'surface_nope'), JSON.stringify(await srv.call('p1', 'surface_nope', {})), 'presentation: byte for byte')
-  equal(sent.length, 0, 'presentation: a disabled call never reaches the renderer')
-  for (const h of ['p1', 'p2', 'gone', 'nob']) srv.setPresentation(h, true)
-  equal(JSON.stringify(srv.tools('p1')), JSON.stringify([CHANGE_READ, SURFACE_STATE, SURFACE_OPEN]), 'presentation: on adds the pair')
-  equal(JSON.stringify(srv.tools('q1')), JSON.stringify([CHANGE_READ]), 'presentation: per handle (a Quick handle is never turned on)')
+  equal(JSON.stringify(srv.tools('p1')), JSON.stringify([CHANGE_READ, SURFACE_STATE, SURFACE_OPEN]), 'presentation: change_read and the pair')
   equal(
     srv.tools('p1').map((t) => `${t.name}=${JSON.stringify((t as { _meta?: unknown })._meta)}`).join(' '),
     'change_read=undefined surface_state={"anthropic/searchHint":"pane state what is open"} surface_open={"anthropic/searchHint":"show open display file diff pane"}',
@@ -566,10 +543,6 @@ equal((await call({ path: path(b1.url), token: b1.token, body: list })).status, 
   equal(said(await srv.call('p1', 'surface_state', {})), 'This session is no longer open in Clui.', 'state: a session the renderer no longer has')
   answer = () => ({ ok: true, value: { pane: 'closed', width: 'wide', session: 'background', tabs: [], omitted: 0 } })
   equal(said(await srv.call('p1', 'surface_state', {})), 'Pane: closed, session background · active: none', 'state: a closed pane has no width')
-
-  srv.revoke('p1')
-  equal(JSON.stringify(srv.tools('p1')), JSON.stringify([CHANGE_READ]), 'revoke: clears presentation')
-  ok(said(await srv.call('p1', 'surface_state', {})) === 'Unknown tool surface_state.', 'revoke: and the pair answers as unknown')
 
   equal(clean('a\u0000b\u001bc\u009bd\u202ee\u2066f\u2028g'), 'abcdefg', 'clean: C0, C1, bidi and line separators go')
   equal([...clean('x'.repeat(200))].length, 120, 'clean: capped at 120')

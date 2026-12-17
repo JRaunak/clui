@@ -18,7 +18,7 @@
  * safety guarantee against hijacking typing.
  */
 import { useEffect } from 'react'
-import { activeSlice, anyTabIn, browserTabOf, sideFor, surfaceKindOf, useSession } from '../store'
+import { activeSlice, anyTabIn, browserTabOf, paneable, sideFor, surfaceKindOf, useSession } from '../store'
 import { closeTab } from '../components/surfaces/SurfaceTabs'
 import { point } from '../components/surfaces/PointButton'
 import { OPEN_FILE_EVENT, type PaletteMode } from '../components/CommandPalette'
@@ -102,7 +102,7 @@ export function useKeyboardShortcuts(opts: {
 
   useEffect(() => {
     const openFile = (): void => {
-      if (activeSlice(useSession.getState())?.cwd) onOpenPalette('file')
+      if (paneable(activeSlice(useSession.getState()))) onOpenPalette('file')
     }
     window.addEventListener(OPEN_FILE_EVENT, openFile)
     // A hidden page can't keep focus, so a menu key pressed in it hands focus to the composer.
@@ -195,7 +195,7 @@ export function useKeyboardShortcuts(opts: {
           break
         // ⌥⌘0 is a click on the pane toggle: the same target, picker and subagent rules.
         case 'pane-toggle':
-          if (!activeSlice(store)?.cwd) break
+          if (!paneable(activeSlice(store))) break
           store.togglePane()
           leavePage(page)
           break

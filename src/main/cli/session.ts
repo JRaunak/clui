@@ -176,10 +176,10 @@ export function parseUsage(raw: unknown): SessionUsage | null {
 
 /**
  * Tools withheld from a Quick (ephemeral) session via `--disallowedTools`: sub-agent
- * orchestration, workflows, cron, worktrees, and plan mode. Read/Edit/Write/Bash/WebFetch/
- * Skill/ToolSearch/NotebookEdit/ReportFindings stay available, so a quick chat can still read
- * and edit. Task-tracking tools (TaskCreate/…) are governed by enableTaskTools, not this list.
- * Names verified live on CLI 2.1.310.
+ * orchestration, workflows, cron, worktrees, plan mode, and the file-edit tools.
+ * Read/Bash/WebFetch/Skill/ToolSearch/ReportFindings stay available. Task-tracking tools
+ * (TaskCreate/…) are governed by enableTaskTools, not this list.
+ * Names verified live on CLI 2.1.351, which ships no MultiEdit.
  */
 const EPHEMERAL_DISALLOWED_TOOLS = [
   'Task',
@@ -196,7 +196,10 @@ const EPHEMERAL_DISALLOWED_TOOLS = [
   'EnterWorktree',
   'ExitWorktree',
   'EnterPlanMode',
-  'ExitPlanMode'
+  'ExitPlanMode',
+  'Edit',
+  'Write',
+  'NotebookEdit'
 ]
 
 /** Bounded wait for the initialize ACK. The first launch is cold (Bedrock auth + model-list

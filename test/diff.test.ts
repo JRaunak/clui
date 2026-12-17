@@ -249,7 +249,7 @@ const source = (l: ChangeLedger, disk: string | null = null): DiffSource => ({
 
   // A ref minted before the segment extends still reads the bytes the user saw.
   const refs = new ChangeRefs()
-  refs.track('h', { quick: false, sessionId: 'S' })
+  refs.track('h', { sessionId: 'S' })
   const before = r.ok ? r.sel : null
   const ref = refs.mint('h', { path: '/m.ts', label: 'm.ts', segmentId: seg.id, revision: seg.revision, hunkId: seg.groups[0][0].id, side: 'before', rows: { start: 3, end: 3 }, old: before!.old, text: before!.text, bytes: before!.bytes })!
   refs.activate('h', 'p', [ref])

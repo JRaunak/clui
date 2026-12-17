@@ -1356,6 +1356,8 @@ export const EMPTY_PENDING: PendingPermission[] = []
 
 /** The session's pane is open, at half or full. */
 export const selectPaneOpen = (s: PerSessionState | null): boolean => !!s?.paneOpen
+/** The session has a pane to show its files in. Quick has none. */
+export const paneable = (s: PerSessionState | null): boolean => !!s?.cwd && !s.ephemeral
 export const EMPTY_TABS: TabState[] = []
 
 /** The tab whose page the pane shows. */

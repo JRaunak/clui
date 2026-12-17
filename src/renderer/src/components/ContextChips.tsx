@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { CAP_NOTE, type DraftReference, type DraftVisual, type RefInput, type ReferenceInvalidation } from '../../../shared/context'
 import { surfaceIdOf } from '../../../shared/surfaces'
-import { placement, refsOf, useActive, useSession, type AddRefResult, type RefTarget } from '../store'
+import { paneable, placement, refsOf, useActive, useSession, type AddRefResult, type RefTarget } from '../store'
 import { openFileAt } from '../lib/openLink'
 import { viaOf, type Via } from '../lib/motion'
 import { addedText, baseOf, BUDGET_NOTE, canReopen, noticeLead, removedText, spokenRef } from '../lib/refCopy'
@@ -163,6 +163,7 @@ export function ContextChips({
 }): JSX.Element | null {
   const cwd = useActive((s) => s?.cwd ?? null)
   const changes = useActive((s) => s?.changes)
+  const pane = useActive(paneable)
   const removeRef = useSession((s) => s.removeRef)
   const moveRef = useSession((s) => s.moveRef)
   const announce = useSession((s) => s.announceRefs)
@@ -201,7 +202,7 @@ export function ContextChips({
     return notedChip(refChip(d.ref, i + 1, cwd, thumb, (d.ref.kind === 'file' || d.ref.kind === 'change') && (names.get(baseOf(d.ref.path)) ?? 0) > 1), d.ref.note)
   })
   // A change to a file no longer in the session's changes has nothing to show: the Diff tab would show another file.
-  const openable = ({ ref: r }: DraftReference): boolean => (r.kind === 'change' ? !!changes?.some((c) => c.path === r.path) : r.kind !== 'path')
+  const openable = ({ ref: r }: DraftReference): boolean => pane && (r.kind === 'change' ? !!changes?.some((c) => c.path === r.path) : r.kind !== 'path')
   const keys = [...views.map((v) => v.key), ...attachments.map((a) => a.view.key)]
   const current = active && keys.includes(active) ? active : keys[0]
   const signature = keys.join('\0')
@@ -421,7 +422,7 @@ export function ContextChips({
         </div>
       )}
       <span id={refHint} hidden>
-        Enter opens. Space shows a preview. Delete removes. Option and arrow keys reorder.
+        {pane ? 'Enter opens. ' : ''}Space shows a preview. Delete removes. Option and arrow keys reorder.
       </span>
       <span id={pathHint} hidden>
         Delete removes. Option and arrow keys reorder.

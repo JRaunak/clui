@@ -12,7 +12,7 @@
  * Esc closes (via the shared escape-stack so a palette over a modal closes the palette first).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { cleanError, useSession, activeSlice, canFork, selectPaneOpen, sideFor, useActive, EMPTY_CHANGES, EMPTY_SURFACES } from '../store'
+import { cleanError, useSession, activeSlice, canFork, paneable, selectPaneOpen, sideFor, useActive, EMPTY_CHANGES, EMPTY_SURFACES } from '../store'
 import { SIDE_REFUSAL } from '../lib/side'
 import { useEscape } from '../lib/useEscape'
 import { applyTheme } from '../lib/theme'
@@ -228,13 +228,19 @@ export function CommandPalette({
     // Commands (always available; the only items in command mode)
     const activeId = store.activeHandleId
     const slice = activeSlice(store)
-    const paneCommands = (cwd: string): PaletteItem[] => {
-      const n = slice?.changes.length ?? 0
-      const shown = selectPaneOpen(slice)
-      const item = (key: string, label: string, hint: string, icon: PaletteItem['icon'], run: PaletteItem['run']): PaletteItem => ({ key: `cmd:${key}`, kind: 'command', label, hint, icon, recency: 0, run })
+    const item = (key: string, label: string, hint: string, icon: PaletteItem['icon'], run: PaletteItem['run']): PaletteItem => ({ key: `cmd:${key}`, kind: 'command', label, hint, icon, recency: 0, run })
+    const sideCommand = (cwd: string): PaletteItem => {
       const sideOpen = !!activeId && !!sideFor(store, activeId)
       const refused = sideOpen ? null : canFork(slice)
       const sideUnavailable = refused ? SIDE_REFUSAL[refused] : undefined
+      return {
+        ...item('side', sideOpen ? 'Show side chat' : 'Ask a side question', sideUnavailable ?? '⌘/', IconSideChat, (via) => runPaneItem('side', cwd, via === 'keyboard')),
+        ...(sideUnavailable && refused !== 'stopped' ? { unavailable: sideUnavailable } : {})
+      }
+    }
+    const paneCommands = (cwd: string): PaletteItem[] => {
+      const n = slice?.changes.length ?? 0
+      const shown = selectPaneOpen(slice)
       return [
         {
           ...item('open-file', 'Open file…', '⌘P', IconSearch, () => {
@@ -245,10 +251,7 @@ export function CommandPalette({
           stay: true
         },
         item('tree', 'Show file tree', cwd.slice(cwd.lastIndexOf('/') + 1) || cwd, IconFolder, () => runPaneItem('tree', cwd)),
-        {
-          ...item('side', sideOpen ? 'Show side chat' : 'Ask a side question', sideUnavailable ?? '⌘/', IconSideChat, (via) => runPaneItem('side', cwd, via === 'keyboard')),
-          ...(sideUnavailable && refused !== 'stopped' ? { unavailable: sideUnavailable } : {})
-        },
+        sideCommand(cwd),
         ...(n > 0 ? [item('changes', 'Show Claude changes', fileCount(n), IconDiff, () => runPaneItem('changes', cwd))] : []),
         ...(slice?.browser ? [item('browser', 'Show browser', '⇧⌘B', IconAgentBrowser, () => void store.revealBrowser(null))] : []),
         ...(slice && hasAgents(slice)
@@ -320,7 +323,7 @@ export function CommandPalette({
         recency: 0,
         run: onToggleSidebar
       },
-      ...(slice?.cwd ? paneCommands(slice.cwd) : []),
+      ...(!slice?.cwd ? [] : paneable(slice) ? paneCommands(slice.cwd) : [sideCommand(slice.cwd)]),
       ...(activeId
         ? [
             {
