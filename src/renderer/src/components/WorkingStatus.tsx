@@ -13,7 +13,8 @@ import { randomWorkingVerb } from '../lib/workingVerbs'
 import { fmtTokens } from '../lib/formatTokens'
 import { formatElapsed } from '../lib/turnEnd'
 
-/** A minute with no byte is past even a very large context's first-byte latency on Bedrock. */
+/** The CLI itself waits 5 minutes for a first byte before it retries; a minute of that silence is worth saying. A
+ *  resumed very large context can legitimately take this long, which the hint's wording still describes truly. */
 const STALL_MS = 60_000
 
 export function WorkingStatus({ taskMerged = false, afterPrompt = false }: { taskMerged?: boolean; afterPrompt?: boolean }): JSX.Element {
