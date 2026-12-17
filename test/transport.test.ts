@@ -535,3 +535,60 @@ reset()
   equal(JSON.stringify(last()), '{"behavior":"deny","message":"no"}', 'verdict: a deny carries only its message')
   m.stopAll()
 }
+
+// Corrupt ~/.claude.json, as 2.1.351 reports it before init: one typed fault, none of its stderr, no generic failed turn.
+{
+  const RESTORE = 'CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP'
+  equal(childEnv({}, { [RESTORE]: '1' })[RESTORE], undefined, "env: a shell's restore value never restores")
+  equal(childEnv({ restoreConfig: true }, {})[RESTORE], '1', 'env: the launch that asks restores')
+  const path = '/tmp/cfg/.claude.json'
+  const report = [
+    '',
+    `Claude configuration file at ${path} is corrupted: JSON Parse error: Property name must be a string literal`,
+    'The corrupted file has been backed up to: /tmp/cfg/backups/.claude.json.corrupted.1',
+    'A backup file exists at: /tmp/cfg/backups/.claude.json.backup.1',
+    'You can manually restore it by running: cp -f "/tmp/cfg/backups/.claude.json.backup.1" "/tmp/cfg/.claude.json"',
+    '',
+    `Configuration error in ${path}: JSON Parse error: Property name must be a string literal`,
+    ''
+  ].join('\n')
+  const result = (backup: boolean): string =>
+    JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0, errors: [`Configuration error in ${path}`], startup_failure_reason: 'config_file_invalid', invalid_config_file: { path, is_global: true, backup_searched: true, ...(backup ? { backup_path: '/tmp/cfg/backups/.claude.json.backup.1' } : {}) } }) + '\n'
+  for (const backup of [true, false]) {
+    reset()
+    const s = mk()
+    const events: any[] = []
+    s.on('event', (e) => events.push(e))
+    s.start()
+    const c = spawns()[0]
+    equal(c.spawnopts.env[RESTORE], undefined, 'config: a plain launch does not restore')
+    c.stderr.emit('data', report)
+    c.stdout.emit('data', result(backup))
+    c.emit('close', 1)
+    equal(JSON.stringify(events.filter((e) => e.type !== 'mod-status-reset').map((e) => e.type)), '["config-corrupt","process-exit"]', `config: only the fault and the exit (backup ${backup})`)
+    equal(JSON.stringify(events[0]), JSON.stringify({ type: 'config-corrupt', path, backup }), `config: the fault names the path and whether a backup exists (backup ${backup})`)
+  }
+
+  // The restore run prints the same report, restores, then handshakes; nothing it printed is an error.
+  reset()
+  const s = mk({ restoreConfig: true })
+  const events: any[] = []
+  s.on('event', (e) => events.push(e))
+  s.start()
+  const c1 = spawns()[0]
+  equal(c1.spawnopts.env[RESTORE], '1', 'config: the restore launch carries the variable')
+  ok(!('restoreConfig' in s.options()), 'config: a side fork cloned from options() does not restore')
+  c1.stderr.emit('data', `Claude configuration file at ${path} is corrupted: JSON Parse error\nThe corrupted file has already been backed up.\n`)
+  ackInit(c1)
+  c1.stderr.emit('data', `Restored ${path} from /tmp/cfg/backups/.claude.json.backup.1. Changes made since that backup are lost.\n`)
+  ok(!events.some((e) => e.type === 'error'), 'config: the restore run reports no error')
+  s.setEffort('max')
+  await tick()
+  respond(c1, 'apply_flag_settings', 'error')
+  await tick()
+  c1.emit('close', 0)
+  await tick()
+  equal(spawns()[1].spawnopts.env[RESTORE], undefined, 'config: a later respawn does not restore again')
+  ok(!events.some((e) => e.type === 'config-corrupt'), 'config: a restore that handshook is no fault')
+  s.stop()
+}

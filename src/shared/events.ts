@@ -511,6 +511,9 @@ export type DomainEvent =
   /** The CLI is retrying a failed API request (`system/api_retry`). `status` is null for a
    *  connection error with no HTTP response. */
   | { type: 'api-retry'; attempt: number; maxRetries: number; delayMs: number; status: number | null }
+  /** The CLI couldn't parse its global config before init, so this process is about to exit. `backup` is false when the
+   *  CLI found no backup to restore from. */
+  | { type: 'config-corrupt'; path: string; backup: boolean }
   /** The underlying CLI process exited. */
   | { type: 'process-exit'; code: number | null }
   /** A user's own Claude Code plugin writing to the UI (`system/ui_status|ui_toast|ui_log`).

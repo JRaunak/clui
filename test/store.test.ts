@@ -2449,3 +2449,55 @@ const partials = (env: any): any[] =>
   ok(cur().ranAuto, 'ranAuto: an accepted live switch to auto counts')
   delete replies.setPermissionMode
 }
+
+// A corrupt ~/.claude.json: one error strip with the restore action, never the in-chat error, then the restore run's outcome.
+{
+  const path = '/tmp/cfg/.claude.json'
+  const fault = { type: 'config-corrupt', path, backup: true } as const
+  const launch = { cwd: '/tmp/w', permissionMode: 'default' as const }
+  reset({ model: null, sessionId: null, lastError: null, launch })
+  st().applyEvent('h1', fault)
+  const first = st().notice
+  ok(first?.tone === 'error' && first.config === true && first.action?.label === 'Restore from backup and retry' && cur().lastError === null, 'config: a fresh launch gets the strip with the restore action')
+  ok(first?.message.startsWith(`Claude's config file at ${path} is corrupted, so sessions can't start. Claude keeps a backup.`), 'config: the strip states the fault and that a backup exists')
+  st().applyEvent('h1', { type: 'process-exit', code: 1 })
+  ok(!st().sessions.h1 && st().notice === first, 'config: the dropped fresh slice leaves the strip up')
+  useSession.setState({ sessions: { h1: slice({ model: null, sessionId: 'sess-2', launch: { cwd: '/tmp/w', resumeSessionId: 'sess-2' } }) } })
+  st().applyEvent('h1', fault)
+  ok(st().notice === first && cur().lastError === null, 'config: a second failing launch neither stacks nor reports in-chat')
+
+  reset({ model: null, sessionId: 'sess-1', lastError: null, launch: { cwd: '/tmp/w', resumeSessionId: 'sess-1' } })
+  st().applyEvent('h1', { ...fault, backup: false })
+  ok(!st().notice?.action && st().notice?.message.includes('No backup of it was found. Move the file aside or repair it, then start a new session.'), 'config: with no backup there is nothing to restore')
+
+  // The click relaunches the same way with the restore asked for, under a restoring status.
+  replies.getSettings = () => ({ values: { permissionMode: 'default', model: 'm', effort: 'high', quickPermissionMode: 'default' } })
+  replies.listModels = () => ({ ids: [] })
+  replies.startSession = () => ({ handleId: 'h9', browser: false, surfaces: { status: 'none' }, disabled: [], autoCompactWindow: 'auto' })
+  reset({ model: null, sessionId: null, launch })
+  st().applyEvent('h1', fault)
+  st().notice!.action!.run()
+  ok(st().notice?.untilInit === true && st().notice?.tone === 'info' && st().notice?.message === `Restoring ${path} from its backup…`, 'config: the click shows the restoring status')
+  await new Promise((r) => setTimeout(r, 0))
+  const asked = calls.find((c) => c.name === 'startSession')?.args[0] as any
+  ok(asked?.restoreConfig === true && asked.cwd === '/tmp/w' && !('restoring' in asked), 'config: the relaunch asks main to restore, once')
+  delete replies.getSettings
+  delete replies.listModels
+  delete replies.startSession
+
+  const restoring = { ...launch, restoring: path }
+  reset({ model: null, sessionId: null, launch: restoring })
+  useSession.setState({ notice: { message: 'Restoring…', tone: 'info', untilInit: true, config: true } })
+  st().applyEvent('h1', { type: 'session-ready' })
+  ok(st().notice === null && cur().statusAnnounce.startsWith(`Restored ${path} from its backup.`) && cur().launch === null, 'config: the handshake clears the status and announces the restore')
+
+  reset({ model: null, sessionId: null, launch: restoring })
+  useSession.setState({ notice: { message: 'Restoring…', tone: 'info', untilInit: true, config: true } })
+  st().applyEvent('h1', fault)
+  ok(st().notice?.tone === 'error' && !st().notice?.action && st().notice?.message.startsWith(`Restoring from the backup didn't fix ${path}, so sessions still can't start.`), 'config: a restore run that reports it again offers no retry')
+
+  reset({ model: null, sessionId: null, launch: restoring })
+  useSession.setState({ notice: { message: 'Restoring…', tone: 'info', untilInit: true, config: true } })
+  st().applyEvent('h1', { type: 'process-exit', code: 1 })
+  ok(st().notice?.tone === 'error' && st().notice?.message.startsWith("Restoring from the backup didn't fix"), 'config: a restore run that dies before its handshake failed too')
+}

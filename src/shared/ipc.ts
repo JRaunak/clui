@@ -65,6 +65,8 @@ export interface StartSessionOptions {
   name?: string
   /** Quick chat: spawn with `--no-session-persistence` so no transcript hits disk. */
   ephemeral?: boolean
+  /** Restore ~/.claude.json from the CLI's backup on this launch only. Only the user's click sets it. */
+  restoreConfig?: boolean
 }
 
 /** Permission-mode choices selectable per session. Aliased to the settings union so the

@@ -821,7 +821,8 @@ function registerIpc(): void {
       permissionMode: modeToFlag(opts.permissionMode ?? settings.permissionMode),
       appendSystemPrompt: systemAppend({ quick: !!opts.ephemeral, additional: settings.additionalInstructions }) ?? undefined,
       cluiMcp: { config: JSON.stringify({ mcpServers: servers }), allow },
-      mcpConfigPath: process.env.CLUI_TEST_MCP_CONFIG
+      mcpConfigPath: process.env.CLUI_TEST_MCP_CONFIG,
+      restoreConfig: opts.restoreConfig === true
     })
     changeRefs.track(handleId, { quick: !!opts.ephemeral, sessionId: opts.fork ? null : (opts.resumeSessionId ?? null), ...(opts.fork && opts.resumeSessionId ? { forkOf: opts.resumeSessionId } : {}) })
     trackSession(handleId, { quick: !!opts.ephemeral, sessionId: opts.fork ? null : (opts.resumeSessionId ?? null), seed: opts.fork ? saved : null })

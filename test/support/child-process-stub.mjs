@@ -23,9 +23,10 @@ class FakeStdin extends EventEmitter {
 }
 
 class FakeChild extends EventEmitter {
-  constructor(args) {
+  constructor(args, opts) {
     super()
     this.spawnargs = args
+    this.spawnopts = opts
     this.stdin = new FakeStdin()
     this.stdout = Object.assign(new EventEmitter(), { setEncoding() {} })
     this.stderr = Object.assign(new EventEmitter(), { setEncoding() {} })
@@ -37,8 +38,8 @@ class FakeChild extends EventEmitter {
   }
 }
 
-export function spawn(_cmd, args) {
-  const c = new FakeChild(args)
+export function spawn(_cmd, args, opts) {
+  const c = new FakeChild(args, opts)
   ;(globalThis.__spawns__ = globalThis.__spawns__ || []).push(c)
   return c
 }

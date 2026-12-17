@@ -44,6 +44,17 @@ function rewriteConfigNotice(text: string): string | undefined {
   return undefined
 }
 
+type ConfigFault = { path: string; backup: boolean }
+
+/** The startup result the CLI writes when it can't parse ~/.claude.json (2.1.351). `backup_path` is absent when it found
+ *  no backup; a backup that is corrupt too still names it. */
+function configFault(raw: unknown): ConfigFault | null {
+  const r = raw as { startup_failure_reason?: unknown; invalid_config_file?: { path?: unknown; backup_path?: unknown } } | null
+  const path = r?.invalid_config_file?.path
+  if (r?.startup_failure_reason !== 'config_file_invalid' || typeof path !== 'string') return null
+  return { path, backup: typeof r.invalid_config_file?.backup_path === 'string' }
+}
+
 export interface ClaudeSessionOptions {
   cliPath: string
   cwd: string
@@ -98,18 +109,25 @@ export interface ClaudeSessionOptions {
   /** Side-chat fork: no transcript, and `hook` runs as a PreToolUse hook on every tool call. Unlike `ephemeral`
    *  it keeps the launch's tool set, which the prompt cache depends on. */
   side?: { hook: string }
+  /** The user asked to restore ~/.claude.json from the CLI's backup: only the first spawn gets the variable, and
+   *  it never enters `opts`, so a respawn or a side fork cloned from `options()` doesn't restore again. */
+  restoreConfig?: boolean
 }
 
 /**
  * The child's env. The task-tools default goes under process.env so an explicit shell value wins.
  * Runtime markers are stripped from the final merge so a Clui launched inside a Claude Code session
- * doesn't leak its own markers into the child.
+ * doesn't leak its own markers into the child. The restore variable is set only for the launch that asked,
+ * since the login shell's CLAUDE_CODE_ prefix would otherwise make a value exported there restore every launch.
  */
 export function childEnv(
-  opts: Pick<ClaudeSessionOptions, 'enableTaskTools' | 'env'>,
+  opts: Pick<ClaudeSessionOptions, 'enableTaskTools' | 'env' | 'restoreConfig'>,
   base: NodeJS.ProcessEnv = process.env
 ): Record<string, string | undefined> {
-  return stripRuntimeMarkers({ CLAUDE_CODE_ENABLE_TODO_TOOLS: opts.enableTaskTools ? '1' : '0', ...base, ...opts.env })
+  return {
+    ...stripRuntimeMarkers({ CLAUDE_CODE_ENABLE_TODO_TOOLS: opts.enableTaskTools ? '1' : '0', ...base, ...opts.env }),
+    CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP: opts.restoreConfig ? '1' : undefined
+  }
 }
 
 export declare interface ClaudeSession {
@@ -237,10 +255,14 @@ export class ClaudeSession extends EventEmitter {
 
   // Mutable so live changes (set_model) and respawns (effort) can update them.
   private opts: ClaudeSessionOptions
+  private readonly restoring: boolean
+  /** A corrupt ~/.claude.json reported before init, by this generation's stderr or its startup result. */
+  private fault: ConfigFault | null = null
 
-  constructor(opts: ClaudeSessionOptions) {
+  constructor({ restoreConfig, ...opts }: ClaudeSessionOptions) {
     super()
     this.opts = opts
+    this.restoring = !!restoreConfig
   }
 
   /** A plain resume keeps its id, and the CLI only reports it in the init that comes with turn 1. */
@@ -357,6 +379,7 @@ export class ClaudeSession extends EventEmitter {
     this.mapper = new EventMapper(this.opts.model)
     if (gen > 1) this.emitEvent({ type: 'mod-status-reset' })
     this.stderrBuf = ''
+    this.fault = null
     if (this.initTimer) {
       clearTimeout(this.initTimer)
       this.initTimer = null
@@ -383,7 +406,7 @@ export class ClaudeSession extends EventEmitter {
 
     const child = spawn(this.opts.cliPath, this.buildArgs(), {
       cwd: this.opts.cwd,
-      env: childEnv(this.opts),
+      env: childEnv({ ...this.opts, restoreConfig: gen === 1 && this.restoring }),
       stdio: ['pipe', 'pipe', 'pipe']
     })
     this.child = child
@@ -481,15 +504,25 @@ export class ClaudeSession extends EventEmitter {
     if (this.stderrBuf.trim()) this.classifyStderrLine(this.stderrBuf)
     this.stderrBuf = ''
     for (const raw of this.parser.flush()) {
+      if (this.takeFault(raw)) continue
       this.emitWire(raw)
       for (const ev of this.mapper.map(raw)) this.emitEvent(ev)
     }
+    if (this.fault) this.emitEvent({ type: 'config-corrupt', ...this.fault })
     this.emitEvent({ type: 'process-exit', code })
     this.emit('exit', code)
   }
 
+  /** The startup result stands in for the mapper's generic failed turn: teardown reports it as `config-corrupt`. */
+  private takeFault(raw: unknown): boolean {
+    const fault = this.initAcked ? null : configFault(raw)
+    if (fault) this.fault = fault
+    return !!fault
+  }
+
   private onStdout(chunk: string): void {
     for (const raw of this.parser.push(chunk)) {
+      if (this.takeFault(raw)) continue
       // In gated mode, intercept control-protocol envelopes (the mapper ignores
       // control_response) to drive the handshake before mapping to domain events.
       if (this.opts.gated) this.handleControlEnvelope(raw)
@@ -533,6 +566,14 @@ export class ClaudeSession extends EventEmitter {
     // error if it doesn't self-identify as a warning/info note.
     const text = raw.trim()
     if (!text) return
+    // The CLI explains a corrupt config over several lines, the manual cp included, and a restore run prints the
+    // same report before it restores. Before init all of it is the one fault, which the strip states.
+    if (!this.initAcked) {
+      const corrupt = /^Claude configuration file at (.+?) is corrupted\b/.exec(text)
+      if (corrupt) this.fault ??= { path: corrupt[1]!, backup: true }
+      if (this.fault) return
+    }
+    if (this.restoring && /^Restored .+ from .+\. Changes made since that backup are lost\.$/.test(text)) return
     if (/^(warning|warn|note|info)\b[:\s]/i.test(text)) return // benign diagnostic; drop
     // [claude-code:...] tags are machine diagnostics for SDK consumers, not user errors.
     if (/^\[claude-code:/i.test(text)) return
@@ -588,6 +629,7 @@ export class ClaudeSession extends EventEmitter {
     // Init handshake ACK: flush queued user messages once.
     if (ok && reqId === this.initRequestId && !this.initAcked) {
       this.initAcked = true
+      this.fault = null
       if (this.initTimer) {
         clearTimeout(this.initTimer)
         this.initTimer = null

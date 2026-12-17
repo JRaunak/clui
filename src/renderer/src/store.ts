@@ -61,7 +61,7 @@ import { clean, type Lines, type SurfaceCommand, type SurfaceReply, type Surface
 import { laysOut } from '../../shared/office'
 import { awaitFound } from './lib/pointedText'
 import { spokenLine, turnEndLine } from './lib/turnEnd'
-import { suffixes } from './lib/tree'
+import { suffixes, tilde } from './lib/tree'
 import { fileLike, noPreview, presentationOf } from './lib/presentation'
 import { isHtml } from '../../shared/html-view'
 import { colName, isDelimited, parseA1 } from '../../shared/sheets'
@@ -550,6 +550,8 @@ export interface PerSessionState {
   changeRead: boolean | null
   /** The DisabledConfig tokens the process launched without, so Configuration can tell a change it hasn't picked up. */
   launchedDisabled: string[]
+  /** How this process was launched, held until its handshake so a corrupt-config notice can launch it again the same way. */
+  launch: LaunchOpts | null
   /** The MCP servers from the latest init, with their connection status. Empty before the first one. */
   liveMcp: { name: string; status: string }[]
   /** The tools from the latest init. Empty before the first one. */
@@ -736,6 +738,8 @@ export interface Notice {
   untilInit?: true
   /** A launch condition the CLI reported once; it stays until dismissed. */
   advisory?: true
+  /** About a corrupt ~/.claude.json, so the other launches that fail on it don't replace it. */
+  config?: true
   /** The advisory an untilInit status covers, shown again when the status clears. */
   after?: Notice
 }
@@ -852,12 +856,13 @@ interface SessionStore {
   ) => Promise<void>
   /** Resume an on-disk session (loads history) and make it active. `hardTitle` (a sidecar
    *  rename or on-disk customTitle) is re-asserted as `-n` so the resumed session stays
-   *  peer-discoverable under that name; omit for a derived (first-message) title. */
+   *  peer-discoverable under that name; omit for a derived (first-message) title. `restoring`: see LaunchOpts. */
   resumeSession: (
     cwd: string,
     resumeSessionId: string,
     mode?: PermissionModeChoice,
-    hardTitle?: string
+    hardTitle?: string,
+    restoring?: string
   ) => Promise<string | null>
   /** Fork a session (live or dormant) → a NEW live branch carrying its context,
    *  original untouched (`--fork-session`). Fork-from-HEAD; never short-circuits to an
@@ -1994,6 +1999,7 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     referenceNotices: EMPTY_NOTICES,
     changeRead: null,
     launchedDisabled: EMPTY_STRINGS,
+    launch: null,
     liveMcp: [],
     initTools: EMPTY_STRINGS,
     apiProvider: null,
@@ -2064,25 +2070,25 @@ function probeAcw(set: (fn: (s: SessionStore) => Partial<SessionStore>) => void,
   )
 }
 
+interface LaunchOpts {
+  cwd: string
+  resumeSessionId?: string
+  fork?: boolean
+  permissionMode?: PermissionModeChoice
+  /** Explicit model/effort, outranking the Settings default. Only the test harness
+   *  passes these. The UI has no "start a session as X" control, it switches after. */
+  model?: ModelChoice
+  effort?: EffortChoice
+  /** Session title → `-n` at spawn (named-session dialog); not persisted. */
+  name?: string
+  /** Quick session: spawn with `--no-session-persistence` (no on-disk transcript). */
+  ephemeral?: boolean
+  /** The config path as shown, when this launch restores it from the CLI's backup. */
+  restoring?: string
+}
+
 /** Shared start/resume: seed a slice, spawn the process, wire it up. */
-async function beginSession(
-  get: () => SessionStore,
-  set: (fn: (s: SessionStore) => Partial<SessionStore>) => void,
-  opts: {
-    cwd: string
-    resumeSessionId?: string
-    fork?: boolean
-    permissionMode?: PermissionModeChoice
-    /** Explicit model/effort, outranking the Settings default. Only the test harness
-     *  passes these. The UI has no "start a session as X" control, it switches after. */
-    model?: ModelChoice
-    effort?: EffortChoice
-    /** Session title → `-n` at spawn (named-session dialog); not persisted. */
-    name?: string
-    /** Quick session: spawn with `--no-session-persistence` (no on-disk transcript). */
-    ephemeral?: boolean
-  }
-): Promise<string> {
+async function beginSession(get: () => SessionStore, set: (fn: (s: SessionStore) => Partial<SessionStore>) => void, opts: LaunchOpts): Promise<string> {
   evictIfOverCap(get, set, opts.cwd)
   // Refresh the effort caps at each session start so a settings.json edit is reflected.
   void get().loadEffortCaps()
@@ -2189,8 +2195,10 @@ async function beginSession(
   // values (from the sidecar). Verified: --model/--effort ARE honored on a --resume
   // spawn, and the CLI otherwise reverts to the settings.json default (dropping the
   // user's mid-session switch). On a fresh session they're the Settings default.
+  const { restoring, ...launch } = opts
   const { handleId, browser, surfaces, disabled, autoCompactWindow } = await window.clui.startSession({
-    ...opts,
+    ...launch,
+    restoreConfig: !!restoring,
     permissionMode: choice,
     model: modelChoice,
     effort: effortChoice,
@@ -2217,7 +2225,8 @@ async function beginSession(
     historyCount: history.length,
     messages: history,
     ...restoredPane(surfaces, browser),
-    launchedDisabled: disabled
+    launchedDisabled: disabled,
+    launch: opts
   })
   for (const t of Object.values(get().sessions[handleId]?.surfaces.tabs ?? {})) {
     if (t.kind === 'agent') ensureAgentData(handleId, t)
@@ -2228,6 +2237,19 @@ async function beginSession(
   if (opts.resumeSessionId) void get().refreshChanges(handleId)
   probeAcw(set, get, handleId)
   return handleId
+}
+
+const CONFIG_FIX = 'Move the file aside or repair it, then start a new session.'
+const unrestored = (where: string): Notice => ({ message: `Restoring from the backup didn't fix ${where}, so sessions still can't start. ${CONFIG_FIX}`, tone: 'error', config: true })
+
+/** Launches a failed launch again the way it first went, restoring the config from the CLI's backup this once. */
+function relaunchRestoring(get: () => SessionStore, set: (fn: (s: SessionStore) => Partial<SessionStore>) => void, launch: LaunchOpts, where: string): void {
+  set(() => ({ notice: { message: `Restoring ${where} from its backup…`, tone: 'info', untilInit: true, config: true } }))
+  const again =
+    launch.resumeSessionId && !launch.fork
+      ? get().resumeSession(launch.cwd, launch.resumeSessionId, launch.permissionMode, launch.name, where)
+      : beginSession(get, set, { ...launch, restoring: where })
+  void again.catch((e) => get().setNotice(cleanError(e), 'error'))
 }
 
 /** In-flight resume ids: a reservation so two concurrent resumes of the SAME durable
@@ -2861,7 +2883,7 @@ export const useSession = create<SessionStore>((set, get) => ({
     await beginSession(get, set, { cwd, permissionMode: mode, ...opts })
   },
 
-  resumeSession: async (cwd, resumeSessionId, mode, hardTitle) => {
+  resumeSession: async (cwd, resumeSessionId, mode, hardTitle, restoring) => {
     const slices = Object.values(get().sessions)
     // Only a CONFIRMED-LIVE (non-exited) slice can be re-viewed without respawning; an
     // exited slice's process is gone, so activating it would strand sends on a dead
@@ -2879,7 +2901,7 @@ export const useSession = create<SessionStore>((set, get) => ({
     try {
       // Only a hard title becomes `-n`; a derived (first-message) session passes nothing so
       // resume doesn't pin a paraphrase as the discovery name.
-      handle = await beginSession(get, set, { cwd, resumeSessionId, permissionMode: mode, name: hardTitle })
+      handle = await beginSession(get, set, { cwd, resumeSessionId, permissionMode: mode, name: hardTitle, restoring })
     } catch (e) {
       get().setNotice(`Couldn't resume this session. ${cleanError(e).trim()}`.trim(), 'error')
       return null
@@ -3669,6 +3691,12 @@ export const useSession = create<SessionStore>((set, get) => ({
           clearNotice = !!state.notice?.untilInit
           break
         case 'session-ready':
+          // A fresh session inits only with its first turn, so its handshake is what ends the restoring status.
+          if (slice.launch?.restoring) {
+            Object.assign(patch, said(`Restored ${slice.launch.restoring} from its backup.`))
+            clearNotice = !!state.notice?.untilInit
+          }
+          patch.launch = null
           patch.apiProvider = e.provider ?? null
           patch.usageDetails = !!e.usageDetails
           if (slice.side) patch.side = { ...slice.side, ready: true }
@@ -4392,7 +4420,24 @@ export const useSession = create<SessionStore>((set, get) => ({
           if (slice.model === null && !slice.side && !slice.sessionId) topLevelNotice = { message: e.message, tone: 'error' }
           else patch.lastError = e.message
           break
+        case 'config-corrupt': {
+          const where = tilde(e.path, window.clui.homeDir)
+          const launch = slice.launch
+          if (state.notice?.config && !launch?.restoring) break
+          if (!e.backup) topLevelNotice = { message: `Claude's config file at ${where} is corrupted, so sessions can't start. No backup of it was found. ${CONFIG_FIX}`, tone: 'error', config: true }
+          else if (launch?.restoring) topLevelNotice = unrestored(where)
+          else
+            topLevelNotice = {
+              message: `Claude's config file at ${where} is corrupted, so sessions can't start. Claude keeps a backup. Restoring it undoes changes made to the file since the backup was taken.`,
+              tone: 'error',
+              config: true,
+              ...(launch ? { action: { label: 'Restore from backup and retry', run: () => relaunchRestoring(get, set, launch, where) } } : {})
+            }
+          break
+        }
         case 'process-exit':
+          // A restore run that died before its handshake without reporting the config again still failed.
+          if (slice.launch?.restoring && state.notice?.config && state.notice.untilInit) topLevelNotice = unrestored(slice.launch.restoring)
           // A real exit (effort respawns are swallowed in the main process and
           // never reach here). Mark the session no-longer-live but keep its slice.
           patch.busy = false
@@ -4461,6 +4506,7 @@ export const useSession = create<SessionStore>((set, get) => ({
         return {
           sessions: next,
           activeHandleId: active,
+          ...(topLevelNotice !== null ? { notice: topLevelNotice } : {}),
           ...(active !== state.activeHandleId ? { ...arriveWithPane(next, active, state.stageWide, surfacePaneShown(state)) } : {})
         }
       }
