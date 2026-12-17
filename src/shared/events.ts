@@ -522,8 +522,10 @@ export type DomainEvent =
   | { type: 'mod-status'; plugin: string; text: string | null }
   | { type: 'mod-toast'; plugin: string; text: string; timeoutMs: number }
   | { type: 'mod-log'; plugin: string; text: string }
-  /** A respawned child starts with no plugin status; the CLI never replays it. */
-  | { type: 'mod-status-reset' }
+  /** A respawn's child replaced the one it killed. Its exit never reaches the renderer as `process-exit`, so this is
+   *  what ends the background work that died with it. The new child starts with no plugin status and the CLI never
+   *  replays it. */
+  | { type: 'process-replaced' }
 
 export type CliMessage = Extract<DomainEvent, { type: 'cli-message' }>
 

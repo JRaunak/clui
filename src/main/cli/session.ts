@@ -297,6 +297,9 @@ export class ClaudeSession extends EventEmitter {
     if (this.opts.permissionMode) {
       args.push('--permission-mode', this.opts.permissionMode)
     }
+    // Since 2.1.351 the CLI rejects a live switch to bypassPermissions unless the launch allowed it. The flag
+    // leaves the launch mode as is.
+    args.push('--allow-dangerously-skip-permissions')
     if (this.opts.name?.trim()) {
       // Whitespace-only name → no flag, so a blank name spawns an unnamed session.
       args.push('-n', this.opts.name.trim())
@@ -377,7 +380,7 @@ export class ClaudeSession extends EventEmitter {
     this.reconnecting = false
     this.parser = new NdjsonParser()
     this.mapper = new EventMapper(this.opts.model)
-    if (gen > 1) this.emitEvent({ type: 'mod-status-reset' })
+    if (gen > 1) this.emitEvent({ type: 'process-replaced' })
     this.stderrBuf = ''
     this.fault = null
     if (this.initTimer) {

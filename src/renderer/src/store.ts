@@ -1404,7 +1404,7 @@ const ACTIVITY_HOLD_MS = 1000
 /** By `${handleId}\0${toolUseId}`: when the agent's shown line may next change, and the newest text waiting for then. */
 const activityHolds = new Map<string, { until: number; next?: string; timer?: ReturnType<typeof setTimeout> }>()
 /** Events that can end an agent, after which its activity is dropped. */
-const ENDS_AGENTS = new Set<DomainEvent['type']>(['tool-result', 'subagent-tool-result', 'bg-task-updated', 'bg-task-notification', 'bg-tasks-changed', 'result', 'process-exit'])
+const ENDS_AGENTS = new Set<DomainEvent['type']>(['tool-result', 'subagent-tool-result', 'bg-task-updated', 'bg-task-notification', 'bg-tasks-changed', 'result', 'process-exit', 'process-replaced'])
 
 /** Each session's one pending timer for its usage limit's reset, replaced by every new limit event. */
 const rateLimitTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -2789,6 +2789,28 @@ const ENDS_RETRY = new Set<DomainEvent['type']>([
 const endOpen = (t: ToolCall): ToolCall => (t.result === undefined ? { ...t, result: '', ended: true } : t)
 const openEntry = (m: SubagentMessage): m is Extract<SubagentMessage, { kind: 'tool' }> => m.kind === 'tool' && m.tool.result === undefined
 
+/** SIGTERM to the CLI takes its background shells, workflows and monitors down too, whether it exits or a respawn
+ *  replaces it. A task the user was already stopping ended by that stop. */
+function endBackground(slice: PerSessionState): Partial<PerSessionState> {
+  const patch: Partial<PerSessionState> = {}
+  if (Object.values(slice.backgroundTasks).some((t) => t.status === 'running'))
+    patch.backgroundTasks = Object.fromEntries(
+      Object.entries(slice.backgroundTasks).map(([id, t]) => [
+        id,
+        t.status === 'running' ? { ...t, status: 'killed', stopping: false, ...(t.stopping ? {} : { ended: true as const }) } : t
+      ])
+    )
+  if (Object.values(slice.workflows).some((w) => w.endedStatus === null))
+    patch.workflows = Object.fromEntries(
+      Object.entries(slice.workflows).map(([id, w]) => [id, w.endedStatus === null ? { ...w, endedStatus: 'interrupted', stopping: false } : w])
+    )
+  if (Object.values(slice.monitors).some((m) => m.status === 'running'))
+    patch.monitors = Object.fromEntries(
+      Object.entries(slice.monitors).map(([id, m]) => [id, m.status === 'running' ? { ...m, status: 'completed' } : m])
+    )
+  return patch
+}
+
 function touchesMessages(type: DomainEvent['type']): boolean {
   return (
     type === 'text-delta' ||
@@ -3815,8 +3837,9 @@ export const useSession = create<SessionStore>((set, get) => ({
           else if (slice.modStatus[i].text !== text) patch.modStatus = slice.modStatus.map((l, j) => (j === i ? { plugin, text } : l))
           break
         }
-        case 'mod-status-reset':
+        case 'process-replaced':
           if (slice.modStatus.length) patch.modStatus = EMPTY_MOD_STATUS
+          Object.assign(patch, endBackground(slice))
           break
         case 'thinking-delta': {
           const m = assistant()
@@ -4463,24 +4486,7 @@ export const useSession = create<SessionStore>((set, get) => ({
                 entries.some(openEntry) ? entries.map((m) => (openEntry(m) ? { ...m, tool: endOpen(m.tool) } : m)) : entries
               ])
             )
-          // SIGTERM to the CLI takes its background shells down too, so none is still running. One the user was already
-          // stopping ended by that stop.
-          if (Object.values(slice.backgroundTasks).some((t) => t.status === 'running'))
-            patch.backgroundTasks = Object.fromEntries(
-              Object.entries(slice.backgroundTasks).map(([id, t]) => [
-                id,
-                t.status === 'running' ? { ...t, status: 'killed', stopping: false, ...(t.stopping ? {} : { ended: true as const }) } : t
-              ])
-            )
-          if (Object.values(slice.workflows).some((w) => w.endedStatus === null))
-            patch.workflows = Object.fromEntries(
-              Object.entries(slice.workflows).map(([id, w]) => [id, w.endedStatus === null ? { ...w, endedStatus: 'interrupted', stopping: false } : w])
-            )
-          // A monitor dies with its process, so its row stops claiming to watch.
-          if (Object.values(slice.monitors).some((m) => m.status === 'running'))
-            patch.monitors = Object.fromEntries(
-              Object.entries(slice.monitors).map(([id, m]) => [id, m.status === 'running' ? { ...m, status: 'completed' } : m])
-            )
+          Object.assign(patch, endBackground(slice))
           break
       }
 

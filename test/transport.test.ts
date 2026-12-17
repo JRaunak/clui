@@ -480,6 +480,7 @@ reset()
   for (const flag of ['--model', '--effort', '--disallowedTools', '--allowedTools'])
     equal(after(a, flag), after(p.args, flag), `side argv: ${flag} matches the parent's`)
   ok(!a.includes('Task'), 'side argv: none of Quick’s withheld tools')
+  ok(p.args.includes('--allow-dangerously-skip-permissions') && a.includes('--allow-dangerously-skip-permissions'), 'argv: every launch allows a live switch to Autonomous')
   equal(JSON.stringify(sd.files), JSON.stringify(p.files), "side argv: the appended prompt and MCP config hold the parent's text")
   reset()
   let threw = false
@@ -565,7 +566,7 @@ reset()
     c.stderr.emit('data', report)
     c.stdout.emit('data', result(backup))
     c.emit('close', 1)
-    equal(JSON.stringify(events.filter((e) => e.type !== 'mod-status-reset').map((e) => e.type)), '["config-corrupt","process-exit"]', `config: only the fault and the exit (backup ${backup})`)
+    equal(JSON.stringify(events.filter((e) => e.type !== 'process-replaced').map((e) => e.type)), '["config-corrupt","process-exit"]', `config: only the fault and the exit (backup ${backup})`)
     equal(JSON.stringify(events[0]), JSON.stringify({ type: 'config-corrupt', path, backup }), `config: the fault names the path and whether a backup exists (backup ${backup})`)
   }
 

@@ -369,7 +369,7 @@ const retry = (attempt: number, status: number | null = 403): any => ({ type: 'a
   ok(cur().modStatus.map((l: any) => `${l.plugin}${l.text}`).join() === 'a2,b1', 'store: a repeat status replaces in place')
   status('a', null)
   ok(cur().modStatus.length === 1 && cur().modStatus[0].plugin === 'b', 'store: a null status removes the line')
-  st().applyEvent('h1', { type: 'mod-status-reset' })
+  st().applyEvent('h1', { type: 'process-replaced' })
   ok(cur().modStatus.length === 0, 'store: a respawn clears plugin status')
 }
 
@@ -871,6 +871,15 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   st().applyEvent('h1', { type: 'process-exit', code: 0 })
   ok(cur().backgroundTasks.a.status === 'killed' && !cur().backgroundTasks.a.stopping, 'bg task: an exit marks a running task killed')
   equal(cur().backgroundTasks.b.status, 'completed', 'bg task: and leaves a finished one alone')
+  reset({
+    exited: false,
+    modStatus: [],
+    backgroundTasks: { a: { taskId: 'a', description: 'sleep', taskType: 'local_bash', status: 'running', startMs: 0 } },
+    monitors: { m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }
+  })
+  st().applyEvent('h1', { type: 'process-replaced' })
+  ok(cur().backgroundTasks.a.status === 'killed' && cur().backgroundTasks.a.ended, 'bg task: a respawn kills a running task')
+  ok(cur().monitors.m.status === 'completed' && !cur().exited, 'monitor: a respawn stops it and the session stays live')
 }
 // A Monitor reads stopped only when the user stopped it; the CLI reports a closed socket or a timeout as killed too.
 {
