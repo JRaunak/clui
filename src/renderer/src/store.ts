@@ -2839,6 +2839,31 @@ function endBackground(slice: PerSessionState, messages: ChatMessage[]): Partial
   return patch
 }
 
+/** A dead process answers no gate, check or call it left open, and the turn it was running gets no result. A respawn
+ *  that cut no turn leaves the clock alone: a message released at the last result is still waiting to be written. */
+function endProcess(slice: PerSessionState, messages: ChatMessage[], cutTurn: boolean): Partial<PerSessionState> {
+  const patch: Partial<PerSessionState> = cutTurn ? { busy: false, interrupting: false, turnStartMs: null } : {}
+  patch.thinkingTokens = null
+  patch.compacting = false
+  patch.endedRuns = EMPTY_RUNS
+  patch.droppedWoken = EMPTY_WOKEN
+  patch.modStatus = EMPTY_MOD_STATUS
+  patch.modelPending = false
+  if (slice.pendingPermissions.length) patch.pendingPermissions = EMPTY_PENDING
+  if (Object.keys(slice.checkingTools).length) patch.checkingTools = EMPTY_CHECKING
+  messages.forEach((m, i) => {
+    if (m.tools.some((t) => t.result === undefined)) messages[i] = { ...m, tools: m.tools.map(endOpen) }
+  })
+  if (Object.values(slice.subagentMessages).some((entries) => entries.some(openEntry)))
+    patch.subagentMessages = Object.fromEntries(
+      Object.entries(slice.subagentMessages).map(([id, entries]) => [
+        id,
+        entries.some(openEntry) ? entries.map((m) => (openEntry(m) ? { ...m, tool: endOpen(m.tool) } : m)) : entries
+      ])
+    )
+  return Object.assign(patch, endBackground(slice, messages))
+}
+
 function touchesMessages(type: DomainEvent['type']): boolean {
   return (
     type === 'text-delta' ||
@@ -2853,7 +2878,8 @@ function touchesMessages(type: DomainEvent['type']): boolean {
     type === 'mod-log' ||
     type === 'compact-boundary' ||
     type === 'result' ||
-    type === 'process-exit'
+    type === 'process-exit' ||
+    type === 'process-replaced'
   )
 }
 
@@ -3670,6 +3696,14 @@ export const useSession = create<SessionStore>((set, get) => ({
       let topLevelNotice: Notice | null = null
       const top: Partial<SessionStore> = {}
       let clearNotice = false
+      // A turn boundary releases the oldest queued message, dispatched after this set commits (dispatch is async and
+      // re-sets busy, so it can't run in the reducer). A paused head waits for its review, and everything behind it too.
+      const releaseHead = (): void => {
+        const [next, ...rest] = slice.queuedMessages
+        if (!next || next.needsReview?.length) return
+        patch.queuedMessages = rest
+        release.queued = { handleId, msg: next }
+      }
       if (slice.apiRetry && (ENDS_RETRY.has(e.type) || (e.type === 'result' && endsUserTurn(e)))) {
         Object.assign(patch, NO_RETRY)
       }
@@ -3866,8 +3900,9 @@ export const useSession = create<SessionStore>((set, get) => ({
           break
         }
         case 'process-replaced':
-          if (slice.modStatus.length) patch.modStatus = EMPTY_MOD_STATUS
-          Object.assign(patch, endBackground(slice, messages))
+          // The killed child writes no result for a turn it was running, so the respawn is that turn's boundary.
+          Object.assign(patch, endProcess(slice, messages, e.midTurn))
+          if (e.midTurn) releaseHead()
           break
         case 'thinking-delta': {
           const m = assistant()
@@ -4344,16 +4379,7 @@ export const useSession = create<SessionStore>((set, get) => ({
             } else {
               patch.busy = false
               patch.turnStartMs = null
-              // A real turn boundary: if the user queued message(s) during this turn, release
-              // the OLDEST now (FIFO). Dequeue it here and dispatch it after this set commits
-              // (dispatch is async + re-sets busy; can't run inside the reducer). Remaining
-              // queued messages wait for their own boundary.
-              // A paused head waits for its review, and everything behind it waits too.
-              if (slice.queuedMessages.length > 0 && !slice.queuedMessages[0].needsReview?.length) {
-                const [next, ...rest] = slice.queuedMessages
-                patch.queuedMessages = rest
-                release.queued = { handleId, msg: next }
-              }
+              releaseHead()
             }
             // Matched at the command boundary (leading token only), so a mid-sentence
             // "/rename" or another command never triggers the re-scan. Skip when the turn was
@@ -4497,30 +4523,8 @@ export const useSession = create<SessionStore>((set, get) => ({
           if (slice.launch?.restoring && state.notice?.config && state.notice.untilInit) topLevelNotice = unrestored(slice.launch.restoring)
           // A real exit (effort respawns are swallowed in the main process and
           // never reach here). Mark the session no-longer-live but keep its slice.
-          patch.busy = false
-          patch.interrupting = false
-          patch.turnStartMs = null
-          patch.thinkingTokens = null
-          patch.compacting = false
+          Object.assign(patch, endProcess(slice, messages, true))
           patch.exited = true
-          patch.endedRuns = EMPTY_RUNS
-          patch.droppedWoken = EMPTY_WOKEN
-          patch.modStatus = EMPTY_MOD_STATUS
-          patch.modelPending = false
-          // The dead process answers no gate, check or call it left open.
-          if (slice.pendingPermissions.length) patch.pendingPermissions = EMPTY_PENDING
-          if (Object.keys(slice.checkingTools).length) patch.checkingTools = EMPTY_CHECKING
-          messages.forEach((m, i) => {
-            if (m.tools.some((t) => t.result === undefined)) messages[i] = { ...m, tools: m.tools.map(endOpen) }
-          })
-          if (Object.values(slice.subagentMessages).some((entries) => entries.some(openEntry)))
-            patch.subagentMessages = Object.fromEntries(
-              Object.entries(slice.subagentMessages).map(([id, entries]) => [
-                id,
-                entries.some(openEntry) ? entries.map((m) => (openEntry(m) ? { ...m, tool: endOpen(m.tool) } : m)) : entries
-              ])
-            )
-          Object.assign(patch, endBackground(slice, messages))
           break
       }
 

@@ -655,3 +655,83 @@ reset()
   )
   s.stop()
 }
+
+// A failed live effort change waits out the open turn: the respawn's SIGTERM would end it with no result.
+reset()
+{
+  const s = mk({ effort: 'high' })
+  const events: any[] = []
+  s.on('event', (e) => events.push(e))
+  s.start()
+  const c1 = spawns()[0]
+  let kills = 0
+  c1.kill = () => ++kills > 0
+  ackInit(c1)
+  const r: any = await s.send(false, prep('sleep'))
+  s.setEffort('low')
+  await tick()
+  respond(c1, 'apply_flag_settings', 'error')
+  await tick()
+  const notices = (): string[] => events.filter((e) => e.type === 'error' && e.untilInit).map((e) => e.message)
+  ok(kills === 0 && !notices().length, 'transport: a mid-turn effort failure kills nothing yet')
+  s.setEffort('medium')
+  await tick()
+  equal(W(c1).filter((o: any) => o.request?.subtype === 'apply_flag_settings').length, 1, 'transport: a second change while deferred only moves the target')
+  c1.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', user_message_uuids: [r.packetId] }) + '\n')
+  ok(kills === 1 && notices().length === 1 && notices()[0].includes('"medium"'), "transport: the turn's result starts the respawn, naming the latest effort")
+  c1.emit('close', 0)
+  await tick()
+  const c2 = spawns()[1]
+  equal(c2.spawnargs[c2.spawnargs.indexOf('--effort') + 1], 'medium', 'transport: the respawn carries the latest effort')
+  equal(JSON.stringify(events.find((e) => e.type === 'process-replaced')), JSON.stringify({ type: 'process-replaced', midTurn: false }), 'transport: a respawn at the boundary cut no turn')
+  s.stop()
+}
+
+// A deferred respawn dies with its session, and an idle failure still respawns at once.
+reset()
+{
+  const s = mk({ effort: 'high' })
+  s.start()
+  const c1 = spawns()[0]
+  ackInit(c1)
+  const r: any = await s.send(false, prep('sleep'))
+  s.setEffort('low')
+  await tick()
+  respond(c1, 'apply_flag_settings', 'error')
+  await tick()
+  c1.emit('close', 0)
+  c1.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', user_message_uuids: [r.packetId] }) + '\n')
+  await tick()
+  equal(spawns().length, 1, 'transport: an exit cancels a deferred respawn')
+
+  reset()
+  const t = mk({ effort: 'high' })
+  t.start()
+  const d1 = spawns()[0]
+  let kills = 0
+  d1.kill = () => ++kills > 0
+  ackInit(d1)
+  t.setEffort('low')
+  await tick()
+  respond(d1, 'apply_flag_settings', 'error')
+  await tick()
+  equal(kills, 1, 'transport: an idle effort failure respawns at once')
+  t.stop()
+}
+
+// A respawn that lands mid-turn says so, which is what lets the renderer close the turn.
+reset()
+{
+  const s = mk({ resumeSessionId: 'R' })
+  const events: any[] = []
+  s.on('event', (e) => events.push(e))
+  s.start()
+  const c1 = spawns()[0]
+  ackInit(c1)
+  await s.send(false, prep('sleep'))
+  ;(s as any).respawnWith()
+  c1.emit('close', 0)
+  await tick()
+  equal(events.find((e) => e.type === 'process-replaced')?.midTurn, true, 'transport: a mid-turn respawn reports the cut turn')
+  s.stop()
+}

@@ -255,6 +255,9 @@ export class ClaudeSession extends EventEmitter {
   private writers: { resolve: () => void; reject: (e: Error) => void }[] = []
   /** True while the effort-fallback respawn is in progress (suppresses exit event). */
   private respawning = false
+  /** A failed live effort change waits for the open turn's result, since the respawn's SIGTERM would kill that turn
+   *  without one. The target is `opts.effort` at respawn time, so a later change only moves it. */
+  private effortDeferred = false
   /** Holds the MCP config and appended prompt for the spawn that hasn't reported init yet. */
   private spawnDir: string | null = null
   /** Partial trailing stderr line held until its newline arrives, so classification
@@ -400,10 +403,11 @@ export class ClaudeSession extends EventEmitter {
     this.initRequestId = null
     this.initAcked = false
     this.reconnecting = false
+    const midTurn = this.mapper.hasOpenTurn()
     this.parser = new NdjsonParser()
     this.mapper = new EventMapper(this.opts.model)
     this.scheduleCalls.clear()
-    if (gen > 1) this.emitEvent({ type: 'process-replaced' })
+    if (gen > 1) this.emitEvent({ type: 'process-replaced', midTurn })
     this.stderrBuf = ''
     this.fault = null
     if (this.initTimer) {
@@ -515,6 +519,7 @@ export class ClaudeSession extends EventEmitter {
   private teardown(code: number | null): void {
     if (this.closed) return
     this.closed = true
+    this.effortDeferred = false
     this.failWriters()
     if (this.initTimer) {
       clearTimeout(this.initTimer)
@@ -566,6 +571,7 @@ export class ClaudeSession extends EventEmitter {
         if (ev.type === 'permission-cancel') this.elicitations.delete(ev.requestId)
         this.emitEvent(ev)
       }
+      if (this.effortDeferred && !this.mapper.hasOpenTurn()) this.respawnForEffort()
     }
   }
 
@@ -925,11 +931,20 @@ export class ClaudeSession extends EventEmitter {
   }
 
   private async applyEffort(effort: string): Promise<void> {
-    const ok = await this.sendControl('apply_flag_settings', { settings: { effortLevel: effort } })
-    if (!ok) {
-      this.emitEvent({ type: 'error', severity: 'info', untilInit: true, message: `Live effort change unavailable. Reconnecting to apply "${effort}"…` })
-      this.respawnWith()
-    }
+    if (this.effortDeferred) return
+    const gen = this.generation
+    if (await this.sendControl('apply_flag_settings', { settings: { effortLevel: effort } })) return
+    // A respawn that started while this waited builds from the current opts already, and the failure may only be
+    // the retired child never answering.
+    if (gen !== this.generation || this.respawning) return
+    if (this.mapper.hasOpenTurn()) this.effortDeferred = true
+    else this.respawnForEffort()
+  }
+
+  private respawnForEffort(): void {
+    this.effortDeferred = false
+    this.emitEvent({ type: 'error', severity: 'info', untilInit: true, message: `Live effort change unavailable. Reconnecting to apply "${this.opts.effort}"…` })
+    this.respawnWith()
   }
 
   /**
@@ -1046,6 +1061,7 @@ export class ClaudeSession extends EventEmitter {
     // down for good. (The 'close' handler also guards on `closed` first; this is the
     // belt to that suspenders, since a pending respawn must not survive an explicit stop.)
     this.respawning = false
+    this.effortDeferred = false
     this.dropSpawnDir()
     this.cancelElicitations()
     // Resolve any awaited control_requests as failed + clear their timers.

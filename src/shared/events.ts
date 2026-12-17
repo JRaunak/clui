@@ -547,7 +547,7 @@ export type DomainEvent =
   /** A respawn's child replaced the one it killed. Its exit never reaches the renderer as `process-exit`, so this is
    *  what ends the background work that died with it. The new child starts with no plugin status and the CLI never
    *  replays it. */
-  | { type: 'process-replaced' }
+  | { type: 'process-replaced'; midTurn: boolean }
   /** The process's full schedule list, read from initialize at spawn and again after each change or fire. */
   | { type: 'schedules'; schedules: Schedule[] }
 

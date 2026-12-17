@@ -370,7 +370,7 @@ const retry = (attempt: number, status: number | null = 403): any => ({ type: 'a
   ok(cur().modStatus.map((l: any) => `${l.plugin}${l.text}`).join() === 'a2,b1', 'store: a repeat status replaces in place')
   status('a', null)
   ok(cur().modStatus.length === 1 && cur().modStatus[0].plugin === 'b', 'store: a null status removes the line')
-  st().applyEvent('h1', { type: 'process-replaced' })
+  st().applyEvent('h1', { type: 'process-replaced', midTurn: false })
   ok(cur().modStatus.length === 0, 'store: a respawn clears plugin status')
 }
 
@@ -746,6 +746,23 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   ok(cur().queuedMessages.length === 0, 'store: the sent message\'s own result is the boundary')
 }
 
+// A respawn that cut a turn is that turn's end; one at a boundary leaves the turn a released message started.
+{
+  const open = (): any => ({ id: 'a', role: 'assistant', text: '', thinking: '', tools: [{ id: 't', name: 'Bash', input: {} }], blocks: [] })
+  const gate = { requestId: 'r', toolName: 'Bash', input: {} }
+  reset({ turnStartMs: 5, thinkingTokens: 9, pendingPermissions: [gate], queuedMessages: [q('q1', 'a'), q('q2', 'b')], messages: [open()] })
+  st().applyEvent('h1', { type: 'process-replaced', midTurn: true })
+  ok(cur().pendingPermissions.length === 0 && cur().messages[0].tools[0].ended && cur().thinkingTokens === null, 'respawn: a cut turn leaves no gate or open call')
+  ok(!cur().exited && cur().queuedMessages.map((m: any) => m.id).join() === 'q2', 'respawn: the slice stays live and the queue head is released')
+  ok(cur().busy && cur().turnStartMs !== 5 && cur().messages.at(-1)?.text === 'a', 'respawn: the released head starts its own turn')
+  reset({ turnStartMs: 5, queuedMessages: [q('q1', 'a')] })
+  st().applyEvent('h1', { type: 'process-replaced', midTurn: false })
+  ok(cur().busy && cur().turnStartMs === 5 && cur().queuedMessages.length === 1, 'respawn: at a boundary the running turn and the queue are untouched')
+  reset({ turnStartMs: 5, queuedMessages: [{ ...q('q1', 'a'), needsReview: [{ resourceId: 'x', label: 'x', oldVersion: '', at: 0, reason: 'missing', removed: [] }] }] })
+  st().applyEvent('h1', { type: 'process-replaced', midTurn: true })
+  ok(!cur().busy && cur().queuedMessages.length === 1, 'respawn: a paused head stays queued')
+}
+
 // Send now leaves the queue at once and goes over its own channel.
 {
   reset({ queuedMessages: [q('q1', 'a'), q('q2', 'b')] })
@@ -878,7 +895,7 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
     backgroundTasks: { a: { taskId: 'a', description: 'sleep', taskType: 'local_bash', status: 'running', startMs: 0 } },
     monitors: { m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }
   })
-  st().applyEvent('h1', { type: 'process-replaced' })
+  st().applyEvent('h1', { type: 'process-replaced', midTurn: false })
   ok(cur().backgroundTasks.a.status === 'killed' && cur().backgroundTasks.a.ended, 'bg task: a respawn kills a running task')
   ok(cur().monitors.m.status === 'completed' && !cur().exited, 'monitor: a respawn stops it and the session stays live')
 }
@@ -897,7 +914,7 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   const before = cur().messages
   st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't2', status: 'failed' })
   ok(cur().messages === before, 'bg shell: a second word for the same end leaves the transcript alone')
-  st().applyEvent('h1', { type: 'process-replaced' })
+  st().applyEvent('h1', { type: 'process-replaced', midTurn: false })
   equal(ends(), 'b1:done,b2:failed,b3:stopped,b4:ended', 'bg shell: a respawn ends the one still running')
   reset({ busy: false, exited: false, ...bgs('b1', 'b2') })
   start('1')
@@ -914,7 +931,7 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   equal(cur().schedules.map((x: any) => x.id).join(), 'a,b', 'schedules: the seed is stored as listed')
   st().applyEvent('h1', { type: 'schedules', schedules: [sched('a', 3)] })
   equal(cur().schedules.map((x: any) => `${x.id}${x.nextFireAt}`).join(), 'a3', 'schedules: a read-back replaces the live list')
-  st().applyEvent('h1', { type: 'process-replaced' })
+  st().applyEvent('h1', { type: 'process-replaced', midTurn: false })
   ok(cur().schedules[0].ended === true, 'schedules: a respawn ends them')
   st().applyEvent('h1', { type: 'schedules', schedules: [sched('c', 4)] })
   equal(cur().schedules.map((x: any) => `${x.id}${x.ended ? '-' : '+'}`).join(), 'a-,c+', "schedules: the new process's seed keeps the ended rows")
