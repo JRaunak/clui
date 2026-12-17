@@ -882,6 +882,30 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   ok(cur().backgroundTasks.a.status === 'killed' && cur().backgroundTasks.a.ended, 'bg task: a respawn kills a running task')
   ok(cur().monitors.m.status === 'completed' && !cur().exited, 'monitor: a respawn stops it and the session stays live')
 }
+// A backgrounded shell's Bash call reads how the shell ended, in the tray's word, by any of its ends.
+{
+  const shell = (id: string): any => ({ id, name: 'Bash', input: { run_in_background: true }, result: 'Command running in background' })
+  const bgs = (...ids: string[]): any => ({ messages: [{ id: 'a', role: 'assistant', text: '', thinking: '', tools: ids.map(shell), blocks: [] }] })
+  const ends = (): string => cur().messages[0].tools.map((t: any) => `${t.id}:${rowState(t, false)}`).join()
+  const start = (n: string): void => st().applyEvent('h1', { type: 'bg-task-started', taskId: `t${n}`, toolUseId: `b${n}`, description: 'sleep', taskType: 'local_bash' })
+  reset({ busy: false, modStatus: [], ...bgs('b1', 'b2', 'b3', 'b4') })
+  for (const n of '1234') start(n)
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't1', status: 'completed' })
+  st().applyEvent('h1', { type: 'bg-task-updated', taskId: 't2', status: 'failed' })
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't3', status: 'stopped' })
+  equal(ends(), 'b1:done,b2:failed,b3:stopped,b4:launched', 'bg shell: its notice or update stamps the call')
+  const before = cur().messages
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't2', status: 'failed' })
+  ok(cur().messages === before, 'bg shell: a second word for the same end leaves the transcript alone')
+  st().applyEvent('h1', { type: 'process-replaced' })
+  equal(ends(), 'b1:done,b2:failed,b3:stopped,b4:ended', 'bg shell: a respawn ends the one still running')
+  reset({ busy: false, exited: false, ...bgs('b1', 'b2') })
+  start('1')
+  start('2')
+  cur().backgroundTasks.t1.stopping = true
+  st().applyEvent('h1', { type: 'process-exit', code: 0 })
+  equal(ends(), 'b1:stopped,b2:ended', 'bg shell: an exit ends it, or finishes the stop the user asked for')
+}
 // Schedules die with their process: a respawn ends them and its seed adds the new process's list beside them.
 {
   const sched = (id: string, nextFireAt: number): any => ({ id, prompt: id, schedule: '* * * * *', recurring: true, nextFireAt })

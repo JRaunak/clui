@@ -24,6 +24,7 @@ equal(formatCost(0.05, [0.05, 0.0042]), '$0.0500', 'cost: a figure beside a sub-
 equal(formatCost(1.27, [1.27, 0.5]), '$1.27', 'cost: a column with nothing under a cent stays at two')
 equal(formatCost(1.27, [1.27, 0]), '$1.27', 'cost: a zero in the column is not under a cent')
 equal(rowState(tool({ sentToBackground: true, result: 'ok' }), false), 'launched', 'row: sent-to-background reads launched')
+equal(rowState(tool({ input: { run_in_background: true }, result: 'ok', bgEnd: 'stopped' }), false), 'stopped', "row: a backgrounded shell reads the tray's end")
 equal(rowState(tool({ result: 'boom', isError: true }), false), 'failed', 'row: an error result is failed')
 equal(rowState(tool({ result: 'ok' }), false), 'done', 'row: a plain result is done')
 

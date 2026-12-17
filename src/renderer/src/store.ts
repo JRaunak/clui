@@ -101,10 +101,9 @@ export interface BackgroundTask {
   taskId: string
   description: string
   taskType?: string
-  /** The launching Agent tool_use id, present for backgrounded SUBAGENTS
-   *  (taskType 'local_agent'). It equals the parent_tool_use_id the forwarded-transcript
-   *  (`subagentMessages`) is keyed by, so a subagent row can open its agent tab.
-   *  Absent for bg bash shells (taskType 'local_bash'), which have no transcript. */
+  /** The launching tool_use id. A backgrounded subagent's equals the parent_tool_use_id its forwarded transcript
+   *  (`subagentMessages`) is keyed by, so its row can open the agent tab. A shell's names the Bash call that reads
+   *  how the shell ended. */
   toolUseId?: string
   /** 'running' until a terminal notification/update flips it. */
   status: 'running' | 'completed' | 'killed' | 'failed'
@@ -362,6 +361,8 @@ export interface ToolCall {
   /** Monitor calls rebuilt from disk: how the monitor ended and its wakes. A live row reads its MonitorRecord. */
   monitorEnd?: 'completed' | 'failed'
   wakes?: number
+  /** A backgrounded Bash call: how its shell ended, in the tray's word. Its result only says the shell started. */
+  bgEnd?: 'done' | 'failed' | 'stopped' | 'ended'
 }
 
 /** All state for a single live session, keyed by its `handleId` in the store. */
@@ -2797,17 +2798,35 @@ const ENDS_RETRY = new Set<DomainEvent['type']>([
 const endOpen = (t: ToolCall): ToolCall => (t.result === undefined ? { ...t, result: '', ended: true } : t)
 const openEntry = (m: SubagentMessage): m is Extract<SubagentMessage, { kind: 'tool' }> => m.kind === 'tool' && m.tool.result === undefined
 
+/** The list with a finished shell's Bash call stamped with how it ended, the same list when there's nothing new. */
+function stampShell(messages: ChatMessage[], t: BackgroundTask): ChatMessage[] {
+  const id = t.toolUseId
+  const at = id && t.status !== 'running' ? messages.findLastIndex((m) => m.tools.some((c) => c.id === id)) : -1
+  if (at < 0) return messages
+  const bgEnd = t.ended ? 'ended' : t.status === 'killed' ? 'stopped' : t.status === 'failed' ? 'failed' : 'done'
+  const call = messages[at].tools.find((c) => c.id === id)
+  if (call?.name !== 'Bash' || call.bgEnd === bgEnd) return messages
+  const next = messages.slice()
+  next[at] = { ...messages[at], tools: messages[at].tools.map((c) => (c === call ? { ...c, bgEnd } : c)) }
+  return next
+}
+
 /** SIGTERM to the CLI takes its background shells, workflows, monitors and schedules down too, whether it exits or a
  *  respawn replaces it. A task the user was already stopping ended by that stop. */
-function endBackground(slice: PerSessionState): Partial<PerSessionState> {
+function endBackground(slice: PerSessionState, messages: ChatMessage[]): Partial<PerSessionState> {
   const patch: Partial<PerSessionState> = {}
-  if (Object.values(slice.backgroundTasks).some((t) => t.status === 'running'))
+  if (Object.values(slice.backgroundTasks).some((t) => t.status === 'running')) {
+    let msgs = messages
     patch.backgroundTasks = Object.fromEntries(
-      Object.entries(slice.backgroundTasks).map(([id, t]) => [
-        id,
-        t.status === 'running' ? { ...t, status: 'killed', stopping: false, ...(t.stopping ? {} : { ended: true as const }) } : t
-      ])
+      Object.entries(slice.backgroundTasks).map(([id, t]) => {
+        if (t.status !== 'running') return [id, t]
+        const killed: BackgroundTask = { ...t, status: 'killed', stopping: false, ...(t.stopping ? {} : { ended: true as const }) }
+        msgs = stampShell(msgs, killed)
+        return [id, killed]
+      })
     )
+    if (msgs !== messages) patch.messages = msgs
+  }
   if (Object.values(slice.workflows).some((w) => w.endedStatus === null))
     patch.workflows = Object.fromEntries(
       Object.entries(slice.workflows).map(([id, w]) => [id, w.endedStatus === null ? { ...w, endedStatus: 'interrupted', stopping: false } : w])
@@ -3848,7 +3867,7 @@ export const useSession = create<SessionStore>((set, get) => ({
         }
         case 'process-replaced':
           if (slice.modStatus.length) patch.modStatus = EMPTY_MOD_STATUS
-          Object.assign(patch, endBackground(slice))
+          Object.assign(patch, endBackground(slice, messages))
           break
         case 'thinking-delta': {
           const m = assistant()
@@ -4168,10 +4187,10 @@ export const useSession = create<SessionStore>((set, get) => ({
           // whether task_updated(terminal) or task_notification arrives first.
           const prev = slice.backgroundTasks[e.taskId]
           if (prev && e.status && e.status !== 'running') {
-            patch.backgroundTasks = {
-              ...slice.backgroundTasks,
-              [e.taskId]: { ...prev, status: narrowTaskStatus(e.status), endMs: prev.endMs ?? Date.now() }
-            }
+            const task: BackgroundTask = { ...prev, status: narrowTaskStatus(e.status), endMs: prev.endMs ?? Date.now() }
+            patch.backgroundTasks = { ...slice.backgroundTasks, [e.taskId]: task }
+            const msgs = stampShell(slice.messages, task)
+            if (msgs !== slice.messages) patch.messages = msgs
           }
           const mon = monitorOfTask(slice.monitors, e.taskId)
           if (mon && e.status && e.status !== 'running') {
@@ -4214,6 +4233,8 @@ export const useSession = create<SessionStore>((set, get) => ({
               const next = { ...slice.backgroundTasks }
               delete next[e.taskId]
               patch.backgroundTasks = next
+              const msgs = stampShell(slice.messages, { ...prev, status })
+              if (msgs !== slice.messages) patch.messages = msgs
             }
             const mon = monitorOfTask(slice.monitors, e.taskId)
             const rec = mon ? slice.monitors[mon] : undefined
@@ -4499,7 +4520,7 @@ export const useSession = create<SessionStore>((set, get) => ({
                 entries.some(openEntry) ? entries.map((m) => (openEntry(m) ? { ...m, tool: endOpen(m.tool) } : m)) : entries
               ])
             )
-          Object.assign(patch, endBackground(slice))
+          Object.assign(patch, endBackground(slice, messages))
           break
       }
 
@@ -4543,7 +4564,8 @@ export const useSession = create<SessionStore>((set, get) => ({
           patch.agentActivity = left
         }
       }
-      if (touchesMessages(e.type)) patch.messages = messages
+      // An arm may return a list built on the working copy, as an exit does when it stamps its shells.
+      if (touchesMessages(e.type)) patch.messages ??= messages
       const home = slice.side ? { sideSessions: { ...state.sideSessions, [handleId]: { ...slice, ...patch } } } : { sessions: { ...state.sessions, [handleId]: { ...slice, ...patch } } }
       return {
         ...top,

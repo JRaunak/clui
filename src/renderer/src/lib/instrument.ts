@@ -26,8 +26,8 @@ export const STATE_TEXT: Record<RowState, string> = {
   ended: 'ended'
 }
 
-/** A backgrounded tool returns at launch while the real work continues in the tray, so its
- *  terminal state is "launched", never "done". */
+/** A backgrounded tool returns at launch while the real work continues in the tray, so it reads
+ *  "launched" until a shell's end says otherwise. */
 export function rowState(tool: ToolCall, needsYou: boolean, checking = false): RowState {
   const bg = isBackgroundedTool(tool)
   if (tool.result === undefined) return needsYou ? 'needs-you' : checking ? 'checking' : bg ? 'launching' : 'running'
@@ -40,7 +40,7 @@ export function rowState(tool: ToolCall, needsYou: boolean, checking = false): R
   if (tool.isError) return 'failed'
   const sent = tool.name === 'SendMessage' ? sendResultOf(tool.result) : null
   if (sent) return sent.ok ? 'sent' : 'failed'
-  return bg ? 'launched' : 'done'
+  return bg ? (tool.bgEnd ?? 'launched') : 'done'
 }
 
 /** A Monitor's start result lands at once while it keeps watching, so its state follows the
