@@ -41,6 +41,14 @@ function rewriteConfigNotice(text: string): string | undefined {
     if (!m) return 'Two Claude Code config files exist in your config home. Run claude in a terminal for the cleanup steps.'
     return `Two Claude Code config files exist. This run uses ${m[1]}, not ${m[2]}. To clean up, update every host sharing this home to 2.1.319 or later, quit every Claude process, then move the unwanted file aside.`
   }
+  // Clui has no surface that takes a setup token, so that clause points at nothing.
+  if (/^Warning: (?:your organization sign-in|this sign-in can end at any time|this sign-in may have ended between|this sign-in ends between)\b/.test(text)) {
+    return text
+      .replace(/^Warning: (.)/, (_, c: string) => c.toUpperCase())
+      .replace(/Run claude auth login now, or use claude setup-token for unattended jobs\.\s*$/, 'Run claude auth login in a terminal now.')
+      .replace(/Run claude auth login before then, or use claude setup-token for unattended jobs\.\s*$/, 'Run claude auth login in a terminal before then.')
+      .replace(/\. If requests are refused, run claude auth login, or use claude setup-token for unattended jobs\.\s*$/, '. If requests are refused, run claude auth login in a terminal.')
+  }
   return undefined
 }
 
@@ -590,6 +598,14 @@ export class ClaudeSession extends EventEmitter {
       if (this.fault) return
     }
     if (this.restoring && /^Restored .+ from .+\. Changes made since that backup are lost\.$/.test(text)) return
+    const notice = rewriteConfigNotice(text)
+    if (notice) {
+      if (!shownNotices.has(notice)) {
+        shownNotices.add(notice)
+        this.emitEvent({ type: 'error', severity: 'info', message: notice })
+      }
+      return
+    }
     if (/^(warning|warn|note|info)\b[:\s]/i.test(text)) return // benign diagnostic; drop
     // [claude-code:...] tags are machine diagnostics for SDK consumers, not user errors.
     if (/^\[claude-code:/i.test(text)) return
@@ -607,14 +623,6 @@ export class ClaudeSession extends EventEmitter {
     // Clui's come from Bedrock, where updating the CLI is the fix.
     if (/^Claude Code doesn't recognize the model\b/i.test(text)) {
       this.emitEvent({ type: 'error', severity: 'info', message: text.replace(/, or see \S+ to set the window\.$/, '.') })
-      return
-    }
-    const notice = rewriteConfigNotice(text)
-    if (notice) {
-      if (!shownNotices.has(notice)) {
-        shownNotices.add(notice)
-        this.emitEvent({ type: 'error', severity: 'info', message: notice })
-      }
       return
     }
     this.emitEvent({ type: 'error', message: text })

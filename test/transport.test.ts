@@ -625,3 +625,33 @@ reset()
   ok(!events.some((e) => e.type === 'config-corrupt'), 'config: a restore that handshook is no fault')
   s.stop()
 }
+
+// Sign-in expiry warnings (2.1.351): the CLI's prefix and remedy, a middle invented around the binary's fragments.
+{
+  reset()
+  const s = mk()
+  const events: any[] = []
+  s.on('event', (e) => events.push(e))
+  s.start()
+  const c = spawns()[0]
+  ackInit(c)
+  const org = 'Warning: your organization sign-in ends at 2026-12-20 14:00 UTC. Renewing it does not move that date. Run claude auth login now, or use claude setup-token for unattended jobs.'
+  const any = 'Warning: this sign-in can end at any time from now until 2026-12-24 09:00 UTC (2026-12-20 09:00 UTC at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.'
+  const ended = 'Warning: this sign-in may have ended between 2026-12-16 09:00 and 2026-12-17 09:00 UTC. If requests are refused, run claude auth login, or use claude setup-token for unattended jobs.'
+  const google = 'Warning: this sign-in ends between 2026-12-20 09:00 and 2026-12-20 10:00 UTC, because the token exchanged for it (credential_source in the Google credentials file) expires then. Unless that token is renewed first, requests to this upstream will fail.'
+  const drifted ='Warning: your organization sign-in ends at 2026-12-20 14:00 UTC. Run claude login.'
+  c.stderr.emit('data', [org, org, any, ended, google, drifted, 'Warning: Opus 4.8 not available, using Opus 4.7 for this session', ''].join('\n'))
+  const errors = events.filter((e) => e.type === 'error')
+  equal(
+    JSON.stringify(errors.map((e) => [e.severity, e.message])),
+    JSON.stringify([
+      ['info', 'Your organization sign-in ends at 2026-12-20 14:00 UTC. Renewing it does not move that date. Run claude auth login in a terminal now.'],
+      ['info', 'This sign-in can end at any time from now until 2026-12-24 09:00 UTC (2026-12-20 09:00 UTC at the earliest). Renewing it does not move those dates. Run claude auth login in a terminal before then.'],
+      ['info', 'This sign-in may have ended between 2026-12-16 09:00 and 2026-12-17 09:00 UTC. If requests are refused, run claude auth login in a terminal.'],
+      ['info', 'This sign-in ends between 2026-12-20 09:00 and 2026-12-20 10:00 UTC, because the token exchanged for it (credential_source in the Google credentials file) expires then. Unless that token is renewed first, requests to this upstream will fail.'],
+      ['info', 'Your organization sign-in ends at 2026-12-20 14:00 UTC. Run claude login.']
+    ]),
+    'expiry: both warnings advise once each, a changed tail keeps its text, any other warning drops'
+  )
+  s.stop()
+}
