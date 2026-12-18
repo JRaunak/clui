@@ -450,7 +450,7 @@ export function InstrumentRow({
             {opens ? (
               // Not a button: a click here falls through to the row. It's the one sign that this row
               // opens a pane where every other row expands in place.
-              <span className="flex h-7 w-7 items-center justify-center">
+              <span className="-mr-2 flex h-6 w-6 items-center justify-center">
                 <IconOpenPane className="h-4 w-4 text-dim transition-colors pointer-fine:group-hover/row:text-content pointer-fine:group-has-[[data-ui=row-disclose]:hover]/row:text-dim" />
               </span>
             ) : actions && (
