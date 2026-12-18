@@ -21,12 +21,12 @@ export function lumenKeyOf(s: PerSessionState | null): string {
 
 const NONE: ToolCall[] = []
 
-function runningToolsOf(s: PerSessionState): ToolCall[] {
+function runningToolsOf(s: Pick<PerSessionState, 'messages'>): ToolCall[] {
   return s.messages[s.messages.length - 1]?.tools.filter((t) => t.result === undefined && !isBackgroundedTool(t)) ?? NONE
 }
 
 /** Select `n` and `agents` as separate primitives, never the object. */
-export function runningCountOf(s: PerSessionState | null): { n: number; agents: boolean } {
+export function runningCountOf(s: Pick<PerSessionState, 'messages'> | null): { n: number; agents: boolean } {
   const running = s ? runningToolsOf(s) : NONE
   return { n: running.length, agents: running.length > 0 && running.every((t) => t.name === 'Task' || t.name === 'Agent') }
 }

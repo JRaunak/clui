@@ -3,6 +3,7 @@ import type { BlockedPrompt, CompactionMarker } from '../../../shared/sessions'
 import { fmtTokens } from '../lib/formatTokens'
 import {
   activeSlice,
+  mcpAuthCopy,
   paneable,
   useActive,
   useSession,
@@ -31,7 +32,7 @@ import { peerSenderOf } from '../lib/agents'
 import { diveInto } from '../lib/dive'
 import { InstrumentRow } from './InstrumentRow'
 import { RunSentence } from './RunSentence'
-import { foldPlan } from '../lib/instrument'
+import { foldPlan, signInAction } from '../lib/instrument'
 import { IconArrowUp, IconChevron, IconClose, IconEye, IconFile, IconChecklist, IconMessage, IconNoEntry, IconSendToTray, IconShield, IconShieldOff, IconStop, IconWarn } from './Icon'
 import { highlightOf } from '../lib/toolHighlight'
 import { openFileAt, useLinkRoot } from '../lib/openLink'
@@ -360,10 +361,30 @@ function CliWarningRow({ note }: { note: HookNote }): JSX.Element {
   const ephemeral = useActive((s) => !!s?.ephemeral)
   const startSession = useSession((s) => s.startSession)
   const [startHere, pending] = useGuardedAsync(() => startSession(cwd, undefined, ephemeral ? { ephemeral: true } : undefined))
+  const server = note.remedy === 'mcp-sign-in' ? note.server : undefined
+  const auth = useActive((s) => (server ? s?.mcpAuth[server] : undefined))
+  const handleId = useActive((s) => s?.handleId ?? '')
+  const signIn = useSession((s) => s.mcpSignIn)
+  const action = server && live ? signInAction(auth) : null
+  const line = server ? mcpAuthCopy(auth, true) : null
+  const signInFocused = useRef(false)
+  useEffect(() => {
+    if (action || !signInFocused.current) return
+    signInFocused.current = false
+    if (document.activeElement === document.body) focusComposer()
+  }, [action])
   return (
     <div data-ui="cli-warning" className="flex items-center gap-2 text-label text-content">
       <IconWarn className="h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
-      <span className="min-w-0 whitespace-pre-wrap break-words">{note.text}</span>
+      {line && server ? (
+        <span data-ui="launch-mcp-auth" className="min-w-0 break-words">
+          {line[0]}
+          <span className="font-mono">{server}</span>
+          {line[1]}
+        </span>
+      ) : (
+        <span className="min-w-0 whitespace-pre-wrap break-words">{note.text}</span>
+      )}
       {note.remedy === 'new-session' && live && (
         <button
           type="button"
@@ -372,6 +393,25 @@ function CliWarningRow({ note }: { note: HookNote }): JSX.Element {
           className="h-7 shrink-0 rounded-md border border-border px-2 text-label font-medium text-content pointer-fine:hover:bg-bg-raised"
         >
           New session here
+        </button>
+      )}
+      {server && action && (
+        <button
+          type="button"
+          data-ui="launch-mcp-sign-in"
+          aria-busy={auth?.busy || undefined}
+          aria-label={action === 'sign-in' ? `Sign in to ${server}` : undefined}
+          onClick={() => void signIn(handleId, server)}
+          onFocus={() => {
+            signInFocused.current = true
+          }}
+          // A blur to nowhere can be the button unmounting under the focus, which the effect above hands on.
+          onBlur={(e) => {
+            if (e.relatedTarget) signInFocused.current = false
+          }}
+          className="h-7 shrink-0 rounded-md border border-border px-2 text-label font-medium text-content pointer-fine:hover:bg-bg-raised aria-busy:cursor-default"
+        >
+          {action === 'sign-in' ? 'Sign in' : action}
         </button>
       )}
     </div>

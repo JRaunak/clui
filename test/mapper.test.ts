@@ -482,6 +482,21 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   equal(ms.at(-1)?.text, 'Error: No messages to compact', "resume: a failed command's stderr reads as its text, not raw XML")
   ms = await read('stdout.jsonl', [{ type: 'system', subtype: 'local_command', uuid: 'lc', content: '<local-command-stdout>Total cost: $1</local-command-stdout>' }])
   equal(ms.at(-1)?.text, 'Total cost: $1', 'resume: stdout still unwraps')
+  // 2.1.351 writes the live remedy beside toolUseResult.
+  const mcp = { type: 'assistant', uuid: 'a', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'mcp__srv__get', input: {} }] } }
+  const authText = 'MCP server "srv" needs you to sign in again (run /mcp to re-authenticate)'
+  const failed = (remedy: object) => ({
+    type: 'user',
+    uuid: 'r',
+    toolUseResult: `Error: ${authText}`,
+    toolResultRemedy: remedy,
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: authText }] }
+  })
+  ms = await read('needs-auth.jsonl', [prompt('hi'), mcp, failed({ kind: 'mcp_needs_auth', servers: ['srv'], sign_in: 'only' })])
+  equal(JSON.stringify(ms[1].tools[0].needsAuth), '{"server":"srv","only":false}', 'resume: a needs-auth result offers the Sign in, keeping its own words')
+  equal(ms[1].tools[0].result, authText, 'resume: the needs-auth text is untouched')
+  ms = await read('other-remedy.jsonl', [prompt('hi'), mcp, failed({ kind: 'advice_to_claude' })])
+  ok(!ms[1].tools[0].needsAuth, 'resume: another remedy offers no sign-in')
 }
 
 // A fork's transcript opens with the parent's Agent call and the CLI's fork instructions; the pane shows the directive.
@@ -1153,4 +1168,20 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   equal(tr({ remedy }).content, text, 'mapper: the result text is untouched')
   equal(withoutMcpAdvice(text), 'MCP server "srv" needs you to sign in again.', 'mcp advice: the /mcp pointer is cut and the sentence closed')
   equal(withoutMcpAdvice('Token refused.'), 'Token refused.', 'mcp advice: other text is kept')
+}
+
+// A turn the CLI started leaves no Clui uuid, so its init or a peer's `started` marks it running until its end.
+{
+  const m = new EventMapper()
+  feed(m, [{ type: 'system', subtype: 'init', session_id: 's', model: 'x' }])
+  ok(m.turnRunning() && !m.hasOpenTurn(), "mapper: a woken turn's init runs a turn that isn't Clui's")
+  feed(m, [{ type: 'result', subtype: 'success', result: 'ok', origin: { kind: 'task-notification' } }])
+  ok(!m.turnRunning(), "mapper: the woken turn's result ends it")
+  feed(m, [{ type: 'command_lifecycle', command_uuid: 'p', state: 'started' }])
+  ok(m.turnRunning() && !m.hasOpenTurn(), "mapper: a peer command's start runs a turn")
+  feed(m, [{ type: 'command_lifecycle', command_uuid: 'p', state: 'completed' }])
+  ok(!m.turnRunning(), "mapper: the peer command's end ends it without a result")
+  m.trackSent('u', false)
+  feed(m, [{ type: 'command_lifecycle', command_uuid: 'u', state: 'started' }, { type: 'command_lifecycle', command_uuid: 'u', state: 'cancelled' }])
+  ok(!m.hasOpenTurn() && !m.turnRunning(), "mapper: Clui's own lifecycle frames don't count as a CLI turn")
 }

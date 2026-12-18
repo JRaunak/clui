@@ -1,6 +1,6 @@
 import { lineCount, MINUS, type EditCount, type FileChangeSummary } from '../../../shared/changes'
 import { CHANGE_READ_TOOL, changeLabel, messageGist, parseRefs, type ContextReference } from '../../../shared/context'
-import type { ChatMessage, MonitorRecord, PerSessionState, ToolCall } from '../store'
+import type { ChatMessage, McpAuth, MonitorRecord, PerSessionState, ToolCall } from '../store'
 import { isBackgroundedTool, sendResultOf } from './agents'
 import { READ_CHANGE, spokenChange } from './refCopy'
 import { formatCost } from './formatCost'
@@ -465,4 +465,18 @@ function actionLabel(name: string, input: unknown): string {
   if (action === 'network_body' && typeof o.id === 'number') return `response ${o.id}`
   if (action === 'storage') return o.area === 'local' ? 'local storage' : o.area === 'session' ? 'session storage' : o.area === 'indexeddb' ? 'IndexedDB' : 'storage'
   return action.replace(/_/g, ' ')
+}
+
+/** The sign-in control a server's state offers: the first ask names the server, a repeat doesn't. */
+export function signInAction(a: McpAuth | undefined): 'sign-in' | 'Open again' | 'Try again' | null {
+  switch (a?.state ?? 'idle') {
+    case 'idle':
+      return 'sign-in'
+    case 'waiting':
+      return 'Open again'
+    case 'error':
+      return 'Try again'
+    default:
+      return null
+  }
 }

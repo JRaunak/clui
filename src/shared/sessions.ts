@@ -1,7 +1,7 @@
 /**
  * Shared types for session history.
  */
-import type { NotRun, TurnUsage } from './events'
+import type { NeedsAuth, NotRun, TurnUsage } from './events'
 
 /** One past session, summarized from its on-disk `.jsonl`. */
 export interface SessionSummary {
@@ -66,6 +66,7 @@ export interface HistoryToolCall {
   result?: string
   isError?: boolean
   notRun?: NotRun
+  needsAuth?: NeedsAuth
   /** Agent/Task calls only: launched in the background, the history message count when its completion notice
    *  arrived, how long it ran, how many tool calls it made and the model the CLI ran it on. */
   background?: true

@@ -2,6 +2,7 @@ import type { PendingPermission, PerSessionState } from '../store'
 import { isBackgroundedTool } from './agents'
 import { highlightOf } from './toolHighlight'
 import { changeReadOf, isChangeRead, toolLabel } from './instrument'
+import { runningCountOf } from './lumen'
 
 export type SessionStatusKind = 'needs' | 'failed' | 'working' | 'idle'
 
@@ -17,15 +18,30 @@ export interface SessionStatus {
 
 type StatusSlice = Pick<
   PerSessionState,
-  'pendingPermissions' | 'lastError' | 'busy' | 'compacting' | 'thinkingTokens' | 'messages'
+  'pendingPermissions' | 'lastError' | 'busy' | 'compacting' | 'thinkingTokens' | 'messages' | 'streamMs' | 'apiRetry'
 >
+
+/** The CLI itself waits 5 minutes for a first byte before it retries; a minute of that silence is worth saying. A
+ *  resumed very large context can legitimately take this long, which the hint's wording still describes truly. */
+export const STALL_MS = 60_000
+
+/** When the API last sent a busy turn anything. Open tools, gates, compaction and a retry Notice each explain the
+ *  silence themselves, so they read as not quiet. */
+export function quietSinceOf(s: StatusSlice): number | null {
+  return s.busy && !s.compacting && !s.apiRetry && !s.pendingPermissions.length && !runningCountOf(s).n ? s.streamMs : null
+}
+
+export function stalledAt(s: StatusSlice, now: number): boolean {
+  const q = quietSinceOf(s)
+  return q !== null && now - q >= STALL_MS
+}
 
 /**
  * A live session's state for the sidebar's row marks and line 2. Its side chat's request counts only when the
  * session's own queue is empty. "Failed" is the in-chat error box
  * (`lastError`): set by a mid-session error or a failed compact, cleared by the next init or send.
  */
-export function sessionStatusOf(s: StatusSlice, side: PendingPermission | null = null): SessionStatus {
+export function sessionStatusOf(s: StatusSlice, now: number, side: PendingPermission | null = null): SessionStatus {
   const pending = s.pendingPermissions.length
   if (!pending && side) return { kind: 'needs', lead: 'Needs you', rest: `Side chat, allow ${side.displayName || side.toolName}`, count: 1 }
   if (pending > 0) {
@@ -47,14 +63,15 @@ export function sessionStatusOf(s: StatusSlice, side: PendingPermission | null =
         ? [...last.tools].reverse().find((t) => t.result === undefined && !isBackgroundedTool(t))
         : undefined
     if (tool) return { kind: 'working', lead: toolLabel(tool.name), rest: isChangeRead(tool.name) ? (changeReadOf(s.messages, tool.input)?.label ?? null) : argOf(tool.input), count: 0 }
+    if (stalledAt(s, now)) return { kind: 'working', lead: 'No response yet', rest: null, count: 0 }
     return { kind: 'working', lead: s.thinkingTokens !== null ? 'Thinking' : 'Responding', rest: null, count: 0 }
   }
   return { kind: 'idle', lead: 'Idle', rest: null, count: 0 }
 }
 
 /** A primitive key of everything a sidebar row shows from the status, for the sidebar's liveSig. */
-export function statusKey(s: StatusSlice, side: PendingPermission | null = null): string {
-  const st = sessionStatusOf(s, side)
+export function statusKey(s: StatusSlice, now: number, side: PendingPermission | null = null): string {
+  const st = sessionStatusOf(s, now, side)
   return `${st.kind}|${st.lead}|${st.rest ?? ''}|${st.count}`
 }
 

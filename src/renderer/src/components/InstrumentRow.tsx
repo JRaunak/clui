@@ -1,7 +1,7 @@
 import { fileLinkTitle, LinkedText, openFileLink, useLinkTarget } from '../lib/openLink'
 import { openFileLabel, toolPathIn } from '../lib/fileLinks'
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
-import { mcpAuthCopy, useActive, useSession, type McpAuth, type MonitorRecord, type ToolCall } from '../store'
+import { mcpAuthCopy, useActive, useSession, type MonitorRecord, type ToolCall } from '../store'
 import { withoutMcpAdvice } from '../../../shared/events'
 import { focusComposer } from './gates/GateFrame'
 import { formatElapsed } from '../lib/turnEnd'
@@ -30,6 +30,7 @@ import {
   monitorRowState,
   needsYouToolIdOf,
   rowState,
+  signInAction,
   summarizeInput,
   tierOf,
   toolLabel,
@@ -138,20 +139,6 @@ function StatusText({ state, startMs, exit }: { state: RowState; startMs?: numbe
       return <span className="text-faint">sent</span>
     default:
       return <span className="text-faint">done</span>
-  }
-}
-
-/** The sign-in control a server's state offers: the first ask names the server, a repeat doesn't. */
-function signInAction(a: McpAuth | undefined): 'sign-in' | 'Open again' | 'Try again' | null {
-  switch (a?.state ?? 'idle') {
-    case 'idle':
-      return 'sign-in'
-    case 'waiting':
-      return 'Open again'
-    case 'error':
-      return 'Try again'
-    default:
-      return null
   }
 }
 

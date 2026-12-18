@@ -95,7 +95,7 @@ equal(summarizeInput({ skill: 'create-cso-pr', args: '--help' }), 'create-cso-pr
   equal(toolLabel('Agent') + toolLabel('mcp__clui-browser__click') + toolLabel('Read'), 'AgentBrowserRead', 'toolLabel: the other names are unchanged')
   equal(JSON.stringify(changeReadOf(messages as never, { ref: REF })), JSON.stringify({ label: 'mcp.ts · before L3', spoken: 'mcp.ts change, before side, line 3' }), 'change_read: summary from the sent ref')
   equal(changeReadOf(messages as never, { ref: `chg_${'4'.repeat(32)}` }), null, 'change_read: a ref never sent has no summary')
-  const st = sessionStatusOf({ pendingPermissions: [], lastError: null, busy: true, compacting: false, thinkingTokens: null, messages } as never)
+  const st = sessionStatusOf({ pendingPermissions: [], lastError: null, busy: true, compacting: false, thinkingTokens: null, messages } as never, 0)
   equal(`${st.lead} ${st.rest}`, 'Read change mcp.ts · before L3', 'change_read: status line')
 }
 

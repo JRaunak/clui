@@ -425,7 +425,7 @@ export class ClaudeSession extends EventEmitter {
     this.initRequestId = null
     this.initAcked = false
     this.reconnecting = false
-    const midTurn = this.mapper.hasOpenTurn()
+    const midTurn = this.mapper.turnRunning()
     this.parser = new NdjsonParser()
     this.mapper = new EventMapper(this.opts.model)
     this.scheduleCalls.clear()
@@ -594,7 +594,7 @@ export class ClaudeSession extends EventEmitter {
         if (ev.type === 'permission-cancel') this.elicitations.delete(ev.requestId)
         this.emitEvent(ev)
       }
-      if (this.effortDeferred && !this.mapper.hasOpenTurn()) this.respawnForEffort()
+      if (this.effortDeferred && !this.mapper.turnRunning()) this.respawnForEffort()
     }
   }
 
@@ -960,7 +960,7 @@ export class ClaudeSession extends EventEmitter {
     // A respawn that started while this waited builds from the current opts already, and the failure may only be
     // the retired child never answering.
     if (gen !== this.generation || this.respawning) return
-    if (this.mapper.hasOpenTurn()) this.effortDeferred = true
+    if (this.mapper.turnRunning()) this.effortDeferred = true
     else this.respawnForEffort()
   }
 

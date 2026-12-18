@@ -190,7 +190,9 @@ export interface HookNote {
   text: string
   count: number
   level?: 'warning'
-  remedy?: 'new-session'
+  remedy?: 'new-session' | 'mcp-sign-in'
+  /** The MCP server an `mcp-sign-in` note signs in to. */
+  server?: string
 }
 
 /** One plugin's `ui_status` line. */
@@ -377,13 +379,14 @@ export interface McpAuth {
   error?: string
 }
 
-/** A sign-in line as text around the server name, which the row sets in mono. */
-export function mcpAuthCopy(a: McpAuth | undefined): [string, string] {
+/** A sign-in line as text around the server name, which the row sets in mono. `launch`: the server read needs-auth
+ *  at init, so no call has failed yet. */
+export function mcpAuthCopy(a: McpAuth | undefined, launch = false): [string, string] {
   switch (a?.state) {
     case 'waiting':
       return ['Finish signing in to ', ' in your browser.']
     case 'signed-in':
-      return ['Signed in to ', '. Ask Claude to try again.']
+      return launch ? ['Signed in to ', '.'] : ['Signed in to ', '. Ask Claude to try again.']
     case 'confirming':
       return ['Connecting to ', '.']
     case 'error':
@@ -391,7 +394,7 @@ export function mcpAuthCopy(a: McpAuth | undefined): [string, string] {
     case 'bad-url':
       return ["Clui didn't open the sign-in link for ", " because it isn't a web address."]
     default:
-      return ['MCP server "', '" needs you to sign in again.']
+      return launch ? ['MCP server "', '" needs you to sign in before Claude can use it.'] : ['MCP server "', '" needs you to sign in again.']
   }
 }
 
@@ -2776,6 +2779,9 @@ function currentAssistant(messages: ChatMessage[], wokenBy?: WokenTask[]): ChatM
 const sameNote = (a: HookNote, b: HookNote): boolean =>
   a.event === b.event && a.matcher === b.matcher && a.plugin === b.plugin && a.text === b.text
 
+const hasSignInNote = (messages: ChatMessage[], server: string): boolean =>
+  messages.some((m) => m.hookNotes?.some((n) => n.remedy === 'mcp-sign-in' && n.server === server))
+
 function withNote(notes: HookNote[], note: HookNote): HookNote[] {
   const i = notes.findIndex((n) => sameNote(n, note))
   return i < 0 ? [...notes, note] : notes.map((n, j) => (j === i ? { ...n, count: n.count + 1 } : n))
@@ -2920,6 +2926,8 @@ function endProcess(slice: PerSessionState, messages: ChatMessage[], cutTurn: bo
   messages.forEach((m, i) => {
     if (m.tools.some((t) => t.result === undefined)) messages[i] = { ...m, tools: m.tools.map(endOpen) }
   })
+  // A peer placeholder holds no text until its result, which this process will never send.
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === 'peer' && messages[i].peer?.pending) messages.splice(i, 1)
   if (Object.values(slice.subagentMessages).some((entries) => entries.some(openEntry)))
     patch.subagentMessages = Object.fromEntries(
       Object.entries(slice.subagentMessages).map(([id, entries]) => [
@@ -3838,6 +3846,15 @@ export const useSession = create<SessionStore>((set, get) => ({
             const diff = parent?.initTools.length ? toolSurfaceDiff(parent, e) : null
             patch.cacheCold = diff && diff.length > 0
             if (diff?.length) coldDiff.diff = diff
+          } else {
+            // Init repeats on every respawn, so a server already noted stays one note. It mostly lands with the first
+            // prompt, and a note standing between that prompt and its reply would split the turn.
+            const ask = e.mcpServers.filter((m) => m.status === 'needs-auth' && !hasSignInNote(slice.messages, m.name))
+            if (ask.length) {
+              const msgs = slice.messages.slice()
+              for (const m of ask) placeNote(msgs, { level: 'warning', text: mcpAuthCopy(undefined, true).join(m.name), remedy: 'mcp-sign-in', server: m.name, count: 1 }, !slice.busy)
+              patch.messages = msgs
+            }
           }
           // Reconcile the PICKER (modelChoice) to the model the CLI actually reports.
           // On resume, the CLI keeps the model the session last used (a mid-session

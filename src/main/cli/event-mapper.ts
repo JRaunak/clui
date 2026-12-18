@@ -5,7 +5,7 @@
  * defensive: an unknown envelope maps to nothing rather than throwing, so CLI version
  * drift skips the envelope instead of crashing the app.
  */
-import { normalizeSlashCommands, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
+import { needsAuthOf, normalizeSlashCommands, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
 import { contextWindowForModel, deriveModelInfo, modelKey } from '../../shared/settings'
 
 type ModelUsage = Record<
@@ -122,7 +122,7 @@ interface RawEnvelope {
   tool_result_meta?: Array<{
     id?: string
     non_execution_kind?: string
-    remedy?: { kind?: string; servers?: unknown; sign_in?: string }
+    remedy?: unknown
     rewritten_by_plugin?: unknown
   }>
   /** On a user/tool_result envelope: the tool's structured result, a string for some tools. */
@@ -315,6 +315,9 @@ export class EventMapper {
    *  denied with no permission_denied event was refused by the user: the gate's Deny is the only
    *  denial that emits none. A withdrawn request leaves, since nobody answered it. */
   private gated = new Map<string, string>()
+  /** From a turn's `system/init`, or a peer command's `started`, to its result. The CLI opens every turn with an
+   *  init, a wake or a peer message included, and those leave no uuid in `unanswered`. */
+  private running = false
 
   trackSent(uuid: string, sendNow: boolean): void {
     this.unanswered.add(uuid)
@@ -326,6 +329,11 @@ export class EventMapper {
   /** A message Clui sent is still being worked on, so a new one joins that turn. */
   hasOpenTurn(): boolean {
     return this.unanswered.size > 0
+  }
+
+  /** Clui's turn or one the CLI started is running, so a respawn would kill it. */
+  turnRunning(): boolean {
+    return this.unanswered.size > 0 || this.running
   }
 
   /** Suppress the next result's is_error box (see the `interrupted` field). */
@@ -382,6 +390,12 @@ export class EventMapper {
   }
 
   private mapEnvelope(env: RawEnvelope): DomainEvent[] {
+    if (env.type === 'result') this.running = false
+    else if (env.type === 'system' && env.subtype === 'init') this.running = true
+    else if (env.type === 'command_lifecycle' && !(env.command_uuid && this.stamped.has(env.command_uuid))) {
+      if (env.state === 'started') this.running = true
+      else if (env.state === 'completed' || env.state === 'cancelled') this.running = false
+    }
     // A Clui-injected `/rename` turn (see suppressRenameTurn): swallow through the result.
     if (this.suppressRenameTurn) {
       if (env.type === 'result') this.suppressRenameTurn = false
@@ -1080,7 +1094,7 @@ export class EventMapper {
         const kind = meta?.non_execution_kind
         const text = stringifyResultContent(block.content)
         const notRun = notRunOf(kind, text)
-        const server = meta?.remedy?.kind === 'mcp_needs_auth' && Array.isArray(meta.remedy.servers) ? meta.remedy.servers[0] : undefined
+        const needsAuth = needsAuthOf(meta?.remedy, !!meta?.rewritten_by_plugin)
         out.push({
           type: 'tool-result',
           toolUseId: block.tool_use_id,
@@ -1089,9 +1103,7 @@ export class EventMapper {
           ...(kind && STOP_KINDS.has(kind) && (this.interrupted || this.sentNow.size > 0) ? { stopped: true } : notRun ? { notRun } : {}),
           ...(typeof toolUses === 'number' ? { toolUses } : {}),
           ...(typeof resolvedModel === 'string' && resolvedModel ? { resolvedModel } : {}),
-          // A tool belongs to one server, so the remedy names one. `only` is the CLI's leave to word it, which a
-          // plugin's rewrite of the text takes back.
-          ...(typeof server === 'string' && server ? { needsAuth: { server, only: meta?.remedy?.sign_in === 'only' && !meta.rewritten_by_plugin } } : {})
+          ...(needsAuth ? { needsAuth } : {})
         })
       }
     }

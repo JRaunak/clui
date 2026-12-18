@@ -1058,7 +1058,7 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
       equal(rowState(cur().subagentMessages.ag[0].tool, false), 'ended', `exit: a subagent's unanswered call reads ended (${at})`)
       equal(cur().subagentMessages.ag[1].tool.result, 'fine', `exit: a subagent's answered call keeps its result (${at})`)
       equal(agentRunState(cur(), { by: 'tool', id: 'ag' }).state, 'interrupted', `exit: the agent it ended under reads interrupted, never done (${at})`)
-      ok(sessionStatusOf(cur()).kind !== 'needs', `exit: the sidebar no longer says needs you (${at})`)
+      ok(sessionStatusOf(cur(), Date.now()).kind !== 'needs', `exit: the sidebar no longer says needs you (${at})`)
       ok(byId('t2').result === 'out' && !byId('t2').ended, `exit: an answered call keeps its result (${at})`)
       ok(byId('t3').stopped && !byId('t3').ended, `exit: a stopped call stays stopped (${at})`)
       ok(cur().messages[0] === user && cur().messages[1] === done, `exit: messages with nothing open keep their identity (${at})`)
@@ -2120,7 +2120,7 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   ev({ type: 'permission-request', requestId: 'r', toolName: 'WebFetch', displayName: 'WebFetch', input: {} })
   equal(sidePhase(side()), 'needs', 'side phase: a gate is needs')
   ok(sidePending(st(), 'h1')?.requestId === 'r', 'side pending: the parent sees its side gate')
-  const status = sessionStatusOf(cur(), sidePending(st(), 'h1'))
+  const status = sessionStatusOf(cur(), Date.now(), sidePending(st(), 'h1'))
   ok(status.kind === 'needs' && status.rest === 'Side chat, allow WebFetch', "side pending: the parent's sidebar line reads it")
   ev({ type: 'process-exit', code: 1 })
   equal(sidePhase(side()), 'ended', 'side phase: ended outranks a waiting gate')
@@ -2682,4 +2682,32 @@ const partials = (env: any): any[] =>
   await first
   equal(cur().mcpAuth.srv.state, 'signed-in', 'mcp auth: a late reply never undoes a confirmed sign-in')
   delete replies.mcpSignIn
+}
+
+// A server that needs sign-in at launch gets one note, however often the CLI inits.
+{
+  const init = (status: string): void =>
+    st().applyEvent('h1', { type: 'session-init', sessionId: 'sess-1', model: 'm', permissionMode: 'default', tools: [], mcpServers: [{ name: 'srv', status }, { name: 'ok', status: 'connected' }], cwd: '/tmp/w' })
+  reset({ busy: true, messages: [{ id: 'u', role: 'user', text: 'hi', thinking: '', tools: [], blocks: [] }] })
+  init('needs-auth')
+  init('needs-auth')
+  const notes = cur().messages.flatMap((m) => m.hookNotes ?? [])
+  equal(notes.length, 1, 'launch auth: one note for the server, none for a connected one')
+  ok(notes[0].remedy === 'mcp-sign-in' && notes[0].server === 'srv' && notes[0].count === 1 && notes[0].level === 'warning', 'launch auth: a re-init neither repeats nor bumps it')
+  equal(notes[0].text, 'MCP server "srv" needs you to sign in before Claude can use it.', 'launch auth: the copy says nothing failed')
+  ok(cur().messages.length === 1 && cur().messages[0].hookNotes?.length === 1, 'launch auth: mid-turn, the note hangs under the prompt')
+  equal(mcpAuthCopy({ state: 'signed-in' }, true).join('srv'), 'Signed in to srv.', 'launch auth: signed in claims no retry')
+
+  reset({ messages: [], side: { parent: 'p' } })
+  init('needs-auth')
+  equal(cur().messages.length, 0, 'launch auth: a side chat gets no note')
+}
+
+// A process that ends leaves no peer placeholder pending.
+for (const end of [{ type: 'process-exit', code: 1 }, { type: 'process-replaced', midTurn: false }] as const) {
+  reset({ busy: true, messages: [] })
+  st().applyEvent('h1', { type: 'peer-message', from: 'a', body: 'kept' })
+  st().applyEvent('h1', { type: 'peer-pending' })
+  st().applyEvent('h1', end as never)
+  equal(cur().messages.filter((m) => m.role === 'peer').map((m) => m.text).join(','), 'kept', `peer: ${end.type} drops the pending placeholder and keeps a delivered message`)
 }

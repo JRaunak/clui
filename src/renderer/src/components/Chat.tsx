@@ -1,7 +1,7 @@
 import { changeTail, refLabel, relativeTo, type DraftReference } from '../../../shared/context'
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Virtuoso, type StateSnapshot, type VirtuosoHandle } from 'react-virtuoso'
-import { SliceScope, resumable, useActive, useSession, EMPTY_MESSAGES, EMPTY_QUEUED, EMPTY_TASKS, type QueuedMessage, type SendAttachment } from '../store'
+import { SliceScope, resumable, useActive, useSession, EMPTY_MESSAGES, EMPTY_QUEUED, EMPTY_TASKS, type ChatMessage, type QueuedMessage, type SendAttachment } from '../store'
 import { ContextChips } from './ContextChips'
 import { Button } from './Button'
 import { FileIcon } from './FileIcon'
@@ -34,6 +34,8 @@ const QUICK_PERMISSION_PHRASE: Partial<Record<PermissionModeChoice, string>> = {
   bypassPermissions: 'runs without asking',
   inherit: 'uses your default permissions'
 }
+
+const notesOnly = (m?: ChatMessage): boolean => m?.role === 'assistant' && !!m.hookNotes
 
 /**
  * Virtualized transcript. react-virtuoso renders only the visible window, so the full
@@ -347,6 +349,7 @@ export function Chat({ onScrollbarWidth }: { onScrollbarWidth?: (w: number) => v
     )
   }
 
+  const divider = (i: number): boolean => resumed && historyCount > 0 && i === historyCount
   return (
     <div className="relative min-h-0 flex-1">
       <Virtuoso
@@ -366,8 +369,13 @@ export function Chat({ onScrollbarWidth }: { onScrollbarWidth?: (w: number) => v
           // H-padding on the item, never the Virtuoso scroller: scroller padding inflates
           // scrollWidth past clientWidth (a react-virtuoso quirk), producing a spurious h-scrollbar.
           // A prompt drops its bottom padding so it sits 24px above its reply while turns stay 48px apart.
-          // The last prompt drops it too, so the reply lands without shifting the prompt.
-          <div className={`mx-auto max-w-5xl px-7 ${m.role === 'user' && (messages[index + 1]?.role ?? 'assistant') === 'assistant' ? 'pt-6' : 'py-6'}`}>
+          // The last prompt drops it too, so the reply lands without shifting the prompt, and a notes-only item
+          // tucks 8px under whatever precedes it unless the resumed divider sits between them.
+          <div
+            className={`mx-auto max-w-5xl px-7 ${notesOnly(m) && index > 0 && !divider(index) ? 'pt-2' : 'pt-6'} ${
+              (m.role === 'user' && (messages[index + 1]?.role ?? 'assistant') === 'assistant') || (notesOnly(messages[index + 1]) && !divider(index + 1)) ? '' : 'pb-6'
+            }`}
+          >
             {resumed && historyCount > 0 && index === historyCount && (
               <div className="mb-6 flex items-center gap-2 text-caps uppercase text-faint">
                 <span className="h-px flex-1 bg-border" />

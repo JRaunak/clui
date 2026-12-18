@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import type { SessionSummary } from '../../../shared/sessions'
 import { useSession, forgetSessionModel, sidePending, sessionDisplayTitle, surfaceLabel, expireEvicted, UNDO_MS } from '../store'
 import { SURFACE_TAB_CAP } from '../../../shared/surfaces'
-import { sessionStatusOf, statusKey, statusText, type SessionStatus } from '../lib/sessionStatus'
+import { STALL_MS, quietSinceOf, sessionStatusOf, stalledAt, statusKey, statusText, type SessionStatus } from '../lib/sessionStatus'
 import {
   IconRefresh,
   IconChevron,
@@ -194,12 +194,34 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
   // Unmounting is not an undo: the deletes still waiting on their cards commit now.
   useEffect(() => () => pendingRef.current.forEach((pd) => void commitDelete(pd)), [commitDelete])
 
+  // One clock for every row's stall: it wakes at the earliest quiet session's threshold. The key leaves out streamMs,
+  // so streaming text doesn't re-render the sidebar; the effect reads the times unsubscribed. A stalled session that
+  // streams again flips its mark, which rearms the clock for its next silence.
+  const [now, setNow] = useState(Date.now)
+  const quietKey = useSession((s) =>
+    Object.values(s.sessions)
+      .filter((v) => quietSinceOf(v) !== null)
+      .map((v) => `${v.handleId}:${stalledAt(v, now) ? 1 : 0}`)
+      .join(',')
+  )
+  useEffect(() => {
+    const t = Date.now()
+    let next = Infinity
+    for (const v of Object.values(useSession.getState().sessions)) {
+      const q = quietSinceOf(v)
+      if (q !== null && q + STALL_MS > t) next = Math.min(next, q + STALL_MS)
+    }
+    if (next === Infinity) return
+    const id = setTimeout(() => setNow(Date.now()), next - t)
+    return () => clearTimeout(id)
+  }, [quietKey, now])
+
   // Shallow signature of the live sessions: re-renders only when identity/busy/pending-count changes.
   const liveSig = useSession(
     useShallow((s) =>
       Object.values(s.sessions).map(
         (v) =>
-          `${v.handleId} ${v.sessionId ?? ''} ${v.cwd} ${v.busy ? 1 : 0} ${v.exited ? 1 : 0} ${v.pendingPermissions.length} ${Object.values(v.backgroundTasks).filter((t) => t.status === 'running').length} ${v.createdMs} ${v.title ?? ''} ${statusKey(v, sidePending(s, v.handleId))}`
+          `${v.handleId} ${v.sessionId ?? ''} ${v.cwd} ${v.busy ? 1 : 0} ${v.exited ? 1 : 0} ${v.pendingPermissions.length} ${Object.values(v.backgroundTasks).filter((t) => t.status === 'running').length} ${v.createdMs} ${v.title ?? ''} ${statusKey(v, now, sidePending(s, v.handleId))}`
       )
     )
   )
@@ -212,7 +234,7 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
       for (const v of Object.values(s.sessions)) {
         if (v.exited) continue
         live++
-        const k = sessionStatusOf(v, sidePending(s, v.handleId)).kind
+        const k = sessionStatusOf(v, now, sidePending(s, v.handleId)).kind
         if (k === 'working') working++
         else if (k === 'needs') needs++
       }
@@ -319,7 +341,7 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
           bgCount: liveMatch
             ? Object.values(liveMatch.backgroundTasks).filter((t) => t.status === 'running').length
             : 0,
-          status: stillLive ? sessionStatusOf(liveMatch!, sidePending(st, liveMatch!.handleId)) : null
+          status: stillLive ? sessionStatusOf(liveMatch!, now, sidePending(st, liveMatch!.handleId)) : null
         })
       }
     }
@@ -344,7 +366,7 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
         busy: s.busy,
         pendingCount: s.pendingPermissions.length,
         bgCount: Object.values(s.backgroundTasks).filter((t) => t.status === 'running').length,
-        status: sessionStatusOf(s, sidePending(st, s.handleId))
+        status: sessionStatusOf(s, now, sidePending(st, s.handleId))
       })
     }
 

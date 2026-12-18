@@ -12,10 +12,7 @@ import { runningCountOf, useLumenSite } from '../lib/lumen'
 import { randomWorkingVerb } from '../lib/workingVerbs'
 import { fmtTokens } from '../lib/formatTokens'
 import { formatElapsed } from '../lib/turnEnd'
-
-/** The CLI itself waits 5 minutes for a first byte before it retries; a minute of that silence is worth saying. A
- *  resumed very large context can legitimately take this long, which the hint's wording still describes truly. */
-const STALL_MS = 60_000
+import { STALL_MS, quietSinceOf } from '../lib/sessionStatus'
 
 export function WorkingStatus({ taskMerged = false, afterPrompt = false }: { taskMerged?: boolean; afterPrompt?: boolean }): JSX.Element {
   // Elapsed derives from the turn's start timestamp in the slice, not component mount, so switching sessions
@@ -26,8 +23,7 @@ export function WorkingStatus({ taskMerged = false, afterPrompt = false }: { tas
   const parallel = useActive((s) => runningCountOf(s).n)
   const agents = useActive((s) => runningCountOf(s).agents)
   const handleId = useActive((s) => s?.handleId ?? null)
-  // Open tools, gates, compaction and a retry Notice each explain the silence themselves.
-  const quietSince = useActive((s) => (s?.busy && !s.compacting && !s.apiRetry && !s.pendingPermissions.length && !runningCountOf(s).n ? s.streamMs : null))
+  const quietSince = useActive((s) => (s ? quietSinceOf(s) : null))
   const [stalled, setStalled] = useState(() => quietSince !== null && Date.now() - quietSince >= STALL_MS)
   useEffect(() => {
     const wait = quietSince === null ? null : quietSince + STALL_MS - Date.now()

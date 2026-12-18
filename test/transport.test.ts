@@ -116,6 +116,7 @@ reset()
   ok(c1.spawnargs.includes('--fork-session'), 'transport: first spawn forks')
   ackInit(c1)
   c1.stdout.emit('data', JSON.stringify({ type: 'system', subtype: 'init', session_id: 'FORKED', cwd: '/tmp', tools: [], model: 'orig' }) + '\n')
+  c1.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 'FORKED' }) + '\n')
   s.setEffort('max')
   await tick()
   respond(c1, 'apply_flag_settings', 'error')
@@ -297,6 +298,7 @@ reset()
   equal(statSync(file(c1)).mode & 0o777, 0o600, 'transport: the config is 0600')
   ackInit(c1)
   c1.stdout.emit('data', JSON.stringify({ type: 'system', subtype: 'init', session_id: 'S', cwd: '/tmp', tools: [], model: 'orig' }) + '\n')
+  c1.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 'S' }) + '\n')
   s.setEffort('max')
   await tick()
   respond(c1, 'apply_flag_settings', 'error')
@@ -324,6 +326,7 @@ reset()
   ackInit(c1)
   c1.stdout.emit('data', JSON.stringify({ type: 'system', subtype: 'init', session_id: 'S', cwd: '/tmp', tools: [], model: 'orig' }) + '\n')
   ok(!existsSync(file(c1)), 'transport: the append file is removed after init')
+  c1.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 'S' }) + '\n')
   s.setEffort('max')
   await tick()
   respond(c1, 'apply_flag_settings', 'error')
@@ -413,6 +416,7 @@ reset()
   const c1 = spawns()[0]
   ackInit(c1)
   c1.stdout.emit('data', JSON.stringify({ type: 'system', subtype: 'init', session_id: 'S', cwd: '/tmp', tools: [], model: 'orig' }) + '\n')
+  c1.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 'S' }) + '\n')
   const uuids: string[] = []
   const written: string[] = []
   let first = true
@@ -795,5 +799,56 @@ reset()
   status('connected')
   equal(JSON.stringify(await r), '{"ok":true,"opened":false}', 'transport: an already connected server skips the browser')
   ok(events.filter((e) => e.type === 'mcp-servers').length === 2, 'transport: and is reported again, unchanged list or not')
+  s.stop()
+}
+
+// A turn the CLI started (a wake, a peer message) has no Clui uuid, so its init and result bracket it instead.
+for (const [label, opening, closing] of [
+  ['task-notification', [{ type: 'system', subtype: 'init', session_id: 'S', model: 'orig' }, { type: 'system', subtype: 'task_notification', task_id: 'b1', status: 'completed' }], { origin: { kind: 'task-notification' } }],
+  ['peer', [{ type: 'command_lifecycle', command_uuid: 'p1', state: 'started' }], { origin: { kind: 'peer', name: 'other', body: 'hi' } }]
+] as const) {
+  reset()
+  const s = mk({ effort: 'high' })
+  const events: any[] = []
+  s.on('event', (e) => events.push(e))
+  s.start()
+  const c1 = spawns()[0]
+  let kills = 0
+  c1.kill = () => ++kills > 0
+  ackInit(c1)
+  for (const env of opening) c1.stdout.emit('data', JSON.stringify(env) + '\n')
+  s.setEffort('low')
+  await tick()
+  respond(c1, 'apply_flag_settings', 'error')
+  await tick()
+  equal(kills, 0, `transport: an effort failure during a ${label} turn kills nothing yet`)
+  c1.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', ...closing }) + '\n')
+  equal(kills, 1, `transport: the ${label} turn's result starts the respawn`)
+  c1.emit('close', 0)
+  await tick()
+  equal(events.find((e) => e.type === 'process-replaced')?.midTurn, false, `transport: the ${label} respawn cut no turn`)
+  s.stop()
+}
+
+// A CLI-started turn that never reports a result still can't hold a respawn past its process.
+reset()
+{
+  const s = mk({ effort: 'high' })
+  const events: any[] = []
+  s.on('event', (e) => events.push(e))
+  s.start()
+  const c1 = spawns()[0]
+  let kills = 0
+  c1.kill = () => ++kills > 0
+  ackInit(c1)
+  c1.stdout.emit('data', JSON.stringify({ type: 'system', subtype: 'init', session_id: 'S', model: 'orig' }) + '\n')
+  s.setEffort('low')
+  await tick()
+  respond(c1, 'apply_flag_settings', 'error')
+  await tick()
+  c1.emit('close', 0)
+  await tick()
+  ok(kills === 0 && spawns().length === 1, 'transport: an exit mid CLI-started turn drops the deferred respawn')
+  ok(events.some((e) => e.type === 'process-exit'), 'transport: and the session ends instead of waiting on it')
   s.stop()
 }

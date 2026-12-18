@@ -575,6 +575,15 @@ export interface NeedsAuth {
   only: boolean
 }
 
+/** The live `tool_result_meta[].remedy` or the jsonl's `toolResultRemedy`. A tool belongs to one server, so the
+ *  remedy names one. `rewritten`: a plugin rewrote the result text, which takes back the leave to word it. */
+export function needsAuthOf(remedy: unknown, rewritten: boolean): NeedsAuth | undefined {
+  if (!remedy || typeof remedy !== 'object') return undefined
+  const { kind, servers, sign_in } = remedy as { kind?: unknown; servers?: unknown; sign_in?: unknown }
+  const server = kind === 'mcp_needs_auth' && Array.isArray(servers) ? servers[0] : undefined
+  return typeof server === 'string' && server ? { server, only: sign_in === 'only' && !rewritten } : undefined
+}
+
 export const sentence = (text: string): string => {
   const t = text.trim()
   return t && !/[.!?]$/.test(t) ? `${t}.` : t
