@@ -279,9 +279,7 @@ function Row({
         <span className="h-1.5 w-1.5 rounded-full bg-info" />
       ) : task.status === 'failed' ? (
         // Killed was a requested stop, so only a real failure takes the err tone. The
-        // trailing word states it too, so this isn't colour alone. The word stays faint:
-        // err is 4.34:1 on the hover surface, which fails 4.5:1 as small text, while the
-        // glyph only needs 3:1.
+        // trailing word states it too, so this isn't colour alone.
         <IconWarn className="h-3.5 w-3.5 text-err" />
       ) : task.ended ? (
         HOLLOW_RING

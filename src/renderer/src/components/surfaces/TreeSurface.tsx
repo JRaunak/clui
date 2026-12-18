@@ -32,7 +32,7 @@ const STATE_BODY = 'flex flex-col items-start gap-2 px-4 py-6'
 const ROW = 'relative isolate flex h-6 cursor-default select-none items-center gap-1.5 pr-2'
 const RING = 'group-focus-visible/tree:data-focused:outline-2 group-focus-visible/tree:data-focused:-outline-offset-2 group-focus-visible/tree:data-focused:outline-ring'
 const SELECTED =
-  'aria-selected:bg-control-hover aria-selected:before:absolute aria-selected:before:inset-y-1 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-content'
+  'aria-selected:bg-row-hover aria-selected:before:absolute aria-selected:before:inset-y-1 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-content'
 const LINK = 'text-content underline decoration-dim underline-offset-2'
 
 const SHORT: Record<Refusal['reason'], string> = {
@@ -539,7 +539,7 @@ export function TreeSurface({ handleId, cwd }: { handleId: string; cwd: string }
         aria-description={description || undefined}
         title={[r.rel, kindLine.slice(0, -1), dimLine.slice(0, -1), changeLine.slice(0, -1)].filter(Boolean).join('\n')}
         style={indent(r.depth)}
-        className={`${ROW} ${RING} ${SELECTED} pointer-fine:hover:bg-control-hover`}
+        className={`${ROW} ${RING} ${SELECTED} pointer-fine:hover:bg-row-hover`}
       >
         {wash?.key === r.key && (
           <span

@@ -841,7 +841,7 @@ export function DiffSurface({ handleId }: { handleId: string }): JSX.Element {
                     {...(on ? { 'data-pane-title': '' } : {})}
                     onClick={() => select(x.path, true)}
                     onKeyDown={(e) => onOptionKey(e, i)}
-                    className="relative flex h-6 w-full cursor-default items-baseline gap-2 rounded px-2 text-left leading-6 hover:bg-control-hover aria-selected:bg-control-hover aria-selected:before:absolute aria-selected:before:inset-y-1 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-content"
+                    className="relative flex h-6 w-full cursor-default items-baseline gap-2 rounded px-2 text-left leading-6 pointer-fine:hover:bg-row-hover aria-selected:bg-row-hover aria-selected:before:absolute aria-selected:before:inset-y-1 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-content"
                   >
                     <span className="min-w-0 truncate font-mono text-code text-content">{baseOf(x.path)}</span>
                     <span aria-hidden="true" className="min-w-0 flex-1 truncate font-mono text-meta text-faint">{cut > 0 ? r.slice(0, cut) : ''}</span>

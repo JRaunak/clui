@@ -199,7 +199,7 @@ export function ChangedFiles(): JSX.Element | null {
                   <li key={c.path}>
                     <button
                       type="button"
-                      className="flex h-6 w-full items-baseline gap-2 rounded px-1 text-left leading-6 transition-colors hover:bg-control-hover"
+                      className="flex h-6 w-full items-baseline gap-2 rounded px-1 text-left leading-6 transition-colors pointer-fine:hover:bg-row-hover"
                       onClick={(e) => (paneAvailable && !e.metaKey ? viewChanges(c.path) : void openFile(c.path))}
                       onKeyDown={(e) => {
                         // A button's Enter fires click without a reliable modifier, so ⌘Enter is caught here.

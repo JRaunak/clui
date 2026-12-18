@@ -152,7 +152,7 @@ export function PanePicker(): JSX.Element {
                 aria-description={it.description}
                 aria-keyshortcuts={it.keys}
                 onClick={it.run}
-                className="relative flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-left text-label text-content -outline-offset-2 pointer-fine:hover:bg-control-hover focus-visible:bg-control-hover"
+                className="relative flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-left text-label text-content -outline-offset-2 pointer-fine:hover:bg-row-hover focus-visible:bg-row-hover"
               >
                 <it.Glyph className="h-3.5 w-3.5 shrink-0 text-dim" />
                 <span className="min-w-0 flex-1 truncate">{it.label}</span>

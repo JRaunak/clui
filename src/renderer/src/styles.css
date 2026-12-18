@@ -74,7 +74,7 @@
   /* Status: neutral/conventional (not rehued), so terracotta stays the unique accent. */
   --teal-400: #4ec9b0; /* ok / success / live */
   --amber-400: #d9a03a; /* warn */
-  --red-400: #f14c4c; /* err / destructive */
+  --red-400: #f25555; /* err / destructive */
   --blue-400: #4a9eff; /* info */
   --orange-400: #ff7b3a; /* effort: X-High (between warn amber and err red) */
 
@@ -178,7 +178,7 @@
   --color-add-surface: oklch(0.275 0.05 177);
   --color-del-surface: oklch(0.275 0.065 25);
   --color-diff-add-sign: var(--color-ok);
-  /* err itself is 4.25:1 on the del tint, so the sign takes a lighter red. */
+  /* err itself is 4.49:1 on the del tint, so the sign takes a lighter red. */
   --color-diff-del-sign: #ff8a80;
   /* The File surface's selected lines: the row form of ::selection. Past 12%, light theme's ok and keyword text drop toward 4.5:1. */
   --color-line-selected: color-mix(in oklab, var(--color-accent) 12%, var(--color-bg));
@@ -440,11 +440,10 @@
 
 /* In dark, hover and selection both lift, so the sidebar's hover takes a smaller step than the global one and selection
    stays clearly above it. Over a light window the dark glass lands near ink-900, so glass takes lighter steps and nudges
-   the two foregrounds that fall short there. */
+   control-edge, which falls short there. */
 :root:not([data-theme='light']) .surface-sidebar {
   --color-bg-raised: if(style(--window-material: glass): #2b2b2d; else: var(--ink-900));
   --color-row-selected: if(style(--window-material: glass): #323234; else: var(--ink-820));
-  --color-err: if(style(--window-material: glass): #f25555; else: var(--red-400));
   --color-control-edge: if(style(--window-material: glass): #6e6e73; else: #6b6b70);
   --color-outline-hover: var(--color-bg-raised);
 }
@@ -1068,8 +1067,7 @@ body {
   --bead-c: 16px;
 }
 
-/* A loud card's left edge names its state. Dark --err on --row-hover is 4.34:1, under the 4.5 the 12px "failed"
-   needs, so on hover the card keeps its fill and brightens its ring. */
+/* A loud card's left edge names its state. On hover the card keeps its fill and brightens its ring. */
 [data-tier='loud'] > [data-ui='row-card'] {
   --edge: var(--color-control-edge);
   box-shadow:
