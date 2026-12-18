@@ -5,7 +5,7 @@
  * happens via `onSessionEvent`, which delivers `DomainEvent`s tagged with the
  * session id they belong to.
  */
-import type { DomainEvent, ElicitationResponse, WorkflowAgent } from './events'
+import type { DomainEvent, ElicitationResponse, SavedSchedules, WorkflowAgent } from './events'
 import type { Converted, Glimpse, LoOutcome, LoState, OfficeOpen } from './office'
 import type {
   ProjectGroup,
@@ -378,6 +378,8 @@ export interface CluiApi {
   /** List files under the session's workspace (git-aware; relative paths, capped) for the
    *  composer's @-file picker. Empty on error. */
   listWorkspaceFiles: (handleId: string) => Promise<{ files: string[]; truncated: boolean }>
+  /** The live session's durable schedules from its project's scheduled_tasks.json, split by creator. Empty once it's gone. */
+  readSavedSchedules: (handleId: string) => Promise<SavedSchedules>
   /** Per absolute path, its kind and whether a sent message may point at it as a file or folder reference. */
   classifyRefPaths: (handleId: string, paths: string[]) => Promise<PathClass[]>
   /** Snapshots one hunk slice of Claude's change history as a draft change reference. It grants nothing until a
@@ -669,6 +671,7 @@ export const IpcChannels = {
   editLine: 'clui:editLine',
   getChangeGitStatus: 'clui:getChangeGitStatus',
   listWorkspaceFiles: 'clui:listWorkspaceFiles',
+  readSavedSchedules: 'clui:readSavedSchedules',
   classifyRefPaths: 'clui:classifyRefPaths',
   createChangeRef: 'clui:createChangeRef',
   changeRefStatus: 'clui:changeRefStatus',

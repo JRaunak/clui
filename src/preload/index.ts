@@ -106,6 +106,7 @@ const api: CluiApi = {
   editLine: (handleId: string, path: string, editId: string) => ipcRenderer.invoke(IpcChannels.editLine, handleId, path, editId),
   getChangeGitStatus: (handleId: string) => ipcRenderer.invoke(IpcChannels.getChangeGitStatus, handleId),
   listWorkspaceFiles: (handleId: string) => ipcRenderer.invoke(IpcChannels.listWorkspaceFiles, handleId),
+  readSavedSchedules: (handleId: string) => ipcRenderer.invoke(IpcChannels.readSavedSchedules, handleId),
   classifyRefPaths: (handleId: string, paths: string[]) => ipcRenderer.invoke(IpcChannels.classifyRefPaths, handleId, paths),
   createChangeRef: (handleId, req) => ipcRenderer.invoke(IpcChannels.createChangeRef, handleId, req),
   changeRefStatus: (handleId, refs) => ipcRenderer.invoke(IpcChannels.changeRefStatus, handleId, refs),

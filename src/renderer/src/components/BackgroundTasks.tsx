@@ -24,11 +24,14 @@ import { usePopover } from './Popover'
 import { useStopFocus } from '../lib/useStopFocus'
 import { IconCheck, IconStop, IconWarn, IconNoEntry } from './Icon'
 import { focusPaneTitle } from '../lib/dive'
+import { cadenceOf, scheduledCount } from '../lib/schedules'
+import type { SavedSchedule, SavedSchedules } from '../../../shared/events'
 
 const EMPTY: Record<string, BackgroundTask> = {}
 const EMPTY_SUB_MSGS: Record<string, SubagentMessage[]> = {}
 const EMPTY_SUB_CHILDREN: Record<string, NestedSubagent[]> = {}
 const EMPTY_MONITORS: Record<string, MonitorRecord> = {}
+const EMPTY_SAVED: SavedSchedules = { mine: [], others: [] }
 
 const LINGER_MS = 15_000
 
@@ -41,6 +44,8 @@ export function BackgroundTasks(): JSX.Element | null {
   const monitors = useActive((s) => s?.monitors ?? EMPTY_MONITORS)
   const schedules = useActive((s) => s?.schedules ?? EMPTY_SCHEDULES)
   const handleId = useActive((s) => s?.handleId ?? null)
+  const sessionId = useActive((s) => s?.sessionId ?? null)
+  const busy = useActive((s) => !!s?.busy)
   const stopTask = useSession((s) => s.stopBackgroundTask)
   const openAgentTab = useSession((s) => s.openAgentTab)
   const clearCompleted = useSession((s) => s.clearCompletedBgWork)
@@ -49,6 +54,8 @@ export function BackgroundTasks(): JSX.Element | null {
   const hasDock = !!document.querySelector('[data-ui="composer-dock"]')
   const p = usePopover({ placement: 'up', align: 'end', above: hasDock ? '--composer-dock' : undefined })
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [read, setRead] = useState<{ handleId: string; saved: SavedSchedules } | null>(null)
+  const saved = read && read.handleId === handleId ? read.saved : EMPTY_SAVED
 
   const list = Object.values(tasks).sort((a, b) => a.startMs - b.startMs)
   const running = list.filter((t) => t.status === 'running')
@@ -56,8 +63,10 @@ export function BackgroundTasks(): JSX.Element | null {
   const stopped = list.filter((t) => t.status === 'killed').length - ended
   const failed = list.filter((t) => t.status === 'failed').length
   const done = list.length - running.length - stopped - ended - failed
-  const timed = [...schedules].sort((a, b) => +!!a.ended - +!!b.ended || a.nextFireAt - b.nextFireAt)
-  const scheduled = schedules.filter((x) => !x.ended).length
+  const live = schedules.filter((x) => !x.ended).sort((a, b) => a.nextFireAt - b.nextFireAt)
+  const mine = [...saved.mine].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+  const gone = schedules.filter((x) => x.ended)
+  const scheduled = scheduledCount(schedules, saved.mine)
   // Work the user's own turn started, split by kind. Anything a subagent started (a shell
   // it ran, or an agent it spawned) nests under that agent. Only one level of indent,
   // because the popover is 420px wide and deeper chains would march right past the edge.
@@ -123,7 +132,21 @@ export function BackgroundTasks(): JSX.Element | null {
       }
     }
   }, [lingering.length, running.length, clearCompleted])
-  if (list.length === 0 && schedules.length === 0) return null
+
+  // No watcher on the file: a session's own CronCreate or CronDelete lands inside a turn, so a read at each turn edge
+  // keeps the pill's count true, and opening the tray picks up another session's change.
+  useEffect(() => {
+    if (!handleId || !sessionId) return
+    let current = true
+    window.clui.readSavedSchedules(handleId).then(
+      (saved) => current && setRead({ handleId, saved }),
+      () => {}
+    )
+    return () => {
+      current = false
+    }
+  }, [handleId, sessionId, busy, p.open])
+  if (list.length === 0 && schedules.length === 0 && saved.mine.length === 0) return null
 
   return (
     <div className="relative">
@@ -225,13 +248,27 @@ export function BackgroundTasks(): JSX.Element | null {
                 ))}
               </>
             )}
-            {timed.length > 0 && (
+            {schedules.length + mine.length > 0 && (
               <>
                 <SectionLabel>Scheduled</SectionLabel>
-                {timed.map((x) => (
-                  <ScheduleRow key={x.id} schedule={x} />
+                {live.map((x) => (
+                  <ScheduleRow key={x.id} prompt={x.prompt} title={`${x.prompt} · ${x.schedule}`} meta={whenOf(x)} />
+                ))}
+                {mine.map((j) => (
+                  <SavedRow key={j.id} job={j} />
+                ))}
+                {gone.map((x) => (
+                  <ScheduleRow key={x.id} prompt={x.prompt} title={`${x.prompt} · ${x.schedule}`} meta="ended" ended />
                 ))}
                 <div className="px-3 pb-2 text-meta text-dim">Ask Claude to cancel a schedule</div>
+              </>
+            )}
+            {saved.others.length > 0 && (
+              <>
+                <SectionLabel>Saved by other sessions</SectionLabel>
+                {saved.others.map((j) => (
+                  <SavedRow key={j.id} job={j} />
+                ))}
               </>
             )}
           </div>
@@ -373,23 +410,34 @@ function Row({
   )
 }
 
+/** The time is a clock time, so nothing ticks. */
+const whenOf = (x: SessionSchedule): string =>
+  x.nextFireAt <= Date.now() ? 'due' : `${x.recurring ? 'next' : 'once'} ${resetPhrase(x.nextFireAt / 1000, false)}`
+
+function SavedRow({ job: j }: { job: SavedSchedule }): JSX.Element {
+  const cadence = j.recurring ? cadenceOf(j.cron) : 'once'
+  const at = j.createdAt === undefined ? '' : ` · saved ${new Date(j.createdAt).toLocaleDateString()}`
+  return (
+    <ScheduleRow
+      prompt={j.prompt}
+      title={`${j.prompt} · ${j.cron}${at}`}
+      meta={<>saved · {cadence ?? <span className="font-mono">{j.cron}</span>}</>}
+    />
+  )
+}
+
 /** Read-only: CronDelete is the model's tool, and a button that asked Claude to delete would be a turn the user
- *  never wrote. The time is a clock time, so nothing ticks. */
-function ScheduleRow({ schedule: x }: { schedule: SessionSchedule }): JSX.Element {
-  const when = x.ended
-    ? 'ended'
-    : x.nextFireAt <= Date.now()
-      ? 'due'
-      : `${x.recurring ? 'next' : 'once'} ${resetPhrase(x.nextFireAt / 1000, false)}`
+ *  never wrote. */
+function ScheduleRow({ prompt, title, meta, ended }: { prompt: string; title: string; meta: React.ReactNode; ended?: boolean }): JSX.Element {
   return (
     <div className="flex min-h-10 items-center gap-2.5 py-1 pl-3 pr-3">
       <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden="true">
         {HOLLOW_RING}
       </span>
-      <span className={`min-w-0 flex-1 truncate font-mono text-xs ${x.ended ? 'text-dim' : 'text-content'}`} title={`${x.prompt} · ${x.schedule}`}>
-        {x.prompt}
+      <span className={`min-w-0 flex-1 truncate font-mono text-xs ${ended ? 'text-dim' : 'text-content'}`} title={title}>
+        {prompt}
       </span>
-      <span className="text-meta text-dim tabular-nums">{when}</span>
+      <span className="text-meta text-dim tabular-nums">{meta}</span>
     </div>
   )
 }

@@ -90,6 +90,23 @@ export interface Schedule {
   nextFireAt: number
 }
 
+/** A durable job from `<cwd>/.claude/scheduled_tasks.json`. That file holds every session's jobs for the project, and
+ *  session_cron_list never lists them (2.1.351). */
+export interface SavedSchedule {
+  id: string
+  prompt: string
+  cron: string
+  recurring: boolean
+  /** Epoch ms; absent when the file's value doesn't parse. */
+  createdAt?: number
+}
+
+/** `mine` were created by the asking session; `others` by any other, or by none the file names. */
+export interface SavedSchedules {
+  mine: SavedSchedule[]
+  others: SavedSchedule[]
+}
+
 /** The schedules in an initialize response's `work_in_flight.session_cron_list`, dropping malformed entries. */
 export function schedulesOf(response: unknown): Schedule[] {
   const list = (response as { work_in_flight?: { session_cron_list?: unknown } } | undefined)?.work_in_flight?.session_cron_list

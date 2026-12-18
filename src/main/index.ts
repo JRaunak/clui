@@ -46,6 +46,7 @@ import { searchSessions, warmSearchCache } from './sessions/search'
 import { exportSessionMarkdown, exportFilename } from './sessions/export'
 import { readSessionModels, setSessionModel, deleteSessionModel } from './sessions/models'
 import { deleteSessionUsage } from './sessions/usage'
+import { readSavedSchedules } from './sessions/saved-schedules'
 import { readConfig } from './config/reader'
 import { openInEditor, openDiff } from './ide/open'
 import { listWorkspaceFiles } from './workspace/files'
@@ -1406,6 +1407,11 @@ function registerIpc(): void {
   handle(IpcChannels.watchFile, async (_e, handleId: string, path: string) => watchFor(handleId, await fileFor(handleId, path, 'watch-file')))
   const cwdOf = (handleId: unknown): string | null => (typeof handleId === 'string' ? manager.cwd(handleId) : null)
   handle(IpcChannels.listDir, (_e, handleId: string, rel: string) => listTree(files, handleId, cwdOf(handleId), rel))
+  // Keyed by handle so the renderer can't name a path; the session id makes the mine/others split main's call too.
+  handle(IpcChannels.readSavedSchedules, (_e, handleId: unknown) => {
+    const cwd = cwdOf(handleId)
+    return cwd === null ? { mine: [], others: [] } : readSavedSchedules(cwd, manager.sessionIdOf(handleId as string))
+  })
   handle(IpcChannels.watchDir, async (_e, handleId: string, rel: string) => watchFor(handleId, await treeTarget(files, handleId, cwdOf(handleId), rel, 'watch-directory')))
   handle(IpcChannels.revealPath, async (_e, handleId: string, path: string) => {
     const r = await files.resolveAllowed(typeof handleId === 'string' ? handleId : '', path, { consumer: 'tree', operation: 'open-external' })
