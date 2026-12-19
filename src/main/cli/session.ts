@@ -359,7 +359,8 @@ export class ClaudeSession extends EventEmitter {
     }
     // Ultracode is a session setting (not --effort), passed at launch via --settings inline JSON
     // (verified) so a resume restores it. Clui's own arg, never ~/.claude.
-    // disableAllHooks would switch off the deny hook too, the only barrier in bypassPermissions.
+    // The deny hook is a side chat's only barrier in bypassPermissions, so it never launches with hooks off, and its
+    // disableAllHooks: false outranks a true in user, project or local settings (verified 2.1.351, 2.1.353).
     if (this.opts.side && this.opts.disabledConfig?.includes(HOOKS_TOKEN)) throw new Error('side chat needs hooks on: disableAllHooks would switch off its deny hook')
     // A skill's inline !`cmd` runs on load and never reaches PreToolUse, so the deny hook guards both.
     const deny = this.opts.side && { hooks: [{ type: 'command', command: this.opts.side.hook, onFailure: 'block' }] }
@@ -369,7 +370,7 @@ export class ClaudeSession extends EventEmitter {
       ...(this.opts.blockOutsideWrites && !this.opts.ephemeral
         ? { permissions: { blockWritesOutsideWorkingDirectories: true } }
         : {}),
-      ...(this.opts.disabledConfig?.includes(HOOKS_TOKEN) ? { disableAllHooks: true } : {}),
+      ...(this.opts.side ? { disableAllHooks: false } : this.opts.disabledConfig?.includes(HOOKS_TOKEN) ? { disableAllHooks: true } : {}),
       ...(deny ? { hooks: { PreToolUse: [{ matcher: '*', ...deny }], PreSkillShellCommand: [deny] } } : {})
     }
     if (Object.keys(flagSettings).length) args.push('--settings', JSON.stringify(flagSettings))
