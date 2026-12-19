@@ -572,8 +572,16 @@ export type DomainEvent =
    *  what ends the background work that died with it. The new child starts with no plugin status and the CLI never
    *  replays it. */
   | { type: 'process-replaced'; midTurn: boolean }
+  /** A failed live effort change holds its respawn while a turn runs, then while background tasks do, since the
+   *  respawn would kill them. `effort` is the target and `running` what the process runs meanwhile (null: launched
+   *  with no --effort). Sent again when the reason or target changes. `waitingOn: null` ends it, with `effort` the
+   *  one the process runs from then on: sent right before the respawn, or when the user picks `running` again. A
+   *  `process-exit` ends it too. */
+  | { type: 'effort-deferred'; effort: string; running: string | null; waitingOn: EffortWait | null }
   /** The process's full schedule list, read from initialize at spawn and again after each change or fire. */
   | { type: 'schedules'; schedules: Schedule[] }
+
+export type EffortWait = 'turn' | 'background'
 
 export type CliMessage = Extract<DomainEvent, { type: 'cli-message' }>
 

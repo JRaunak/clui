@@ -956,6 +956,9 @@ function registerIpc(): void {
   handle(IpcChannels.setEffort, async (_e, handleId: string, effort: EffortChoice) => {
     await manager.setEffort(handleId, effort)
   })
+  handle(IpcChannels.applyEffortNow, async (_e, handleId: string) => {
+    manager.applyEffortNow(handleId)
+  })
   handle(IpcChannels.injectRename, async (_e, handleId: string, name: string) => {
     manager.injectRename(handleId, name)
   })

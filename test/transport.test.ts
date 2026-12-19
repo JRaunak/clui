@@ -691,6 +691,68 @@ reset()
   s.stop()
 }
 
+// Background work holds the respawn too, a new child starts with no snapshot, and a live success says nothing.
+reset()
+{
+  const s = mk({ effort: 'high' })
+  const events: any[] = []
+  s.on('event', (e) => events.push(e))
+  s.start()
+  const c1 = spawns()[0]
+  let kills = 0
+  c1.kill = () => ++kills > 0
+  ackInit(c1)
+  const out = (env: object): void => void c1.stdout.emit('data', JSON.stringify(env) + '\n')
+  const waits = (): string => JSON.stringify(events.filter((e) => e.type === 'effort-deferred'))
+  s.setEffort('max')
+  await tick()
+  respond(c1, 'apply_flag_settings', 'success')
+  await tick()
+  equal(waits(), '[]', 'transport: a live effort change emits no deferral')
+  const r: any = await s.send(false, prep('watch'))
+  out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'w1', task_type: 'local_workflow' }] })
+  s.setEffort('low')
+  await tick()
+  respond(c1, 'apply_flag_settings', 'error')
+  await tick()
+  const wait = (effort: string, waitingOn: string | null): object => ({ type: 'effort-deferred', effort, running: 'max', waitingOn })
+  equal(waits(), JSON.stringify([wait('low', 'turn')]), 'transport: the deferral names the turn first and the effort the live change set')
+  s.applyEffortNow()
+  equal(kills, 0, 'transport: apply-now never cuts a running turn')
+  out({ type: 'result', subtype: 'success', is_error: false, result: 'ok', user_message_uuids: [r.packetId] })
+  out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'w1', task_type: 'local_workflow' }] })
+  equal(kills, 0, "transport: the turn's end leaves an untracked workflow running")
+  equal(waits(), JSON.stringify([wait('low', 'turn'), wait('low', 'background')]), 'transport: the reason moves to the background once, not per envelope')
+  s.setEffort('medium')
+  await tick()
+  equal(JSON.stringify(events.filter((e) => e.type === 'effort-deferred').pop()), JSON.stringify(wait('medium', 'background')), 'transport: a new target while waiting is reported')
+  s.setEffort('max')
+  await tick()
+  out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
+  ok(kills === 0 && JSON.stringify(events.filter((e) => e.type === 'effort-deferred').pop()) === JSON.stringify(wait('max', null)), 'transport: picking the running effort again drops the wait and its respawn')
+  out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'w2', task_type: 'local_workflow' }] })
+  s.setEffort('low')
+  await tick()
+  respond(c1, 'apply_flag_settings', 'error')
+  await tick()
+  s.applyEffortNow()
+  ok(kills === 1 && JSON.stringify(events.filter((e) => e.type === 'effort-deferred').pop()) === JSON.stringify(wait('low', null)), 'transport: apply-now respawns over background work and clears the wait')
+  c1.emit('close', 0)
+  await tick()
+  const c2 = spawns()[1]
+  equal(c2.spawnargs[c2.spawnargs.indexOf('--effort') + 1], 'low', 'transport: the respawn carries the latest effort')
+  let kills2 = 0
+  c2.kill = () => ++kills2 > 0
+  ackInit(c2)
+  const before = events.length
+  s.setEffort('high')
+  await tick()
+  respond(c2, 'apply_flag_settings', 'error')
+  await tick()
+  ok(kills2 === 1 && !events.slice(before).some((e) => e.type === 'effort-deferred'), "transport: the dead child's snapshot holds nothing on the next")
+  s.stop()
+}
+
 // A deferred respawn dies with its session, and an idle failure still respawns at once.
 reset()
 {

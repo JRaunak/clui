@@ -301,6 +301,9 @@ export interface CluiApi {
   setModel: (handleId: string, model: ModelChoice) => Promise<ModelSwitchResult>
   /** Change a running session's effort (respawns via --resume; per-session only). */
   setEffort: (handleId: string, effort: EffortChoice) => Promise<void>
+  /** Respawn now to apply an effort change that `effort-deferred` reports waiting on background tasks; they die.
+   *  No-op while a turn runs or nothing waits. */
+  applyEffortNow: (handleId: string) => Promise<void>
   /** Push a discovery-name change onto a running session via `/rename` (no-op if not live). */
   injectRename: (handleId: string, name: string) => Promise<void>
   /** Toggle ultracode (workflow orchestration) live. False = rejected (renderer reverts). */
@@ -639,6 +642,7 @@ export const IpcChannels = {
   setPermissionMode: 'clui:setPermissionMode',
   setModel: 'clui:setModel',
   setEffort: 'clui:setEffort',
+  applyEffortNow: 'clui:applyEffortNow',
   injectRename: 'clui:injectRename',
   setUltracode: 'clui:setUltracode',
   stopSession: 'clui:stopSession',

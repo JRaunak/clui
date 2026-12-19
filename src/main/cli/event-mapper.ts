@@ -318,6 +318,7 @@ export class EventMapper {
   /** From a turn's `system/init`, or a peer command's `started`, to its result. The CLI opens every turn with an
    *  init, a wake or a peer message included, and those leave no uuid in `unanswered`. */
   private running = false
+  private inFlight = false
 
   trackSent(uuid: string, sendNow: boolean): void {
     this.unanswered.add(uuid)
@@ -334,6 +335,12 @@ export class EventMapper {
   /** Clui's turn or one the CLI started is running, so a respawn would kill it. */
   turnRunning(): boolean {
     return this.unanswered.size > 0 || this.running
+  }
+
+  /** The CLI's last task snapshot listed something: a background shell, agent, Monitor or workflow, all of which a
+   *  respawn kills. */
+  backgroundRunning(): boolean {
+    return this.inFlight
   }
 
   /** Suppress the next result's is_error box (see the `interrupted` field). */
@@ -805,6 +812,7 @@ export class EventMapper {
         // BEFORE task_started, verified live). Note the snapshot's task objects carry
         // task_id + task_type but NOT tool_use_id (that comes on task_started).
         const tasks = Array.isArray(env.tasks) ? env.tasks : []
+        this.inFlight = tasks.length > 0
         for (const t of tasks) {
           if (t && t.task_id && t.task_type === 'local_agent') this.bgAgentTaskIds.add(t.task_id)
         }

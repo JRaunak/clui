@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useActive, useSession, effortCap } from '../store'
+import { useActive, useSession, effortCap, effortWaitCopy } from '../store'
 import { useEscape } from '../lib/useEscape'
 import { IconSliders, IconRefresh, IconLock, IconWarn, IconCheck } from './Icon'
 import { usePopover } from './Popover'
@@ -14,6 +14,7 @@ import {
   contextSizeLabel,
   contextWindowForModel,
   EFFORT_LABELS,
+  effortLabel,
   type EffortChoice,
   type ModelChoice,
   type ModelInfo
@@ -49,6 +50,8 @@ export const COMMIT_KEYS = new Set([
 /** Floor for the refresh spinner. A missing `aws` rejects in single-digit ms, which reads
  *  as a flicker rather than a retry; the project bans sub-400ms spinners. */
 const MIN_SPIN = 350
+
+const HOLLOW_RING = <span className="h-1.5 w-1.5 shrink-0 rounded-full border-[1.5px] border-current" />
 
 type Reason = NonNullable<ModelListResult['reason']>
 
@@ -86,15 +89,17 @@ export function ModelEffortPicker(): JSX.Element {
   const modelChoice = useActive((s) => s?.modelChoice ?? 'claude-opus-5-5')
   const effortChoice = useActive((s) => s?.effortChoice ?? 'high')
   const ultracode = useActive((s) => s?.ultracode ?? false)
+  const handleId = useActive((s) => s?.handleId)
+  const deferred = useActive((s) => s?.effortDeferred ?? null)
   const pending = useDelayedFlag(useActive((s) => !!s?.modelPending))
   // Subscribe so a startup / session-start caps load re-renders the chip and flyout.
   useSession((s) => s.effortCaps)
 
-  // The chip shows the effort that will actually run: the CLI floors the stored choice at
-  // `maxEffortLevel` without Clui rewriting it.
+  // The chip shows the chosen effort, with a ring while that effort waits on a restart. It is floored at
+  // `maxEffortLevel`, since the CLI caps the stored choice without Clui rewriting it.
   const cap = effortCap(modelChoice)
-  const runningEffort = cappedEffort(modelChoice, effortChoice, cap)
-  const cappedDown = !!cap && runningEffort !== effortChoice
+  const chipEffort = cappedEffort(modelChoice, effortChoice, cap)
+  const cappedDown = !!cap && chipEffort !== effortChoice
   const capLabel = cap ? EFFORT_LABELS[clampEffort(modelChoice, cap)] : ''
   const setModel = useSession((s) => s.setModel)
   const setEffort = useSession((s) => s.setEffort)
@@ -177,6 +182,13 @@ export function ModelEffortPicker(): JSX.Element {
   const curLabel = cur.label
   const noEffort = !cur.efforts.length
   const uid = useId()
+  const chipTitle = pending
+    ? `Switching to ${curLabel}…`
+    : noEffort
+      ? `${curLabel} · No effort setting`
+      : deferred
+        ? `${curLabel} · ${effortWaitCopy(deferred)}`
+        : `${curLabel} · ${EFFORT_LABELS[chipEffort]}`
 
   return (
     <div className="relative min-w-0">
@@ -185,7 +197,7 @@ export function ModelEffortPicker(): JSX.Element {
         data-ui="model-chip"
         {...p.triggerProps}
         aria-haspopup="dialog"
-        title={pending ? `Switching to ${curLabel}…` : `${curLabel} · ${noEffort ? 'No effort setting' : EFFORT_LABELS[runningEffort]}`}
+        title={chipTitle}
         onClick={(e) => {
           p.triggerProps.onClick(e)
           setHover(null)
@@ -201,11 +213,17 @@ export function ModelEffortPicker(): JSX.Element {
         {!noEffort && (
           <span
             data-ui="model-chip-effort"
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap font-medium ${EFFORT_COLORS[runningEffort]}`}
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap font-medium ${EFFORT_COLORS[chipEffort]}`}
             title={cappedDown ? `Your CLI settings cap effort at ${capLabel}.` : undefined}
           >
-            {EFFORT_LABELS[runningEffort]}
+            {EFFORT_LABELS[chipEffort]}
             {cappedDown && <IconLock className="h-3 w-3 opacity-80" />}
+            {deferred && (
+              <>
+                {HOLLOW_RING}
+                <span className="sr-only">, pending</span>
+              </>
+            )}
           </span>
         )}
         {pending ? (
@@ -260,6 +278,28 @@ export function ModelEffortPicker(): JSX.Element {
               <IconWarn className="mt-px h-3 w-3 shrink-0" />
               <span>{banner.text}</span>
               <span className="sr-only">{`. ${banner.detail}`}</span>
+            </div>
+          )}
+          {deferred && (
+            <div className="flex shrink-0 flex-col items-start gap-1 px-3 pb-1 text-meta text-dim">
+              <div className="flex items-start gap-1.5">
+                <span className="mt-[5px] flex shrink-0">{HOLLOW_RING}</span>
+                <span id={`${uid}-effort-wait`}>{effortWaitCopy(deferred)}</span>
+              </div>
+              {deferred.waitingOn === 'background' && handleId && (
+                <button
+                  type="button"
+                  className="h-7 whitespace-nowrap rounded-md border border-border px-2 text-label font-medium text-content pointer-fine:hover:bg-bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  aria-label={`Stop tasks and apply ${effortLabel(deferred.effort)} effort`}
+                  aria-describedby={`${uid}-effort-wait`}
+                  onClick={(e) => {
+                    void window.clui.applyEffortNow(handleId)
+                    p.close({ via: viaOf(e) })
+                  }}
+                >
+                  Stop tasks and apply
+                </button>
+              )}
             </div>
           )}
           {models.length === 0 && <div className="px-3 py-2 text-dim">Loading models…</div>}

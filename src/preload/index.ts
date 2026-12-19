@@ -64,6 +64,7 @@ const api: CluiApi = {
     ipcRenderer.invoke(IpcChannels.setModel, handleId, model),
   setEffort: (handleId: string, effort: EffortChoice) =>
     ipcRenderer.invoke(IpcChannels.setEffort, handleId, effort),
+  applyEffortNow: (handleId: string) => ipcRenderer.invoke(IpcChannels.applyEffortNow, handleId),
   injectRename: (handleId: string, name: string) =>
     ipcRenderer.invoke(IpcChannels.injectRename, handleId, name),
   setUltracode: (handleId: string, on: boolean) =>

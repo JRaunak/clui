@@ -77,6 +77,8 @@ const slice = (over: Record<string, unknown> = {}): any => ({
   referenceEditTarget: null,
   refAnnounce: '',
   surfaces: { order: [], active: null, tabs: {}, browserLastViewedAt: {}, browserUnseen: {} },
+  effortDeferred: null,
+  statusAnnounce: '',
   ...over
 })
 const reset = (over?: Record<string, unknown>, caps = {}): void => {
@@ -85,6 +87,30 @@ const reset = (over?: Record<string, unknown>, caps = {}): void => {
 }
 const cur = (): any => useSession.getState().sessions.h1
 const st = useSession.getState
+
+// A held effort change: mirrored while it waits, cleared by its end or the process's, announced only on the move to background.
+{
+  const held = (waitingOn: string | null, running: string | null = 'medium'): any => ({ type: 'effort-deferred', effort: 'high', running, waitingOn })
+  const heard = (): string => cur().statusAnnounce.replace(/\u200b/g, '')
+  reset()
+  st().applyEvent('h1', held('turn'))
+  equal(JSON.stringify(cur().effortDeferred), JSON.stringify({ effort: 'high', running: 'medium', waitingOn: 'turn' }), 'effort-deferred: a turn hold is mirrored')
+  ok(heard() === '', 'effort-deferred: a turn hold says nothing')
+  st().applyEvent('h1', held('background'))
+  ok(cur().effortDeferred?.waitingOn === 'background' && heard() === 'High waits for background tasks to finish. Running at Medium until then.', 'effort-deferred: turn to background announces')
+  useSession.setState((s) => ({ sessions: { ...s.sessions, h1: { ...s.sessions.h1, statusAnnounce: '' } } }))
+  st().applyEvent('h1', held('background', 'low'))
+  ok(cur().effortDeferred?.running === 'low' && heard() === '', 'effort-deferred: a re-send while still on background stays quiet')
+  st().applyEvent('h1', held('turn'))
+  ok(cur().effortDeferred?.waitingOn === 'turn' && heard() === '', 'effort-deferred: background to turn stays quiet')
+  st().applyEvent('h1', held(null))
+  ok(cur().effortDeferred === null, 'effort-deferred: waitingOn null clears it')
+  reset()
+  st().applyEvent('h1', held('background', null))
+  ok(heard() === 'High waits for background tasks to finish.', 'effort-deferred: no launch effort drops the running clause')
+  st().applyEvent('h1', { type: 'process-exit' })
+  ok(cur().effortDeferred === null, 'effort-deferred: process-exit clears it')
+}
 
 // A pre-init error: a fresh launch's slice is about to be dropped, so the banner; a resumed one stays, so in-chat.
 {

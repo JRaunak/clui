@@ -17,7 +17,7 @@
  */
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import { isListPriced, sentence, type DomainEvent, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
+import { isListPriced, sentence, type DomainEvent, type EffortWait, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
 import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup, WokenTask } from '../../shared/sessions'
 export type { WokenTask }
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
@@ -28,7 +28,7 @@ import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, McpSignInR
 import { formatCost } from './lib/formatCost'
 import { fmtTokens } from './lib/formatTokens'
 import { loadFailureOf, siteKeyOf, type BrowserEvent, type BrowserPaneState, type BrowserState, type TabState } from '../../shared/browser'
-import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, clampEffort, modelKey, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, EFFORT_CHOICES, type CluiSettings, type CompactWindow, type EffortChoice, type ModelChoice } from '../../shared/settings'
+import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, clampEffort, modelKey, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, effortLabel, EFFORT_CHOICES, type CluiSettings, type CompactWindow, type EffortChoice, type ModelChoice } from '../../shared/settings'
 import { MAX_TEXT_BYTES, type ProcessedAttachment, type SideMeta } from './lib/images'
 import { pinWords, clipName, type AnnotateEvent, type PointAt } from '../../shared/annotate'
 import {
@@ -477,6 +477,8 @@ export interface PerSessionState {
   compacting: boolean
   /** Polite transcript-level announcement: compaction progress, a hook-blocked prompt. */
   statusAnnounce: string
+  /** An effort change the process can't take yet, mirrored from `effort-deferred`. */
+  effortDeferred: EffortDeferred | null
   messages: ChatMessage[]
   /** Messages composed while a turn was running: held renderer-side (editable/cancelable),
    *  rendered at the transcript tail, dispatched FIFO at the next turn boundary. */
@@ -2002,6 +2004,7 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     thinkingTokens: null,
     compacting: false,
     statusAnnounce: '',
+    effortDeferred: null,
     messages: EMPTY_MESSAGES,
     queuedMessages: EMPTY_QUEUED,
     draftText: '',
@@ -2466,6 +2469,14 @@ function shownCopy(s: PerSessionState, id: string | null, opened: boolean): stri
   const name = dir ? `${basename(tab.key)} in ${dir}` : basename(tab.key)
   if (at?.line && at.endLine && at.endLine > at.line) return `${verb} lines ${at.line} to ${at.endLine} of ${name}`
   return `${verb} ${name}${at?.line ? ` at line ${at.line}` : ''}`
+}
+
+export type EffortDeferred = { effort: string; running: string | null; waitingOn: EffortWait }
+
+/** The picker's line for a held effort change, and what a background hold announces. */
+export function effortWaitCopy(d: EffortDeferred): string {
+  const why = d.waitingOn === 'turn' ? 'applies after this reply' : 'waits for background tasks to finish'
+  return `${effortLabel(d.effort)} ${why}.${d.running ? ` Running at ${effortLabel(d.running)} until then.` : ''}`
 }
 
 /** Says `text` only while the document is visible. */
@@ -4012,6 +4023,13 @@ export const useSession = create<SessionStore>((set, get) => ({
           Object.assign(patch, endProcess(slice, messages, e.midTurn))
           if (e.midTurn) releaseHead()
           break
+        case 'effort-deferred': {
+          const { effort, running, waitingOn } = e
+          // Only the background wait is news: a turn wait ends with the reply anyway.
+          if (waitingOn === 'background' && slice.effortDeferred?.waitingOn !== 'background') Object.assign(patch, said(effortWaitCopy({ effort, running, waitingOn })))
+          patch.effortDeferred = waitingOn ? { effort, running, waitingOn } : null
+          break
+        }
         case 'thinking-delta': {
           const m = assistant()
           m.thinking += e.text
@@ -4653,6 +4671,7 @@ export const useSession = create<SessionStore>((set, get) => ({
           // never reach here). Mark the session no-longer-live but keep its slice.
           Object.assign(patch, endProcess(slice, messages, true))
           patch.exited = true
+          patch.effortDeferred = null
           break
       }
 

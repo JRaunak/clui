@@ -1185,3 +1185,13 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   feed(m, [{ type: 'command_lifecycle', command_uuid: 'u', state: 'started' }, { type: 'command_lifecycle', command_uuid: 'u', state: 'cancelled' }])
   ok(!m.hasOpenTurn() && !m.turnRunning(), "mapper: Clui's own lifecycle frames don't count as a CLI turn")
 }
+
+// Any task in the CLI's snapshot counts as running, tray-tracked or not.
+{
+  const m = new EventMapper()
+  ok(!m.backgroundRunning(), 'mapper: no snapshot, nothing in flight')
+  feed(m, [{ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'mon', task_type: 'monitor' }] }])
+  ok(m.backgroundRunning() && !m.turnRunning(), 'mapper: an untracked Monitor in the snapshot is in flight')
+  feed(m, [{ type: 'system', subtype: 'background_tasks_changed', tasks: [] }])
+  ok(!m.backgroundRunning(), 'mapper: an empty snapshot clears it')
+}

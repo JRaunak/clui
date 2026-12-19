@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
-import { normalizeSlashCommands, schedulesOf, type DomainEvent, type ElicitationResponse } from '../../shared/events'
+import { normalizeSlashCommands, schedulesOf, type DomainEvent, type EffortWait, type ElicitationResponse } from '../../shared/events'
 import { API_PROVIDERS, type DispatchResult, type McpSignInResult, type ModeChangeResult, type ModelSwitchResult, type ModelUsage, type SessionUsage, type UsageResult } from '../../shared/ipc'
 import { HOOKS_TOKEN, clampEffort, deriveModelInfo, effortsFromCatalog, isEffortChoice, setLiveEfforts } from '../../shared/settings'
 import { NdjsonParser } from './ndjson'
@@ -273,9 +273,12 @@ export class ClaudeSession extends EventEmitter {
   private writers: { resolve: () => void; reject: (e: Error) => void }[] = []
   /** True while the effort-fallback respawn is in progress (suppresses exit event). */
   private respawning = false
-  /** A failed live effort change waits for the open turn's result, since the respawn's SIGTERM would kill that turn
-   *  without one. The target is `opts.effort` at respawn time, so a later change only moves it. */
-  private effortDeferred = false
+  /** A failed live effort change waits out the open turn and the background tasks, since the respawn's SIGTERM would
+   *  kill them. The target is `opts.effort` at respawn time, so a later change only moves it. */
+  private effortWait: { effort: string; on: EffortWait } | null = null
+  /** The effort the live process runs, which `opts.effort` stops being once a live change fails. Null when it
+   *  launched with no --effort and none applied since. */
+  private liveEffort: string | null = null
   /** Holds the MCP config and appended prompt for the spawn that hasn't reported init yet. */
   private spawnDir: string | null = null
   /** Partial trailing stderr line held until its newline arrives, so classification
@@ -429,6 +432,7 @@ export class ClaudeSession extends EventEmitter {
     const midTurn = this.mapper.turnRunning()
     this.parser = new NdjsonParser()
     this.mapper = new EventMapper(this.opts.model)
+    this.liveEffort = this.opts.effort ?? null
     this.scheduleCalls.clear()
     if (gen > 1) this.emitEvent({ type: 'process-replaced', midTurn })
     this.stderrBuf = ''
@@ -542,7 +546,7 @@ export class ClaudeSession extends EventEmitter {
   private teardown(code: number | null): void {
     if (this.closed) return
     this.closed = true
-    this.effortDeferred = false
+    this.effortWait = null
     this.failWriters()
     if (this.initTimer) {
       clearTimeout(this.initTimer)
@@ -595,7 +599,7 @@ export class ClaudeSession extends EventEmitter {
         if (ev.type === 'permission-cancel') this.elicitations.delete(ev.requestId)
         this.emitEvent(ev)
       }
-      if (this.effortDeferred && !this.mapper.turnRunning()) this.respawnForEffort()
+      if (this.effortWait) this.settleEffort(this.effortWait.effort)
     }
   }
 
@@ -955,20 +959,45 @@ export class ClaudeSession extends EventEmitter {
   }
 
   private async applyEffort(effort: string): Promise<void> {
-    if (this.effortDeferred) return
+    if (this.effortWait && effort === this.liveEffort) return this.endEffortWait(effort)
+    if (this.effortWait) return this.settleEffort(effort)
     const gen = this.generation
-    if (await this.sendControl('apply_flag_settings', { settings: { effortLevel: effort } })) return
+    if (await this.sendControl('apply_flag_settings', { settings: { effortLevel: effort } })) {
+      this.liveEffort = effort
+      return
+    }
     // A respawn that started while this waited builds from the current opts already, and the failure may only be
     // the retired child never answering.
     if (gen !== this.generation || this.respawning) return
-    if (this.mapper.turnRunning()) this.effortDeferred = true
-    else this.respawnForEffort()
+    this.settleEffort(effort)
   }
 
-  private respawnForEffort(): void {
-    this.effortDeferred = false
-    this.emitEvent({ type: 'error', severity: 'info', untilInit: true, message: `Live effort change unavailable. Reconnecting to apply "${this.opts.effort}"…` })
+  /** Respawn now, or report what the respawn waits on whenever that or the target changes. */
+  private settleEffort(effort: string): void {
+    const on: EffortWait | null = this.mapper.turnRunning() ? 'turn' : this.mapper.backgroundRunning() ? 'background' : null
+    if (!on) return this.respawnForEffort(effort)
+    if (this.effortWait?.on === on && this.effortWait.effort === effort) return
+    this.effortWait = { effort, on }
+    this.emitEvent({ type: 'effort-deferred', effort, running: this.liveEffort, waitingOn: on })
+  }
+
+  /** `effort` is what the process runs from here on. */
+  private endEffortWait(effort: string): void {
+    if (!this.effortWait) return
+    this.effortWait = null
+    this.emitEvent({ type: 'effort-deferred', effort, running: this.liveEffort, waitingOn: null })
+  }
+
+  private respawnForEffort(effort: string): void {
+    this.endEffortWait(effort)
+    this.emitEvent({ type: 'error', severity: 'info', untilInit: true, message: `Live effort change unavailable. Reconnecting to apply "${effort}"…` })
     this.respawnWith()
+  }
+
+  /** The user's go-ahead to respawn over background work. A running turn still holds it, since the kill would end
+   *  the turn with no result. */
+  applyEffortNow(): void {
+    if (this.effortWait && !this.mapper.turnRunning()) this.respawnForEffort(this.effortWait.effort)
   }
 
   /**
@@ -1155,7 +1184,7 @@ export class ClaudeSession extends EventEmitter {
     // down for good. (The 'close' handler also guards on `closed` first; this is the
     // belt to that suspenders, since a pending respawn must not survive an explicit stop.)
     this.respawning = false
-    this.effortDeferred = false
+    this.effortWait = null
     this.dropSpawnDir()
     this.dropMcpWaits()
     this.cancelElicitations()

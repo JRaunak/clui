@@ -165,6 +165,10 @@ export class SessionManager {
     return this.sessions.get(handleId)?.setEffort(effort) ?? Promise.resolve()
   }
 
+  applyEffortNow(handleId: string): void {
+    this.sessions.get(handleId)?.applyEffortNow()
+  }
+
   /** Push a discovery-name change onto a running session via `/rename` (no-op if not live). */
   injectRename(handleId: string, name: string): void {
     this.sessions.get(handleId)?.injectRename(name)
