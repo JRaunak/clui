@@ -718,7 +718,7 @@ function PeerMessageView({ message, peer }: { message: ChatMessage; peer: PeerMe
 
 /** A message someone sent in: a peer session or a subagent to this session, or Claude to one of its agents. Collapsible via
  *  ToolGroup's local-state pattern; Virtuoso remeasures on the height change. */
-export function MessageBlock({ from, text, defaultOpen, fresh, onOpen, openLabel }: { from: string; text: string; defaultOpen?: boolean; fresh?: boolean; onOpen?: (e: MouseEvent) => void; openLabel?: string }): JSX.Element {
+export function MessageBlock({ from, verb: said = 'messaged', text, defaultOpen, fresh, onOpen, openLabel }: { from: string; verb?: string; text: string; defaultOpen?: boolean; fresh?: boolean; onOpen?: (e: MouseEvent) => void; openLabel?: string }): JSX.Element {
   const long = text.includes('\n') || text.length > MESSAGE_COLLAPSE_OVER
   const [open, setOpen] = useState(defaultOpen ?? !long)
   const head = fresh ? 'peer-head-in' : ''
@@ -729,7 +729,7 @@ export function MessageBlock({ from, text, defaultOpen, fresh, onOpen, openLabel
     </span>
   )
   // Full-strength info (not reduced opacity) for the contrast margin verified.
-  const verb = <span className="shrink-0 text-meta text-info">messaged</span>
+  const verb = <span className="shrink-0 text-meta text-info">{said}</span>
 
   return (
     <div className={MESSAGE_SHELL}>

@@ -211,9 +211,15 @@ function SpawnedChildren({ items, onOpen }: { items: NestedSubagent[]; onOpen: (
 
 /** An agent's entries in stream order: text and thinking runs between its tool calls, each run of consecutive tool
  *  calls in one ToolGroup. A run settles once an entry follows it and every call has returned, or when the agent ends. */
-function SubagentStream({ entries, live }: { entries: SubagentMessage[]; live: boolean }): JSX.Element {
+function SubagentStream({ entries, prompt, live }: { entries: SubagentMessage[]; prompt: string; live: boolean }): JSX.Element {
   const out: JSX.Element[] = []
   let i = 0
+  if (prompt) {
+    out.push(<MessageBlock key="prompt" from="Claude" verb="asked" text={prompt} defaultOpen={prompt.length <= 600} />)
+    // A transcript read from disk opens with the same prompt.
+    const first = entries[0]
+    if (first?.kind === 'text' && first.role === 'user' && first.text.trim() === prompt.trim()) i = 1
+  }
   while (i < entries.length) {
     const e = entries[i]
     if (e.kind === 'tool') {
@@ -232,17 +238,18 @@ function SubagentStream({ entries, live }: { entries: SubagentMessage[]; live: b
       i++
       continue
     }
+    if (e.role === 'user') {
+      out.push(<MessageBlock key={`u${i}`} from="Claude" text={e.text} />)
+      i++
+      continue
+    }
     out.push(
       <div key={`m${i}`}>
         <div className="mb-1.5 flex items-center gap-1.5 text-label font-semibold text-dim">
-          {e.role === 'user' ? (
-            <span className="text-dim">Prompt</span>
-          ) : (
-            <span className="flex items-center gap-1.5 text-content">
-              <span className="h-1.5 w-1.5 rounded-full bg-dim" aria-hidden="true" />
-              Agent
-            </span>
-          )}
+          <span className="flex items-center gap-1.5 text-content">
+            <span className="h-1.5 w-1.5 rounded-full bg-dim" aria-hidden="true" />
+            Agent
+          </span>
           {e.kind === 'thinking' && <span className="text-faint">· thinking</span>}
         </div>
         {e.kind === 'thinking' ? (
@@ -274,6 +281,7 @@ function TranscriptBody({
   bodyRef,
   onScrolled,
   entries,
+  prompt,
   phase,
   status,
   children,
@@ -283,6 +291,7 @@ function TranscriptBody({
   bodyRef: RefObject<HTMLDivElement>
   onScrolled: (on: boolean) => void
   entries: SubagentMessage[]
+  prompt: string
   phase: Phase
   status: RunStatusOf
   children: NestedSubagent[]
@@ -303,7 +312,12 @@ function TranscriptBody({
       </div>
     )
   } else if (!entries.length && live) {
-    body = <WorkingTail ui="subagent-working" bg={status.state === 'background'} starting />
+    body = (
+      <>
+        <SubagentStream entries={entries} prompt={prompt} live />
+        <WorkingTail ui="subagent-working" bg={status.state === 'background'} starting />
+      </>
+    )
   } else if (phase === 'loading') {
     body = skeleton ? (
       <div className="flex flex-col gap-2" aria-hidden="true">
@@ -320,7 +334,7 @@ function TranscriptBody({
   } else {
     body = (
       <>
-        <SubagentStream entries={entries} live={live} />
+        <SubagentStream entries={entries} prompt={prompt} live={live} />
         {live && <WorkingTail ui="subagent-working" bg={status.state === 'background'} starting={false} />}
         <SpawnedChildren items={children} onOpen={onOpenChild} />
       </>
@@ -432,6 +446,8 @@ export function AgentTab({ handleId, tab }: { handleId: string; tab: SurfaceTab 
   const bodyRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(false)
   const find = useTranscriptFind(bodyRef, [entries], () => entries.length > 0)
+  const asked = (input as { prompt?: unknown } | null)?.prompt
+  const prompt = typeof asked === 'string' ? asked : ''
   const ran = modelText(model.model ? model : { ...model, model: resolvedModel }, subagentEffort(input))
   const openChild = (c: NestedSubagent): void => {
     useSession.getState().openAgentTab(handleId, { by: 'tool', id: c.childToolUseId }, { title: c.description?.trim() || c.subagentType || 'Agent', trail: [...(tab.trail ?? []), tab.id] })
@@ -486,7 +502,7 @@ export function AgentTab({ handleId, tab }: { handleId: string; tab: SurfaceTab 
         </div>
       )}
       {ref ? (
-        <TranscriptBody bodyRef={bodyRef} onScrolled={setScrolled} entries={entries} phase={phase} status={status} children={children} onRetry={retry} onOpenChild={openChild} />
+        <TranscriptBody bodyRef={bodyRef} onScrolled={setScrolled} entries={entries} prompt={prompt} phase={phase} status={status} children={children} onRetry={retry} onOpenChild={openChild} />
       ) : (
         <p className="px-8 pt-2 text-ui text-dim">This agent&apos;s transcript isn&apos;t on disk anymore.</p>
       )}
