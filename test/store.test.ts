@@ -2234,6 +2234,8 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   equal(askedBecause('plan_ask_no_auto_mode_verdict'), "Plan Mode's automatic check gave no answer on this action. That isn't a judgment that it's unsafe.", 'gate: plan no-verdict reason')
   equal(askedBecause('org_ask_ceiling'), "Your organization's policy asks for approval on this tool.", 'gate: org ceiling reason')
   ok(askedBecause('auto_mode_stop_no_verdict') === undefined && askedBecause(undefined) === undefined, 'gate: other codes keep the CLI text')
+  equal(askedBecause(undefined, true), "Adaptive mode's safety check isn't available right now, so Claude is asking you instead. That isn't a judgment that this action is unsafe.", 'gate: an unchecked ask says why')
+  equal(askedBecause('org_ask_ceiling', true), "Your organization's policy asks for approval on this tool.", 'gate: coded copy wins over unchecked')
 }
 
 // The store fixes the turn's mode with its denials, so a later switch doesn't reword the notice.

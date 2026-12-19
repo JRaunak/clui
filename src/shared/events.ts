@@ -458,6 +458,8 @@ export type DomainEvent =
       agentDescription?: string
       /** A workflow agent's id when it asks: it has no Agent tool call to name. */
       agentId?: string
+      /** Auto mode's safety check wasn't available, so the CLI asks instead of refusing. */
+      autoModeUnchecked?: true
     }
   /** A notice the CLI shows the user (`system/informational`), in practice a hook's
    *  systemMessage. `blocked` means a UserPromptSubmit hook stopped the prompt, so the

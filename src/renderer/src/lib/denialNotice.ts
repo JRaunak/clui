@@ -16,13 +16,16 @@ const uncheckedOf = (d: PermissionDenial): UncheckedKind | undefined => d.unchec
  *  reads as the classifier holding it back. */
 export const noticeGroup = (d: PermissionDenial): DenialSource | 'unchecked' | undefined => (uncheckedOf(d) ? 'unchecked' : d.source)
 
-/** The gate's "Asked because" text for a decision_reason_code with copy of its own. */
-export const askedBecause = (code: string | undefined): string | undefined =>
+/** The gate's "Asked because" text for a decision_reason_code with copy of its own, else for a call auto mode
+ *  couldn't check (`unchecked`). */
+export const askedBecause = (code: string | undefined, unchecked?: boolean): string | undefined =>
   code === 'plan_ask_no_auto_mode_verdict'
     ? `${PERMISSION_MODE_LABELS.plan}'s automatic check gave no answer on this action. That isn't a judgment that it's unsafe.`
     : code === 'org_ask_ceiling'
       ? "Your organization's policy asks for approval on this tool."
-      : undefined
+      : unchecked
+        ? `${PERMISSION_MODE_LABELS.auto} mode's safety check isn't available right now, so Claude is asking you instead. That isn't a judgment that this action is unsafe.`
+        : undefined
 
 /** A safety denial never says whether its path is protected in every mode or only needs the user's
  *  approval (2.1.329). Interactive prompts for the second kind instead of denying it, so a safety

@@ -237,7 +237,9 @@ const INIT_TIMEOUT_MS = 64_000
 // tagged with parent_tool_use_id (verified live). Without it, only tool_use/tool_result forward as
 // agent_progress. perTaskStopAffordance: the tray stops background tasks one by one (stop_task), so a
 // Stop only aborts the turn and spares them. Public protocol (2.1.296); re-verify on a CLI bump.
-const INIT_FLAGS = { forwardSubagentText: true, perTaskStopAffordance: true }
+// askWhenAutoModeCannotCheck (2.1.353): where auto mode's check is unavailable, the CLI asks through can_use_tool
+// instead of refusing. The CLI wants it declared only where a person answers, and every Clui gate waits on one.
+const INIT_FLAGS = { forwardSubagentText: true, perTaskStopAffordance: true, askWhenAutoModeCannotCheck: true }
 
 /** Tools whose result changes the process's schedule list. */
 const SCHEDULE_TOOLS = new Set(['CronCreate', 'CronDelete', 'ScheduleWakeup'])

@@ -53,7 +53,7 @@ export function PermissionGate({
   const allowLabel = copy ? copy.allowLabel : side ? 'Allow once' : !suggestion ? 'Allow' : armed ? `Allow & switch to ${suggestion.label}` : 'Allow once'
   const sessionMode = useActive((s) => s?.permissionMode ?? null)
   const reason = request.decisionReason?.trim()
-  const coded = askedBecause(request.decisionReasonCode)
+  const coded = askedBecause(request.decisionReasonCode, request.autoModeUnchecked)
   const sourceId = useId()
   const fromSubagent = !!(request.agentToolUseId || request.agentDescription)
 
@@ -113,7 +113,7 @@ export function PermissionGate({
             <PermissionReason
               reason={reason}
               coded={coded}
-              safetyCheck={request.decisionReasonType === 'safetyCheck'}
+              safetyCheck={request.decisionReasonType === 'safetyCheck' && !request.autoModeUnchecked}
               bypass={sessionMode === 'bypassPermissions'}
               blockedPath={shownPath(request) ? undefined : request.blockedPath}
             />

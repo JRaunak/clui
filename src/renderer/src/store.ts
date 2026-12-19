@@ -90,6 +90,7 @@ export interface PendingPermission {
   agentDescription?: string
   /** The asking workflow agent; it has no Agent tool call to name. */
   agentId?: string
+  autoModeUnchecked?: true
 }
 
 /**
@@ -4128,7 +4129,8 @@ export const useSession = create<SessionStore>((set, get) => ({
               suppressAlwaysAllow: slice.side ? true : e.suppressAlwaysAllow,
               agentToolUseId: e.agentToolUseId,
               agentDescription: e.agentDescription,
-              agentId: e.agentId
+              agentId: e.agentId,
+              autoModeUnchecked: e.autoModeUnchecked
             }
           ]
           patch.lastActivityMs = Date.now()

@@ -1195,3 +1195,11 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   feed(m, [{ type: 'system', subtype: 'background_tasks_changed', tasks: [] }])
   ok(!m.backgroundRunning(), 'mapper: an empty snapshot clears it')
 }
+
+// 2.1.353 askWhenAutoModeCannotCheck: a can_use_tool marked auto_mode_unchecked. The field name is unverified on the wire.
+{
+  const gate = (extra: object) => feed(new EventMapper(), [{ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: {}, ...extra } }])[0]
+  equal(gate({ auto_mode_unchecked: 'no_check_in_session' }).autoModeUnchecked, true, 'mapper: a marked can_use_tool is unchecked')
+  equal(gate({ auto_mode_unchecked: true }).autoModeUnchecked, true, 'mapper: a boolean marker counts')
+  ok(!('autoModeUnchecked' in gate({ auto_mode_unchecked: false })) && !('autoModeUnchecked' in gate({})) && !('autoModeUnchecked' in gate({ auto_mode_unchecked: null })), 'mapper: false, null or absent is no marker')
+}

@@ -76,6 +76,8 @@ interface RawEnvelope {
     url?: string
     elicitation_id?: string
     requested_schema?: unknown
+    /** Unverified on the wire: the schema says the call comes "marked auto_mode_unchecked" without naming the field. */
+    auto_mode_unchecked?: unknown
   }
   event?: {
     type?: string
@@ -1152,7 +1154,8 @@ export class EventMapper {
           suppressAlwaysAllow: req.suppress_always_allow_rule,
           agentToolUseId: agent?.toolUseId,
           agentDescription: agent?.description,
-          agentId: agent ? undefined : req.agent_id
+          agentId: agent ? undefined : req.agent_id,
+          ...(req.auto_mode_unchecked != null && req.auto_mode_unchecked !== false ? { autoModeUnchecked: true as const } : {})
         }
       ]
     }
