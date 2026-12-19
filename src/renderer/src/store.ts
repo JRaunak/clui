@@ -17,7 +17,7 @@
  */
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import { isListPriced, sentence, type DomainEvent, type EffortWait, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
+import { isListPriced, sentence, type DomainEvent, type EffortWait, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type ResultPart, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
 import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup, WokenTask } from '../../shared/sessions'
 export type { WokenTask }
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
@@ -370,6 +370,7 @@ export interface ToolCall {
   bgEnd?: 'done' | 'failed' | 'stopped' | 'ended'
   /** Live only: the stream's remedy isn't in the transcript, so a resumed row has no sign-in. */
   needsAuth?: NeedsAuth
+  resultParts?: ResultPart[]
 }
 
 /** An MCP server's sign-in, shared by every row that failed on it. `confirming`: the CLI needed no browser, and Clui
@@ -4060,6 +4061,7 @@ export const useSession = create<SessionStore>((set, get) => ({
               if (e.stopped) t.stopped = true
               if (e.toolUses !== undefined) t.toolUses = e.toolUses
               if (e.resolvedModel) t.resolvedModel = e.resolvedModel
+              if (e.resultParts) t.resultParts = e.resultParts
               if (e.needsAuth) {
                 t.needsAuth = e.needsAuth
                 // A fresh failure means the server needs signing in again, whatever an earlier row last read.

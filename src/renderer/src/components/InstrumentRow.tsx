@@ -39,8 +39,9 @@ import {
   type Tier
 } from '../lib/instrument'
 import { effortLabel } from '../../../shared/settings'
-import { activityLine, agentInfo, agentRunState, findAgentTool, sendInputOf, sendResultOf, sendTargetOf, STARTING, subagentType } from '../lib/agents'
+import { activityLine, agentInfo, agentReport, agentRunState, findAgentTool, sendInputOf, sendResultOf, sendTargetOf, STARTING, subagentType } from '../lib/agents'
 import { workflowTaskOf } from '../lib/workflow'
+import { Markdown } from './Markdown'
 import { IconAgentBrowser, IconCheck, IconChevron, IconCircle, IconCopy, IconFile, IconOpenPane, IconSendToTray, IconShield, IconStop, IconWarn } from './Icon'
 
 type Placement = 'spine' | 'inline'
@@ -296,6 +297,7 @@ export function InstrumentRow({
   const result = auth ? withoutMcpAdvice(tool.result ?? '') : tool.result
   const errLine = sent && !tool.isError ? (sent.ok ? '' : sent.note) : tool.isError ? firstLine(result ?? '') : ''
   const output = sent ? sent.note : result
+  const report = isSubagent ? agentReport(tool) : null
   const loud = tier === 'loud'
   // Checking says why in its word; needs-you only when the CLI gave a reason, never an invented one.
   const exit = state === 'failed' && tool.isError && tool.name === 'Bash' ? bashExit(tool.result ?? '') : null
@@ -599,7 +601,7 @@ export function InstrumentRow({
                 </div>
               ))
             ) : (
-              <ToolBody tool={tool} output={output} label={state === 'not-run' ? 'Reason' : 'Output'} inputOpen={!summary} />
+              <ToolBody tool={tool} output={output} report={report} label={state === 'not-run' ? 'Reason' : 'Output'} inputOpen={!summary} />
             )}
           </div>
         )}
@@ -608,15 +610,17 @@ export function InstrumentRow({
   )
 }
 
-function ToolBody({ tool, output, label, inputOpen: initialInput = false }: { tool: ToolCall; output: string | undefined; label: string; inputOpen?: boolean }): JSX.Element {
+function ToolBody({ tool, output, report, label, inputOpen: initialInput = false }: { tool: ToolCall; output: string | undefined; report?: string | null; label: string; inputOpen?: boolean }): JSX.Element {
   const [inputOpen, setInputOpen] = useState(initialInput)
+  const [full, setFull] = useState(false)
+  const shown = full ? null : report
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => {
     if (copyTimer.current) clearTimeout(copyTimer.current)
   }, [])
   const onCopy = (): void => {
-    void navigator.clipboard.writeText(output ?? '')
+    void navigator.clipboard.writeText(shown ?? output ?? '')
     setCopied(true)
     if (copyTimer.current) clearTimeout(copyTimer.current)
     copyTimer.current = setTimeout(() => setCopied(false), 1500)
@@ -624,12 +628,12 @@ function ToolBody({ tool, output, label, inputOpen: initialInput = false }: { to
   return (
     <>
       <div className="mb-1.5 flex items-center gap-2">
-        <span className="text-caps uppercase text-faint">{label}</span>
+        <span className="text-caps uppercase text-faint">{shown ? 'Report' : label}</span>
         <button
           type="button"
           onClick={onCopy}
           className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded text-faint transition-colors hover:text-content focus-visible:text-content focus-visible:outline-offset-[-2px]"
-          aria-label="Copy output"
+          aria-label={shown ? 'Copy report' : 'Copy output'}
         >
           {copied ? <IconCheck className="h-4 w-4" /> : <IconCopy className="h-4 w-4" />}
         </button>
@@ -637,10 +641,25 @@ function ToolBody({ tool, output, label, inputOpen: initialInput = false }: { to
           {copied ? 'Copied' : ''}
         </span>
       </div>
-      {output !== undefined && (
-        <pre className="whitespace-pre-wrap break-words font-mono text-code text-content">
-          <LinkedText text={truncate(output, 4000)} truncated={output.length > 4000} />
-        </pre>
+      {shown ? (
+        <Markdown text={shown} />
+      ) : (
+        output !== undefined && (
+          <pre className="whitespace-pre-wrap break-words font-mono text-code text-content">
+            <LinkedText text={truncate(output, 4000)} truncated={output.length > 4000} />
+          </pre>
+        )
+      )}
+      {!!report && (
+        <button
+          type="button"
+          data-find-skip=""
+          onClick={() => setFull((f) => !f)}
+          aria-expanded={full}
+          className="mt-2 flex min-h-6 items-center text-meta text-dim transition-colors hover:text-content"
+        >
+          {full ? 'Hide full result' : 'Show full result'}
+        </button>
       )}
       <button
         type="button"

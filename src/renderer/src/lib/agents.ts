@@ -7,6 +7,25 @@ import { assignFaces, type Launch } from './faces'
 
 export const isAgentTool = (name: string): boolean => name === 'Task' || name === 'Agent'
 
+const PART_KINDS = new Set(['note', 'wording', 'report', 'other'])
+
+/** A foreground agent's report, cut from its result by the CLI's parts. Null when a kind is unknown, the lengths
+ *  don't cover the text exactly or there's no report, and the row shows the raw result instead. */
+export function agentReport(tool: Pick<ToolCall, 'result' | 'resultParts'>): string | null {
+  const { result, resultParts: parts } = tool
+  if (!result || !parts?.every((p) => PART_KINDS.has(p.kind))) return null
+  if (parts.reduce((n, p) => n + p.length, 0) !== result.length) return null
+  let at = 0
+  let report = ''
+  for (const p of parts) {
+    if (p.kind === 'report') report += result.slice(at, at + p.length)
+    at += p.length
+  }
+  const lines = report.split('\n')
+  const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length))
+  return lines.map((l) => l.slice(indent)).join('\n').trim() || null
+}
+
 /** A backgrounded tool returns at launch while its work continues in the tray, so it never holds the light. */
 export function isBackgroundedTool(t: ToolCall): boolean {
   return (

@@ -5,7 +5,7 @@
  * defensive: an unknown envelope maps to nothing rather than throwing, so CLI version
  * drift skips the envelope instead of crashing the app.
  */
-import { needsAuthOf, normalizeSlashCommands, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
+import { needsAuthOf, normalizeSlashCommands, resultPartsOf, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
 import { contextWindowForModel, deriveModelInfo, modelKey } from '../../shared/settings'
 
 type ModelUsage = Record<
@@ -126,6 +126,7 @@ interface RawEnvelope {
     non_execution_kind?: string
     remedy?: unknown
     rewritten_by_plugin?: unknown
+    parts?: unknown
   }>
   /** On a user/tool_result envelope: the tool's structured result, a string for some tools. */
   tool_use_result?: { totalToolUseCount?: unknown; resolvedModel?: unknown } | string | null
@@ -1105,6 +1106,7 @@ export class EventMapper {
         const text = stringifyResultContent(block.content)
         const notRun = notRunOf(kind, text)
         const needsAuth = needsAuthOf(meta?.remedy, !!meta?.rewritten_by_plugin)
+        const resultParts = resultPartsOf(meta?.parts)
         out.push({
           type: 'tool-result',
           toolUseId: block.tool_use_id,
@@ -1113,7 +1115,8 @@ export class EventMapper {
           ...(kind && STOP_KINDS.has(kind) && (this.interrupted || this.sentNow.size > 0) ? { stopped: true } : notRun ? { notRun } : {}),
           ...(typeof toolUses === 'number' ? { toolUses } : {}),
           ...(typeof resolvedModel === 'string' && resolvedModel ? { resolvedModel } : {}),
-          ...(needsAuth ? { needsAuth } : {})
+          ...(needsAuth ? { needsAuth } : {}),
+          ...(resultParts ? { resultParts } : {})
         })
       }
     }

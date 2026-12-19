@@ -497,6 +497,14 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   equal(ms[1].tools[0].result, authText, 'resume: the needs-auth text is untouched')
   ms = await read('other-remedy.jsonl', [prompt('hi'), mcp, failed({ kind: 'advice_to_claude' })])
   ok(!ms[1].tools[0].needsAuth, 'resume: another remedy offers no sign-in')
+  // 2.1.353 saves the live parts beside toolUseResult.
+  const agent = { type: 'assistant', uuid: 'ag', message: { id: 'msg_4', role: 'assistant', content: [{ type: 'tool_use', id: 'ag1', name: 'Agent', input: { prompt: 'Look' } }] } }
+  const handBack = (o: object) => ({ type: 'user', uuid: 'agr', ...o, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'ag1', content: [{ type: 'text', text: 'pre  Done.\nagentId: x' }] }] } })
+  const parts = [{ kind: 'wording', length: 3 }, { kind: 'report', length: 8 }, { kind: 'other', length: 1 }, { kind: 'wording', length: 10 }]
+  ms = await read('parts.jsonl', [prompt('hi'), agent, handBack({ toolResultParts: parts })])
+  equal(JSON.stringify(ms[1].tools[0].resultParts), JSON.stringify(parts), 'resume: an Agent result keeps its parts')
+  ms = await read('no-parts.jsonl', [prompt('hi'), agent, handBack({ toolResultParts: [{ kind: 'report', length: '8' }] })])
+  ok(!ms[1].tools[0].resultParts, 'resume: malformed parts are dropped')
 }
 
 // A fork's transcript opens with the parent's Agent call and the CLI's fork instructions; the pane shows the directive.
@@ -1196,6 +1204,17 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(!m.backgroundRunning(), 'mapper: an empty snapshot clears it')
 }
 
+
+// 2.1.353: an Agent result's parts ride its tool-result.
+{
+  const text = `${'w'.repeat(475)}  Found it.\n  - a\n${'f'.repeat(195)}`
+  const parts = [{ kind: 'note', length: 0 }, { kind: 'wording', length: 475 }, { kind: 'report', length: 17 }, { kind: 'other', length: 0 }, { kind: 'wording', length: 195 }]
+  const result = (meta: object) =>
+    feed(new EventMapper(), [{ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: [{ type: 'text', text }] }] }, tool_result_meta: [{ id: 't', ...meta }] }])[0]
+  equal(JSON.stringify(result({ parts }).resultParts), JSON.stringify(parts), 'mapper: tool_result_meta parts reach the tool-result')
+  ok(!('resultParts' in result({})), 'mapper: no parts, no resultParts')
+  ok(!('resultParts' in result({ parts: [{ kind: 'report' }] })), 'mapper: a part without a length drops them all')
+}
 // 2.1.353 askWhenAutoModeCannotCheck: a can_use_tool marked auto_mode_unchecked. The field name is unverified on the wire.
 {
   const gate = (extra: object) => feed(new EventMapper(), [{ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: {}, ...extra } }])[0]

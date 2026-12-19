@@ -260,3 +260,18 @@ equal(failureReason('x'.repeat(600)).length, 500, 'reason: capped at 500 charact
   equal(editMeta(tool({ id: 'w2', name: 'Write', input: { content: 'a' } }), undefined, counts), '1 line', 'size: an overwrite is only its lines')
   equal(editMeta(tool({ id: 'wX', name: 'Write', input: { content: 'a\nb' } }), undefined, counts), '2 lines', 'size: lines show before the ledger answers')
 }
+
+// An Agent row shows the report the CLI's parts mark; anything it can't trust shows the raw result.
+{
+  const { agentReport } = await import('../src/renderer/src/lib/agents.ts')
+  const pre = 'p'.repeat(475)
+  const report = '  ## Found\n\n  - a\n    - b\n'
+  const foot = 'agentId: abc\n<usage>1</usage>'
+  const result = `${pre}${report}\n${foot}`
+  const parts = [{ kind: 'note', length: 0 }, { kind: 'wording', length: 475 }, { kind: 'report', length: report.length }, { kind: 'other', length: 1 }, { kind: 'wording', length: foot.length }]
+  equal(agentReport({ result, resultParts: parts }), '## Found\n\n- a\n  - b', 'agent report: the report slice, dedented')
+  equal(agentReport({ result, resultParts: parts.map((p, i) => (i === 4 ? { ...p, length: p.length - 1 } : p)) }), null, "agent report: lengths that don't cover the text read raw")
+  equal(agentReport({ result, resultParts: parts.map((p, i) => (i === 3 ? { ...p, kind: 'hook' } : p)) }), null, 'agent report: an unknown kind reads raw')
+  equal(agentReport({ result, resultParts: parts.map((p) => (p.kind === 'report' ? { ...p, kind: 'other' } : p)) }), null, 'agent report: no report slice reads raw')
+  equal(agentReport({ result }), null, 'agent report: no parts reads raw')
+}

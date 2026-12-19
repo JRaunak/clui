@@ -14,7 +14,7 @@ import { createInterface } from 'node:readline'
 import { dirname, join } from 'node:path'
 import { claudeHome } from '../lib/claude-home'
 import type { AgentMeta, HistoryMessage, HistoryToolCall, TranscriptResult, WokenTask } from '../../shared/sessions'
-import { agentIdOf, needsAuthOf, notRunOf, parseCliMessage, type TurnUsage } from '../../shared/events'
+import { agentIdOf, needsAuthOf, notRunOf, parseCliMessage, resultPartsOf, type TurnUsage } from '../../shared/events'
 import { readSessionUsage } from './usage'
 
 export const projectsRoot = (): string => join(claudeHome(), 'projects')
@@ -62,6 +62,8 @@ interface RawEntry {
   toolDenialKind?: string
   /** Beside `toolUseResult`: the live stream's `tool_result_meta[].remedy`, same shape (2.1.351). */
   toolResultRemedy?: unknown
+  /** Beside `toolUseResult`: the live stream's `tool_result_meta[].parts` (2.1.353). */
+  toolResultParts?: unknown
   /** On a CLI-injected record: what produced it, e.g. `coordinator` for a message main sent a subagent. */
   origin?: { kind?: string; from?: string; senderTaskId?: string; name?: string; body?: string }
 }
@@ -646,6 +648,8 @@ async function parseTranscriptFile(
               // text it has rather than Clui's wording of the advice.
               const needsAuth = needsAuthOf(entry.toolResultRemedy, true)
               if (needsAuth) call.needsAuth = needsAuth
+              const parts = resultPartsOf(entry.toolResultParts)
+              if (parts) call.resultParts = parts
               if (isAgentCall(call)) agentOutcome(call, entry.toolUseResult)
               const task = call.name === 'Monitor' ? MONITOR_STARTED.exec(call.result)?.[1] : undefined
               if (task) monitorsByTask.set(task, call)

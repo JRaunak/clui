@@ -297,6 +297,7 @@ export type DomainEvent =
       toolUses?: number
       resolvedModel?: string
       needsAuth?: NeedsAuth
+      resultParts?: ResultPart[]
     }
   /** The live MCP list from `mcp_status`, read while a sign-in waits on the browser. */
   | { type: 'mcp-servers'; servers: { name: string; status: string }[] }
@@ -609,6 +610,20 @@ export function needsAuthOf(remedy: unknown, rewritten: boolean): NeedsAuth | un
   const { kind, servers, sign_in } = remedy as { kind?: unknown; servers?: unknown; sign_in?: unknown }
   const server = kind === 'mcp_needs_auth' && Array.isArray(servers) ? servers[0] : undefined
   return typeof server === 'string' && server ? { server, only: sign_in === 'only' && !rewritten } : undefined
+}
+
+/** The live `tool_result_meta[].parts` or the jsonl's `toolResultParts`: the result text's slices in order. The CLI
+ *  leaves them out when a hook or plugin changed the result. Kinds and lengths are checked against the text where
+ *  they're read. */
+export interface ResultPart {
+  kind: string
+  length: number
+}
+
+export function resultPartsOf(raw: unknown): ResultPart[] | undefined {
+  if (!Array.isArray(raw) || !raw.length) return undefined
+  const ok = raw.every((p) => p && typeof p === 'object' && typeof p.kind === 'string' && Number.isInteger(p.length) && p.length >= 0)
+  return ok ? raw.map((p: ResultPart) => ({ kind: p.kind, length: p.length })) : undefined
 }
 
 export const sentence = (text: string): string => {
