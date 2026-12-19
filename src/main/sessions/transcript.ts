@@ -14,7 +14,7 @@ import { createInterface } from 'node:readline'
 import { dirname, join } from 'node:path'
 import { claudeHome } from '../lib/claude-home'
 import type { AgentMeta, HistoryMessage, HistoryToolCall, TranscriptResult, WokenTask } from '../../shared/sessions'
-import { agentIdOf, needsAuthOf, notRunOf, parseCliMessage, resultPartsOf, type TurnUsage } from '../../shared/events'
+import { agentIdOf, contextUsageOf, needsAuthOf, notRunOf, parseCliMessage, resultPartsOf, type TurnUsage } from '../../shared/events'
 import { readSessionUsage } from './usage'
 
 export const projectsRoot = (): string => join(claudeHome(), 'projects')
@@ -64,6 +64,8 @@ interface RawEntry {
   toolResultRemedy?: unknown
   /** Beside `toolUseResult`: the live stream's `tool_result_meta[].parts` (2.1.353). */
   toolResultParts?: unknown
+  /** On the /context command's local_command record: the live envelope's `context_usage` (2.1.353). */
+  contextUsage?: unknown
   /** On a CLI-injected record: what produced it, e.g. `coordinator` for a message main sent a subagent. */
   origin?: { kind?: string; from?: string; senderTaskId?: string; name?: string; body?: string }
 }
@@ -597,7 +599,8 @@ async function parseTranscriptFile(
       if (entry.type === 'system' && entry.subtype === 'local_command') {
         const out = stripCommandOutput(entry.content)
         if (out) {
-          messages.push({ id: `h-${seq++}-${entry.uuid ?? ''}`, role: 'assistant', text: out, thinking: '', tools: [] })
+          const contextUsage = contextUsageOf(entry.contextUsage)
+          messages.push({ id: `h-${seq++}-${entry.uuid ?? ''}`, role: 'assistant', text: out, thinking: '', tools: [], ...(contextUsage ? { contextUsage } : {}) })
         }
         continue
       }

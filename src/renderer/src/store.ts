@@ -17,7 +17,7 @@
  */
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import { isListPriced, sentence, type DomainEvent, type EffortWait, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type ResultPart, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
+import { isListPriced, sentence, type ContextUsage, type DomainEvent, type EffortWait, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type ResultPart, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
 import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup, WokenTask } from '../../shared/sessions'
 export type { WokenTask }
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
@@ -306,6 +306,8 @@ export interface ChatMessage {
   turnEnd?: TurnRecord
   /** The background tasks whose end started this turn. */
   wokenBy?: WokenTask[]
+  /** A /context report's typed counts. */
+  contextUsage?: ContextUsage
 }
 
 /**
@@ -2215,6 +2217,7 @@ async function beginSession(get: () => SessionStore, set: (fn: (s: SessionStore)
         blocked: m.blocked,
         usage: m.usage,
         wokenBy: m.wokenBy,
+        contextUsage: m.contextUsage,
         // A turn read back from disk is over, so a new turn's text never extends it.
         turnEnd: m.stopped ? { reason: { kind: 'stopped' as const }, durationMs: m.durationMs } : m.role === 'assistant' ? { durationMs: m.durationMs } : undefined,
         text: m.text,
@@ -3921,6 +3924,7 @@ export const useSession = create<SessionStore>((set, get) => ({
           if (slice.thinkingTokens !== null) patch.thinkingTokens = null
           const m = assistant()
           m.text += e.text
+          if (e.contextUsage) m.contextUsage = e.contextUsage
           // Extend the trailing text block, or start a new one (after a tool block)
           // so text that streams AFTER tools renders below them, in true order.
           const tail = m.blocks[m.blocks.length - 1]

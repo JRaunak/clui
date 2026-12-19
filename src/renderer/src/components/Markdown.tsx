@@ -25,7 +25,9 @@ import { spanAttr, textOf, type Span } from '../lib/markdownDoc'
 import { viaOf, type Via } from '../lib/motion'
 import { useActive } from '../store'
 import { IMAGE_PATHS_MAX, type ImageCap } from '../../../shared/files'
-import { UsageCard, parseContextReport, ContextCard } from './CommandOutput'
+import { UsageCard, ContextCard } from './CommandOutput'
+import { contextFromUsage, parseContextReport } from '../lib/contextReport'
+import type { ContextUsage } from '../../../shared/events'
 import { parseUsageReport } from '../lib/usageReport'
 import { MermaidDiagram } from './Mermaid'
 
@@ -228,7 +230,7 @@ const COMPACT_HEADINGS: Partial<Components> = {
   h3: ({ children }) => <h3 className="mt-2.5 mb-1 text-xs font-semibold first:mt-0">{children}</h3>
 }
 
-export const Markdown = memo(function Markdown({ text, headingScale = 'default' }: { text: string; headingScale?: 'default' | 'compact' }): JSX.Element {
+export const Markdown = memo(function Markdown({ text, headingScale = 'default', contextUsage }: { text: string; headingScale?: 'default' | 'compact'; contextUsage?: ContextUsage }): JSX.Element {
   // The /usage report is preformatted column text that markdown would flatten into one
   // run-on line. Detect it and render a native card instead. Anything unrecognized (incl.
   // mid-stream partials) falls through to normal markdown.
@@ -236,7 +238,7 @@ export const Markdown = memo(function Markdown({ text, headingScale = 'default' 
   if (usage) return <UsageCard report={usage} />
 
   // /context renders a native card (fill gauge + category bars) instead of a raw GFM table.
-  const context = parseContextReport(text)
+  const context = (contextUsage && contextFromUsage(contextUsage)) || parseContextReport(text)
   if (context) return <ContextCard report={context} />
 
   const components = headingScale === 'compact' ? { ...COMPONENTS, ...COMPACT_HEADINGS } : COMPONENTS

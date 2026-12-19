@@ -13,69 +13,21 @@
  */
 import { Fragment } from 'react'
 import type { UsageReport } from '../lib/usageReport'
+import type { ContextReport } from '../lib/contextReport'
 import { contextFillTone } from '../lib/compaction'
-
-// ─────────────────────────────────────────────────────────────────────────────
-// /context report: parsed into a native card with a fill gauge + category bars
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** A parsed `/context` report. On 2.1.209 the CLI emits GFM markdown: a **Tokens:**
- *  X / Y (Z%) line + a "usage by category" table. Fields optional; render what we found. */
-export interface ContextReport {
-  model?: string
-  usedLabel?: string // "16.9k"
-  totalLabel?: string // "1m"
-  percent?: number // 2
-  categories: { name: string; tokens: string; percent: number }[]
-}
-
-/**
- * Detect + parse the `/context` report. Gated on the "## Context Usage" heading (stable
- * across the versions verified). Returns null when it doesn't match, so the caller falls
- * back to normal markdown and output is never lost.
- */
-export function parseContextReport(text: string): ContextReport | null {
-  if (!/^\s*##\s+Context Usage/m.test(text)) return null
-  const report: ContextReport = { categories: [] }
-
-  const model = /\*\*Model:\*\*\s*(.+?)\s*$/m.exec(text)
-  if (model) report.model = model[1].trim()
-
-  // **Tokens:** 16.9k / 1m (2%)
-  const tok = /\*\*Tokens:\*\*\s*([\d.]+[kmb]?)\s*\/\s*([\d.]+[kmb]?)\s*\((\d+)%\)/i.exec(text)
-  if (tok) {
-    report.usedLabel = tok[1]
-    report.totalLabel = tok[2]
-    report.percent = Number(tok[3])
-  }
-
-  // Category table rows: "| System prompt | 2.1k | 0.2% |". Scan only the "Estimated
-  // usage by category" section (from its heading to the next "### " sibling) so other
-  // token tables can never leak in as phantom bars.
-  const catSection =
-    /###\s+Estimated usage by category([\s\S]*?)(?=\n###\s|$)/i.exec(text)?.[1] ?? text
-  const rowRe = /^\|\s*([^|]+?)\s*\|\s*([\d.]+[kmb]?)\s*\|\s*([\d.]+)%\s*\|\s*$/gim
-  let m: RegExpExecArray | null
-  while ((m = rowRe.exec(catSection)) !== null) {
-    const name = m[1].trim()
-    if (/^category$/i.test(name)) continue
-    report.categories.push({ name, tokens: m[2], percent: Number(m[3]) })
-  }
-
-  if (report.percent === undefined && report.categories.length === 0) return null
-  return report
-}
 
 /** Category → bar color. Free space is neutral; the rest use the tool-surface content
  *  ramp so the card reads as one system (no new accent spend). */
 function catColor(name: string): string {
-  if (/free space/i.test(name)) return 'bg-border-strong'
+  if (/free space|autocompact buffer/i.test(name)) return 'bg-border-strong'
   return 'bg-dim'
 }
 
 export function ContextCard({ report }: { report: ContextReport }): JSX.Element {
   const pct = report.percent ?? 0
   const fillTone = contextFillTone(report.usedLabel, report.totalLabel, pct)
+  const inWindow = report.categories.filter((c) => c.section === 'window')
+  const deferred = report.categories.filter((c) => c.section === 'deferred')
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border bg-tool">
       <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2">
@@ -102,20 +54,37 @@ export function ContextCard({ report }: { report: ContextReport }): JSX.Element 
           </div>
         </div>
       )}
-      {report.categories.length > 0 && (
+      {inWindow.length > 0 && (
         <div className="flex flex-col gap-1.5 px-3.5 py-3">
-          {report.categories.map((c) => (
+          {inWindow.map((c) => (
             <div key={c.name} className="flex items-center gap-2 text-xs">
-              <span className="w-40 shrink-0 truncate text-dim" title={c.name}>
+              <span className="sr-only">{`${c.name}, ${c.tokens} tokens, ${c.percent}% of window`}</span>
+              <span aria-hidden="true" className="w-40 shrink-0 truncate text-dim" title={c.name}>
                 {c.name}
               </span>
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-bg-raised">
+              <div aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-bg-raised">
                 <div
                   className={`h-full rounded-full ${catColor(c.name)}`}
                   style={{ width: `${Math.max(1, Math.min(100, c.percent))}%` }}
                 />
               </div>
-              <span className="w-14 shrink-0 text-right font-mono tabular-nums text-faint">
+              <span aria-hidden="true" className="w-14 shrink-0 text-right font-mono tabular-nums text-faint">
+                {c.tokens}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {deferred.length > 0 && (
+        <div className="mx-3.5 mb-3 mt-1 flex flex-col gap-1.5 border-t border-border/60 pt-2">
+          <span className="text-caps uppercase text-faint">Loaded on demand, not in the window</span>
+          {deferred.map((c) => (
+            <div key={c.name} className="flex items-center gap-2 text-xs">
+              <span className="sr-only">{`${c.name}, ${c.tokens} tokens, loaded on demand`}</span>
+              <span aria-hidden="true" className="min-w-0 flex-1 truncate text-dim" title={c.name}>
+                {c.name}
+              </span>
+              <span aria-hidden="true" className="w-14 shrink-0 text-right font-mono tabular-nums text-faint">
                 {c.tokens}
               </span>
             </div>

@@ -1,7 +1,7 @@
 /**
  * Shared types for session history.
  */
-import type { NeedsAuth, NotRun, ResultPart, TurnUsage } from './events'
+import type { ContextUsage, NeedsAuth, NotRun, ResultPart, TurnUsage } from './events'
 
 /** One past session, summarized from its on-disk `.jsonl`. */
 export interface SessionSummary {
@@ -149,6 +149,8 @@ export interface HistoryMessage {
   blocked?: BlockedPrompt
   /** The notices that started this turn (assistant messages only). */
   wokenBy?: WokenTask[]
+  /** A /context report's typed counts. */
+  contextUsage?: ContextUsage
 }
 
 /** Result of reading a session transcript (may be capped for huge sessions). */

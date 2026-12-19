@@ -5,7 +5,7 @@
  * defensive: an unknown envelope maps to nothing rather than throwing, so CLI version
  * drift skips the envelope instead of crashing the app.
  */
-import { needsAuthOf, normalizeSlashCommands, resultPartsOf, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
+import { contextUsageOf, needsAuthOf, normalizeSlashCommands, resultPartsOf, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
 import { contextWindowForModel, deriveModelInfo, modelKey } from '../../shared/settings'
 
 type ModelUsage = Record<
@@ -120,6 +120,8 @@ interface RawEnvelope {
   user_message_uuids?: string[]
   /** Set on a local slash command's result (/usage, /context), which ran no model turn. */
   local_command?: string
+  /** On the /context command's assistant envelope. */
+  context_usage?: unknown
   /** On a user/tool_result envelope: why a call didn't run, keyed by tool_use_id. */
   tool_result_meta?: Array<{
     id?: string
@@ -461,7 +463,8 @@ export class EventMapper {
             .map((c) => c.text as string)
             .join('')
           if (text) {
-            out.push({ type: 'message-start' }, { type: 'text-delta', text })
+            const contextUsage = contextUsageOf(env.context_usage)
+            out.push({ type: 'message-start' }, { type: 'text-delta', text, ...(contextUsage ? { contextUsage } : {}) })
             this.turnText += text
             // Mark as streamed so a repeated snapshot in the same turn doesn't double it.
             this.streamedTextSinceStart = true

@@ -274,8 +274,8 @@ export type DomainEvent =
    *  `usageDetails` means it answers `get_usage`. */
   | { type: 'session-ready'; provider?: ApiProvider; usageDetails?: true }
   | { type: 'message-start' }
-  /** A streamed chunk of assistant-visible text. */
-  | { type: 'text-delta'; text: string }
+  /** A streamed chunk of assistant-visible text. `contextUsage` rides the /context command's text. */
+  | { type: 'text-delta'; text: string; contextUsage?: ContextUsage }
   /** A streamed chunk of thinking/reasoning text. */
   | { type: 'thinking-delta'; text: string }
   | { type: 'thinking-tokens'; estimated: number }
@@ -624,6 +624,22 @@ export function resultPartsOf(raw: unknown): ResultPart[] | undefined {
   if (!Array.isArray(raw) || !raw.length) return undefined
   const ok = raw.every((p) => p && typeof p === 'object' && typeof p.kind === 'string' && Number.isInteger(p.length) && p.length >= 0)
   return ok ? raw.map((p: ResultPart) => ({ kind: p.kind, length: p.length })) : undefined
+}
+
+/** The typed /context report: `context_usage` on its assistant envelope, `contextUsage` on its jsonl local_command
+ *  record (2.1.353). Unchecked here; contextFromUsage validates it before anything renders from it. */
+export interface ContextUsage {
+  model?: unknown
+  total_tokens?: unknown
+  raw_max_tokens?: unknown
+  categories?: unknown
+}
+
+/** Only the fields the card reads, so the skills and agents lists don't cross IPC. */
+export function contextUsageOf(raw: unknown): ContextUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const { model, total_tokens, raw_max_tokens, categories } = raw as ContextUsage
+  return { model, total_tokens, raw_max_tokens, categories }
 }
 
 export const sentence = (text: string): string => {

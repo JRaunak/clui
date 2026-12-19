@@ -497,7 +497,7 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   equal(ms[1].tools[0].result, authText, 'resume: the needs-auth text is untouched')
   ms = await read('other-remedy.jsonl', [prompt('hi'), mcp, failed({ kind: 'advice_to_claude' })])
   ok(!ms[1].tools[0].needsAuth, 'resume: another remedy offers no sign-in')
-  // 2.1.353 saves the live parts beside toolUseResult.
+  // 2.1.353 saves the live parts beside toolUseResult, and the typed /context counts on its local_command record.
   const agent = { type: 'assistant', uuid: 'ag', message: { id: 'msg_4', role: 'assistant', content: [{ type: 'tool_use', id: 'ag1', name: 'Agent', input: { prompt: 'Look' } }] } }
   const handBack = (o: object) => ({ type: 'user', uuid: 'agr', ...o, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'ag1', content: [{ type: 'text', text: 'pre  Done.\nagentId: x' }] }] } })
   const parts = [{ kind: 'wording', length: 3 }, { kind: 'report', length: 8 }, { kind: 'other', length: 1 }, { kind: 'wording', length: 10 }]
@@ -505,6 +505,9 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   equal(JSON.stringify(ms[1].tools[0].resultParts), JSON.stringify(parts), 'resume: an Agent result keeps its parts')
   ms = await read('no-parts.jsonl', [prompt('hi'), agent, handBack({ toolResultParts: [{ kind: 'report', length: '8' }] })])
   ok(!ms[1].tools[0].resultParts, 'resume: malformed parts are dropped')
+  const usage = JSON.parse(readFileSync(new URL('./fixtures/context-usage-2.1.353.json', import.meta.url), 'utf8'))
+  ms = await read('context.jsonl', [{ type: 'system', subtype: 'local_command', uuid: 'cx', content: '<local-command-stdout>## Context Usage</local-command-stdout>', commandRun: { command: 'context', args: '' }, contextUsage: usage }])
+  ok(ms.at(-1)?.contextUsage?.raw_max_tokens === 400000 && !('skills' in (ms.at(-1)?.contextUsage ?? {})), 'resume: /context keeps its typed counts, without the skills list')
 }
 
 // A fork's transcript opens with the parent's Agent call and the CLI's fork instructions; the pane shows the directive.
@@ -1204,9 +1207,18 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(!m.backgroundRunning(), 'mapper: an empty snapshot clears it')
 }
 
-
-// 2.1.353: an Agent result's parts ride its tool-result.
+// 2.1.353: the /context envelope's typed counts ride its text; an Agent result's parts ride its tool-result.
 {
+  const usage = JSON.parse(readFileSync(new URL('./fixtures/context-usage-2.1.353.json', import.meta.url), 'utf8'))
+  const evs = feed(new EventMapper(), [
+    { type: 'assistant', context_usage: usage, local_command_run: { command: 'context', args: '' }, message: { id: 'm1', role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: '## Context Usage' }] } }
+  ])
+  const delta = evs.find((e) => e.type === 'text-delta')
+  ok(delta?.contextUsage?.total_tokens === 19416 && delta.contextUsage.categories.length === 7, 'mapper: /context text carries context_usage')
+  ok(!('skills' in delta.contextUsage), 'mapper: the skills list stays in main')
+  const plain = feed(new EventMapper(), [{ type: 'assistant', message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: 'hi' }] } }]).find((e) => e.type === 'text-delta')
+  ok(!('contextUsage' in plain), 'mapper: other text carries none')
+
   const text = `${'w'.repeat(475)}  Found it.\n  - a\n${'f'.repeat(195)}`
   const parts = [{ kind: 'note', length: 0 }, { kind: 'wording', length: 475 }, { kind: 'report', length: 17 }, { kind: 'other', length: 0 }, { kind: 'wording', length: 195 }]
   const result = (meta: object) =>
@@ -1215,6 +1227,7 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   ok(!('resultParts' in result({})), 'mapper: no parts, no resultParts')
   ok(!('resultParts' in result({ parts: [{ kind: 'report' }] })), 'mapper: a part without a length drops them all')
 }
+
 // 2.1.353 askWhenAutoModeCannotCheck: a can_use_tool marked auto_mode_unchecked. The field name is unverified on the wire.
 {
   const gate = (extra: object) => feed(new EventMapper(), [{ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: {}, ...extra } }])[0]

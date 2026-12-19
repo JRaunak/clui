@@ -38,7 +38,7 @@ import { highlightOf } from '../lib/toolHighlight'
 import { openFileAt, useLinkRoot } from '../lib/openLink'
 import { formatCost } from '../lib/formatCost'
 import { turnEndLine, wokenLine } from '../lib/turnEnd'
-import { isListPriced, type PermissionDenial, type TurnUsage } from '../../../shared/events'
+import { isListPriced, type ContextUsage, type PermissionDenial, type TurnUsage } from '../../../shared/events'
 import { noticeCopy, noticeGroup, type NoticeSource } from '../lib/denialNotice'
 import { deriveModelInfo } from '../../../shared/settings'
 
@@ -782,7 +782,7 @@ export function MessageBlock({ from, verb: said = 'messaged', text, defaultOpen,
 }
 
 type SpineEntry =
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; contextUsage?: ContextUsage }
   | { kind: 'divider' }
   | { kind: 'hook'; note: HookNote }
   | { kind: 'tools'; tools: ToolCall[] }
@@ -793,7 +793,7 @@ function spineEntries(message: ChatMessage): SpineEntry[] {
   const out: SpineEntry[] = []
   if (message.blocks.length === 0) {
     // Rebuilt from disk: no stream order survives, so text, then the plan marker, then tools.
-    if (message.text) out.push({ kind: 'text', text: message.text })
+    if (message.text) out.push({ kind: 'text', text: message.text, contextUsage: message.contextUsage })
     if (message.tools.some((t) => isPlanEntry(t.name))) out.push({ kind: 'divider' })
     const tools = message.tools.filter((t) => !isTaskListTool(t.name) && !isPlanEntry(t.name))
     if (tools.length) out.push({ kind: 'tools', tools })
@@ -808,7 +808,7 @@ function spineEntries(message: ChatMessage): SpineEntry[] {
   for (const b of message.blocks) {
     if (b.kind === 'text') {
       flush()
-      if (b.text.trim()) out.push({ kind: 'text', text: b.text })
+      if (b.text.trim()) out.push({ kind: 'text', text: b.text, contextUsage: message.contextUsage })
       continue
     }
     if (b.kind === 'hook') {
@@ -845,7 +845,7 @@ function SpineItems({ entries, live }: { entries: SpineEntry[]; live: boolean })
         }
         return (
           <div key={i} className="spine-seg" data-seg={i < last ? 'through' : 'none'}>
-            {e.kind === 'text' ? <Markdown text={e.text} /> : e.kind === 'hook' ? <HookNoteRow note={e.note} /> : <PlanModeDivider />}
+            {e.kind === 'text' ? <Markdown text={e.text} contextUsage={e.contextUsage} /> : e.kind === 'hook' ? <HookNoteRow note={e.note} /> : <PlanModeDivider />}
           </div>
         )
       })}
