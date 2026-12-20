@@ -38,12 +38,16 @@ export function Pane({
 }
 
 /** A titled run of fields within a page. The heading takes focus so a deep link can land on it. */
-export function Group({ id, label, children }: { id: string; label: string; children: ReactNode }): JSX.Element {
+export function Group({ id, label, aside, children }: { id: string; label: string; aside?: ReactNode; children: ReactNode }): JSX.Element {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h3 id={id} tabIndex={-1} className="text-caps uppercase text-dim focus-visible:outline-none">
-        {label}
-      </h3>
+      {/* One parent whether or not an aside shows, so a heading holding focus isn't remounted when it comes and goes. */}
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 id={id} tabIndex={-1} className="text-caps uppercase text-dim focus-visible:outline-none">
+          {label}
+        </h3>
+        {aside}
+      </div>
       <div className="flex flex-col gap-5">{children}</div>
     </section>
   )

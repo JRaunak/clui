@@ -262,6 +262,8 @@ export class ClaudeSession extends EventEmitter {
   private initRequestId: string | null = null
   /** True once the CLI ACKs the initialize handshake. */
   private initAcked = false
+  /** The initialize reply's `account` (email, organization, subscriptionType, apiProvider), unparsed. */
+  private account: unknown = null
   /** Fires if the initialize ACK never arrives; cleared on ack/close. */
   private initTimer: ReturnType<typeof setTimeout> | null = null
   /** True between ending the old child's stdin and the replacement's init ACK, so a
@@ -699,8 +701,8 @@ export class ClaudeSession extends EventEmitter {
       const commands = normalizeSlashCommands(env.response?.response?.commands)
       if (commands.length) this.emitEvent({ type: 'slash-commands', commands })
       this.emitEvent({ type: 'schedules', schedules: schedulesOf(env.response?.response) })
-      const account = env.response?.response?.account as { apiProvider?: unknown } | undefined
-      const provider = API_PROVIDERS.find((p) => p === account?.apiProvider)
+      this.account = env.response?.response?.account ?? null
+      const provider = API_PROVIDERS.find((p) => p === (this.account as { apiProvider?: unknown } | null)?.apiProvider)
       const caps = env.response?.response?.capabilities
       const usageDetails = Array.isArray(caps) && caps.includes('get_usage_detached_v1')
       this.emitEvent({ type: 'session-ready', ...(provider ? { provider } : {}), ...(usageDetails ? { usageDetails } : {}) })
@@ -1073,9 +1075,17 @@ export class ClaudeSession extends EventEmitter {
 
   /** Answers at once, even mid-turn, though the call in flight isn't in `model_usage` until it finishes. */
   async getUsage(): Promise<UsageResult> {
-    const r = await this.sendControlResult('get_usage', {}, 2000)
+    const r = await this.sendControlResult('get_usage', { skip_behaviors: true }, 2000)
     const session = r.ok ? parseUsage(r.payload?.session) : null
     return session ? { ok: true, session } : { ok: false }
+  }
+
+  /** The account this process signed in as and its plan limits, or null before the handshake, after exit, or on a
+   *  failed read. `skip_behaviors` spares the CLI its scan of every transcript from the last seven days. */
+  async readAccount(): Promise<{ account: unknown; usage: unknown } | null> {
+    if (!this.initAcked) return null
+    const r = await this.sendControlResult('get_usage', { skip_behaviors: true })
+    return r.ok ? { account: this.account, usage: r.payload } : null
   }
 
   /**

@@ -9,6 +9,7 @@ import { useDialogFocus } from '../lib/useDialogFocus'
 import { useOverlayEnter, useOverlayCovered } from '../lib/overlayOrigin'
 import { Pane } from './settings/shared'
 import { GeneralSection } from './settings/GeneralSection'
+import { AccountSection } from './settings/AccountSection'
 import { SessionsSection } from './settings/SessionsSection'
 import { PaneSection } from './settings/PaneSection'
 import { BrowserSection } from './settings/BrowserSection'
@@ -16,6 +17,7 @@ import { AdvancedSection } from './settings/AdvancedSection'
 
 const SECTIONS: { key: SettingsSection; label: string }[] = [
   { key: 'general', label: 'General' },
+  { key: 'account', label: 'Account' },
   { key: 'sessions', label: 'Sessions' },
   { key: 'pane', label: 'Pane' },
   { key: 'browser', label: 'Browser' },
@@ -121,6 +123,9 @@ export function Settings({ covered }: { covered: boolean }): JSX.Element {
             <>
               <Pane section="general" active={section === 'general'} className="flex flex-col gap-5">
                 <GeneralSection modelList={modelList} />
+              </Pane>
+              <Pane section="account" active={section === 'account'}>
+                <AccountSection active={section === 'account'} />
               </Pane>
               <Pane section="sessions" active={section === 'sessions'} className="flex flex-col gap-10">
                 <SessionsSection modelList={modelList} />

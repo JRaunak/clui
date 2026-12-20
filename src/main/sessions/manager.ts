@@ -149,6 +149,15 @@ export class SessionManager {
     return this.sessions.get(handleId)?.getUsage() ?? Promise.resolve({ ok: false })
   }
 
+  /** The first live session's account read, or null when none answers. */
+  async readAccount(): Promise<{ account: unknown; usage: unknown } | null> {
+    for (const s of this.sessions.values()) {
+      const r = await s.readAccount()
+      if (r) return r
+    }
+    return null
+  }
+
   mcpSignIn(handleId: string, server: string, open: (url: string) => Promise<void>): Promise<McpSignInResult> {
     return this.sessions.get(handleId)?.mcpSignIn(server, open) ?? Promise.resolve({ ok: false, error: 'This session is no longer running.' })
   }

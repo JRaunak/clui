@@ -56,7 +56,7 @@ function pickableProfileIds(ids: string[]): string[] {
  * executable out from under a query.
  */
 let awsPath: string | null = null
-async function resolveAws(): Promise<string> {
+export async function resolveAws(): Promise<string> {
   if (awsPath) return awsPath
   const shell = process.env.SHELL || '/bin/zsh'
   // `command -v` exits 1 when the binary is absent, which means the same thing as an ENOENT
@@ -89,9 +89,7 @@ function failureReason(e: unknown): NonNullable<ModelListResult['reason']> {
   return /expired|ExpiredToken|sso/i.test(text) ? 'expired-creds' : 'other'
 }
 
-type InitReply =
-  | { type?: unknown; response?: { subtype?: unknown; response?: { account?: { apiProvider?: unknown }; models?: unknown } } }
-  | null
+type ControlReply = { type?: unknown; response?: { subtype?: unknown; request_id?: unknown; response?: Record<string, unknown> } } | null
 
 const isApiProvider = (p: string | null): p is ApiProvider => (API_PROVIDERS as readonly (string | null)[]).includes(p)
 
@@ -99,11 +97,16 @@ const isApiProvider = (p: string | null): p is ApiProvider => (API_PROVIDERS as 
 const PROBE_TIMEOUT_MS = 20000
 
 /**
- * The CLI's provider and catalog from its initialize response, or null if it didn't answer. No `--model`:
- * a session's catalog echoes its own `--model` as an extra row, which must not reach the shared list. Hooks
- * and MCP servers are off and nothing is persisted, so the probe costs no tokens and leaves no transcript.
+ * Sends each control request to a short-lived CLI, each once the one before it answers, and resolves with each
+ * success payload (undefined for an error reply), or null if the CLI is missing, exits, or the whole run outlasts
+ * the timeout. No `--model`: a session's catalog echoes its own `--model` as an extra row, which must not reach the
+ * shared list. Hooks and MCP servers are off and nothing is persisted, so the probe costs no tokens and leaves no
+ * transcript.
  */
-async function probeCatalog(authEnv: Record<string, string>): Promise<{ provider: string; models: unknown } | null> {
+export async function probeCli(
+  authEnv: Record<string, string>,
+  requests: Record<string, unknown>[]
+): Promise<(Record<string, unknown> | undefined)[] | null> {
   const { cliPath } = await getSettings()
   const cli = (await detectCli(cliPath || null)).path
   if (!cli) return null
@@ -112,10 +115,15 @@ async function probeCatalog(authEnv: Record<string, string>): Promise<{ provider
   return new Promise((resolve) => {
     const child = spawn(cli, args, { cwd: app.getPath('userData'), env: childEnv({ env: authEnv }) })
     const parser = new NdjsonParser()
-    const done = (v: { provider: string; models: unknown } | null): void => {
+    const replies: (Record<string, unknown> | undefined)[] = []
+    const done = (v: typeof replies | null): void => {
       clearTimeout(timer)
       child.kill()
       resolve(v)
+    }
+    const send = (): void => {
+      const request = requests[replies.length]
+      child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: `probe-${replies.length}`, request })}\n`)
     }
     const timer = setTimeout(() => done(null), PROBE_TIMEOUT_MS)
     child.on('error', () => done(null))
@@ -123,15 +131,22 @@ async function probeCatalog(authEnv: Record<string, string>): Promise<{ provider
     child.stdin.on('error', () => {})
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
-      for (const msg of parser.push(chunk) as InitReply[]) {
-        if (msg?.type !== 'control_response') continue
-        const res = msg.response?.subtype === 'success' ? msg.response.response : undefined
-        const provider = res?.account?.apiProvider
-        return done(typeof provider === 'string' ? { provider, models: res?.models } : null)
+      for (const msg of parser.push(chunk) as ControlReply[]) {
+        if (msg?.type !== 'control_response' || msg.response?.request_id !== `probe-${replies.length}`) continue
+        replies.push(msg.response.subtype === 'success' ? msg.response.response : undefined)
+        if (replies.length === requests.length) return done(replies)
+        send()
       }
     })
-    child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: 'models-probe', request: { subtype: 'initialize' } })}\n`)
+    send()
   })
+}
+
+/** The CLI's provider and catalog from its initialize response, or null if it didn't answer. */
+async function probeCatalog(authEnv: Record<string, string>): Promise<{ provider: string; models: unknown } | null> {
+  const [init] = (await probeCli(authEnv, [{ subtype: 'initialize' }])) ?? []
+  const provider = (init?.account as { apiProvider?: unknown } | undefined)?.apiProvider
+  return typeof provider === 'string' ? { provider, models: init?.models } : null
 }
 
 type BedrockOutcome = { ids: string[] } | { reason: NonNullable<ModelListResult['reason']> }
@@ -177,6 +192,20 @@ async function queryBedrock(env: NodeJS.ProcessEnv, region: string | undefined):
   }
 }
 
+/** The env an `aws` call runs under, given the login shell's env and the profile `awsTarget` picked. */
+export function awsEnv(shell: NodeJS.ProcessEnv, profile: string | undefined): NodeJS.ProcessEnv {
+  return {
+    ...shell,
+    // When no credentials resolve, botocore probes the EC2 metadata service: two attempts
+    // at a hard-coded 1s connect timeout against 169.254.169.254, which macOS blackholes
+    // via ARP rather than refusing. That is ~2.4s of a ~2.6s doomed call; without it the
+    // failure path is ~0.5s, most of which is `aws` startup. Clui ships macOS-only, so
+    // instance metadata can never be a real credential source here.
+    AWS_EC2_METADATA_DISABLED: 'true',
+    ...(profile ? { AWS_PROFILE: profile } : {})
+  }
+}
+
 /** The app's warm-up and an opening Settings page ask at once, so one query answers both. */
 let pending: Promise<ModelListResult> | null = null
 
@@ -198,18 +227,8 @@ async function query(): Promise<ModelListResult> {
   const [cli, authEnv] = await Promise.all([readCliSettings(), loginShellAuthEnv()])
   const shell = { ...process.env, ...authEnv }
   const { profile, region, useBedrock } = awsTarget(cli, shell)
-  const awsEnv = {
-    ...shell,
-    // When no credentials resolve, botocore probes the EC2 metadata service: two attempts
-    // at a hard-coded 1s connect timeout against 169.254.169.254, which macOS blackholes
-    // via ARP rather than refusing. That is ~2.4s of a ~2.6s doomed call; without it the
-    // failure path is ~0.5s, most of which is `aws` startup. Clui ships macOS-only, so
-    // instance metadata can never be a real credential source here.
-    AWS_EC2_METADATA_DISABLED: 'true',
-    ...(profile ? { AWS_PROFILE: profile } : {})
-  }
   // The provider is unknown until the CLI answers, so Bedrock is asked regardless and discarded off it.
-  const [probe, bedrock] = await Promise.all([probeCatalog(authEnv).catch(() => null), queryBedrock(awsEnv, region)])
+  const [probe, bedrock] = await Promise.all([probeCatalog(authEnv).catch(() => null), queryBedrock(awsEnv(shell, profile), region)])
   const result = pickModelList({
     provider: probe?.provider ?? null,
     catalog: catalogIds(probe?.models),

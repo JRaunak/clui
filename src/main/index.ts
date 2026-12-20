@@ -28,6 +28,7 @@ import {
 } from '../shared/ipc'
 import type { ElicitationResponse } from '../shared/events'
 import { HOOKS_TOKEN, PERMISSION_MODES, effectiveDisabled, isAutoCompactWindow, type EffortChoice, type ModelChoice } from '../shared/settings'
+import { readAccount } from './account'
 import { probeAutoCompact } from './cli/autocompact'
 import { detectCli } from './cli/detect'
 import { childEnv } from './cli/session'
@@ -930,6 +931,7 @@ function registerIpc(): void {
   })
 
   handle(IpcChannels.getUsage, async (_e, handleId: string) => manager.getUsage(handleId))
+  handle(IpcChannels.readAccount, () => readAccount(manager))
   // Always the default browser: the person's IdP session lives there, and Clui's browser can't use security keys.
   handle(IpcChannels.mcpSignIn, async (_e, handleId: unknown, server: unknown) =>
     typeof handleId === 'string' && typeof server === 'string' ? manager.mcpSignIn(handleId, server, (url) => shell.openExternal(url)) : { ok: false, error: '' }

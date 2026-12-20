@@ -57,6 +57,7 @@ const api: CluiApi = {
   backgroundTask: (handleId: string, toolUseId: string) =>
     ipcRenderer.invoke(IpcChannels.backgroundTask, handleId, toolUseId),
   getUsage: (handleId: string) => ipcRenderer.invoke(IpcChannels.getUsage, handleId),
+  readAccount: () => ipcRenderer.invoke(IpcChannels.readAccount),
   mcpSignIn: (handleId: string, server: string) => ipcRenderer.invoke(IpcChannels.mcpSignIn, handleId, server),
   setPermissionMode: (handleId: string, mode: PermissionModeChoice) =>
     ipcRenderer.invoke(IpcChannels.setPermissionMode, handleId, mode),

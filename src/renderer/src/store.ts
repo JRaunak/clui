@@ -67,7 +67,7 @@ import { isHtml } from '../../shared/html-view'
 import { colName, isDelimited, parseA1 } from '../../shared/sheets'
 import { readOnlyLine, SIDE_TITLE, sideThreadText, sideTools, sideToolsAtFork, sideTurns, sidePhase, unhanded, type SidePhase } from './lib/side'
 
-export type SettingsSection = 'general' | 'sessions' | 'pane' | 'browser' | 'advanced'
+export type SettingsSection = 'general' | 'account' | 'sessions' | 'pane' | 'browser' | 'advanced'
 /** A group heading Settings can scroll to and focus on open. */
 export type SettingsAnchor = 'artifacts'
 

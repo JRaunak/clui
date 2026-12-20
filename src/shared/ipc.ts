@@ -18,6 +18,7 @@ import type {
 import type { ConfigBundle } from './config'
 import type { ApprovedSite, BrowserEvent, BrowsingDataInfo, ClearBrowsingData, LocalNetSite, PaneBounds, SavedLoginInfo } from './browser'
 import type { AnnotateEvent, PointAt } from './annotate'
+import type { AccountRead } from './account'
 import type { ChangeSide, DraftReference, LineRange, RefInput, RefInvalid, SourceVersion } from './context'
 import type { ChangeGitStatus, ChangeMarks, ChangesEvent, DiffRequest, FileChangeSummary, FileDiff, HunkRows } from './changes'
 import type { HtmlOpenResult, HtmlViewEvent, PagePlace, PageStart } from './html-view'
@@ -292,6 +293,8 @@ export interface CluiApi {
   backgroundTask: (handleId: string, toolUseId: string) => Promise<boolean>
   /** The session's usage from `get_usage`; `ok:false` when the CLI errors or takes over 2s. */
   getUsage: (handleId: string) => Promise<UsageResult>
+  /** The signed-in account and its plan limits, from a live session or a token-free probe. Never rejects. */
+  readAccount: () => Promise<AccountRead>
   /** Start an MCP server's OAuth sign-in in the default browser. The link stays in main. */
   mcpSignIn: (handleId: string, server: string) => Promise<McpSignInResult>
   /** Change a running session's permission mode mid-session. Resolves false if the CLI
@@ -638,6 +641,7 @@ export const IpcChannels = {
   stopTask: 'clui:stopTask',
   backgroundTask: 'clui:backgroundTask',
   getUsage: 'clui:getUsage',
+  readAccount: 'clui:readAccount',
   mcpSignIn: 'clui:mcpSignIn',
   setPermissionMode: 'clui:setPermissionMode',
   setModel: 'clui:setModel',
