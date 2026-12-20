@@ -136,16 +136,43 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
   }
 
   const tablistRef = useRef<HTMLDivElement>(null)
+  const groupRef = useRef<HTMLDivElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
 
-  // Enter submits when every question is answered, but not while an option button or the
-  // free-text input has focus.
+  // A held Enter would otherwise advance onto Send and then click it.
   const onKeyDown = (e: React.KeyboardEvent): void => {
-    const tag = (e.target as HTMLElement).tagName
-    if (tag === 'INPUT' || tag === 'BUTTON') return
-    if (e.key === 'Enter' && allAnswered) {
-      e.preventDefault()
-      submit()
+    if (e.key === 'Enter' && e.repeat) e.preventDefault()
+  }
+
+  const bareEnter = (e: React.KeyboardEvent): boolean =>
+    e.key === 'Enter' &&
+    !e.repeat &&
+    !e.nativeEvent.isComposing &&
+    !e.shiftKey &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey
+
+  // Callers only advance once fromQi is answered, and `picked` may not show that pick yet,
+  // so fromQi counts as answered without asking isAnswered.
+  const advance = (fromQi: number): void => {
+    const n = questions.length
+    for (let i = 1; i < n; i++) {
+      const next = (fromQi + i) % n
+      if (isAnswered(next)) continue
+      setTab(next)
+      setTimeout(() => {
+        const g = groupRef.current
+        const target =
+          g?.querySelector<HTMLElement>('input') ??
+          g?.querySelector<HTMLElement>('[aria-checked="true"]') ??
+          g?.querySelector<HTMLElement>('[role="radio"], [role="checkbox"]')
+        target?.focus()
+      }, 0)
+      return
     }
+    // Send is still disabled until the pick renders.
+    setTimeout(() => submitRef.current?.focus(), 0)
   }
 
   // W3C tabs pattern: Left/Right move both the selected tab and DOM focus; roving tabindex keeps
@@ -193,6 +220,7 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
 
   const group = (
     <div
+      ref={groupRef}
       role={q.multiSelect ? 'group' : 'radiogroup'}
       aria-label={q.question}
       className={`flex flex-col gap-1.5 ${hasPreviews ? 'w-full shrink-0 @min-[640px]:w-[300px]' : ''}`}
@@ -206,6 +234,13 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
           multi={!!q.multiSelect}
           selected={(picked[qi] ?? []).includes(opt.label)}
           onClick={() => choose(qi, opt.label, !!q.multiSelect)}
+          onKeyDown={(e) => {
+            if (!bareEnter(e)) return
+            e.preventDefault()
+            // Enter only ever checks a multi-select option; Space stays the toggle.
+            if (!q.multiSelect || !isAnswered(qi)) choose(qi, opt.label, !!q.multiSelect)
+            advance(qi)
+          }}
         />
       ))}
       {/* The "Something else" row itself becomes the text input once chosen. */}
@@ -216,6 +251,11 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
             ref={freeRef}
             value={freeText[qi] ?? ''}
             onChange={(e) => setFreeText((p) => ({ ...p, [qi]: e.target.value }))}
+            onKeyDown={(e) => {
+              if (!bareEnter(e) || !freeText[qi]?.trim()) return
+              e.preventDefault()
+              advance(qi)
+            }}
             placeholder="Type your answer…"
             className="min-w-0 flex-1 bg-transparent text-ui text-content outline-none placeholder:text-dim"
           />
@@ -274,6 +314,7 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
           onChat={chatInstead}
           submitDisabled={!allAnswered}
           onSubmit={submit}
+          submitRef={submitRef}
           answeredCount={answeredCount}
           total={questions.length}
         />
@@ -295,6 +336,11 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
             <input
               value={note[qi] ?? ''}
               onChange={(e) => setNote((p) => ({ ...p, [qi]: e.target.value }))}
+              onKeyDown={(e) => {
+                if (!bareEnter(e) || !isAnswered(qi)) return
+                e.preventDefault()
+                advance(qi)
+              }}
               placeholder="Add a note for Claude…"
               className="rounded-md border border-control-edge bg-tool px-3 py-2 text-ui text-content outline-none placeholder:text-dim focus:border-accent focus:shadow-[0_0_0_1px_var(--color-accent)]"
             />
@@ -311,7 +357,8 @@ function OptionRow({
   description,
   multi,
   selected,
-  onClick
+  onClick,
+  onKeyDown
 }: {
   index: number
   label: string
@@ -320,12 +367,14 @@ function OptionRow({
   multi: boolean
   selected: boolean
   onClick: () => void
+  onKeyDown?: (e: React.KeyboardEvent) => void
 }): JSX.Element {
   return (
     <button
       role={multi ? 'checkbox' : 'radio'}
       aria-checked={selected}
       onClick={onClick}
+      onKeyDown={onKeyDown}
       className={`flex items-start gap-2.5 rounded-md border bg-tool px-3 py-2 text-left transition-colors ${
         selected ? 'border-content' : 'border-border hover:border-border-strong hover:bg-bg-raised'
       }`}
@@ -370,6 +419,7 @@ function QuestionFooter({
   onChat,
   submitDisabled,
   onSubmit,
+  submitRef,
   answeredCount,
   total
 }: {
@@ -377,6 +427,7 @@ function QuestionFooter({
   onChat: () => void
   submitDisabled: boolean
   onSubmit: () => void
+  submitRef?: React.Ref<HTMLButtonElement>
   answeredCount: number
   total: number
 }): JSX.Element {
@@ -396,7 +447,7 @@ function QuestionFooter({
           <Button data-ui="gate-secondary" variant="control" size="md" onClick={onCancel}>
             Cancel
           </Button>
-          <Button data-ui="gate-primary" variant="primary" size="md" onClick={onSubmit} disabled={submitDisabled}>
+          <Button ref={submitRef} data-ui="gate-primary" variant="primary" size="md" onClick={onSubmit} disabled={submitDisabled}>
             {total > 1 ? 'Send answers' : 'Send answer'}
           </Button>
         </div>
