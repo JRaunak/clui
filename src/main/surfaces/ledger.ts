@@ -146,7 +146,7 @@ function normalizeEdit({ id, name, input, result, kind, where }: Arrival, base: 
     if (content === undefined) return edit
     edit.after = content
     if ((r ? r.type : kind) === 'create') return { ...edit, before: '', created: true, added: lineCount(content), removed: 0 }
-    if (!r) return edit
+    if (!r) return base === undefined ? edit : { ...counted(fragmentCounts(base, content), false), before: base }
     edit.before = str(r.originalFile)
     const hunks = hunksOf(r.structuredPatch)
     if (hunks?.length) edit.patch = hunks

@@ -198,6 +198,18 @@ const subRes = (id: string, kind?: string) => ({
   ok(segs[2].before === undefined, "ledger: an Edit whose old_string isn't in the text falls back to its input")
 }
 
+// A subagent's update Write diffs against the file text the ledger already holds.
+{
+  const l = ledgerWith([
+    use('r1', 'Write', { file_path: '/r.md', content: 'a\nb\n' }, 'toolu_agent'),
+    subRes('r1', 'create'),
+    use('r2', 'Write', { file_path: '/r.md', content: 'a\nB\nc\n' }, 'toolu_agent'),
+    subRes('r2', 'update')
+  ])
+  const r = await one(l)
+  ok(r.segments === 1 && r.created && r.added === 3 && r.removed === 0 && !r.approximate && r.diffAvailable, 'ledger: a subagent update Write chains onto the text it replaced')
+}
+
 // Each edit keeps its own counts beside the file's net.
 {
   const l = ledgerWith([

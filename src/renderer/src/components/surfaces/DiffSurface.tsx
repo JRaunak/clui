@@ -43,7 +43,7 @@ const SIDES: ChangeSide[] = ['diff', 'before', 'after']
 const SIDE_NAME: Record<ChangeSide, string> = { diff: 'Diff', before: 'Before', after: 'After' }
 const SHELL_NOTE = "Changes made by shell commands aren't tracked."
 const NONE_COPY =
-  "Claude changed this file, but the session record doesn't include all of its changes. This happens with some subagent edits and with large files in resumed sessions."
+  "Clui couldn't rebuild this change. That happens when a subagent edits a file Clui hadn't seen, a file that changed outside Claude, or a notebook, and with very large files or very long sessions."
 
 const baseOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1) || p
 const lines = (n: number): string => `${n} ${n === 1 ? 'line' : 'lines'}`
