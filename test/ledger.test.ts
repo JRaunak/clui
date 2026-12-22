@@ -138,18 +138,64 @@ const one = async (l: ChangeLedger, handle = 'h') => (await l.changes(handle))![
   equal((await l.changes('h'))?.length, 0, 'ledger: a rejected, interrupted or failed edit adds no row')
 }
 
-// A subagent's edit carries no result: the row counts from its input, approximate, or unknown.
+// A subagent's result envelope as 2.1.354 streams it: no tool_use_result, a Write's kind in tool_result_meta.
+const subRes = (id: string, kind?: string) => ({
+  type: 'user',
+  agent_id: 'a1',
+  parent_tool_use_id: 'toolu_agent',
+  session_id: 'sid',
+  subagent_type: 'general-purpose',
+  task_description: 'd',
+  timestamp: '2026-12-22T13:00:00.000Z',
+  uuid: `u-${id}`,
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
+  tool_result_meta: [{ id, permission_decision: { decision: 'accept', source: 'config', reason_type: 'mode' }, ...(kind ? { write_kind: kind } : {}) }]
+})
+
+// With no text to apply it to, a subagent's Edit counts from its input, approximate.
 {
   const l = ledgerWith([
     use('s1', 'Edit', { file_path: '/s.txt', old_string: 'a', new_string: 'b\nc' }, 'toolu_agent'),
-    res('s1', undefined, {}, 'toolu_agent'),
+    subRes('s1'),
     use('s2', 'Write', { file_path: '/w.txt', content: 'x\n' }, 'toolu_agent'),
-    res('s2', undefined, {}, 'toolu_agent')
+    subRes('s2', 'create')
   ])
   const [w, s] = (await l.changes('h'))!
-  ok(s.path === '/s.txt' && s.approximate && s.added === 2 && s.removed === 1, 'ledger: a subagent Edit is an approximate +2 −1 from its input')
-  ok(w.path === '/w.txt' && w.added === null && w.removed === null && !w.approximate && !w.created, 'ledger: a subagent Write is a row with unknown counts')
+  ok(s.path === '/s.txt' && s.approximate && s.added === 2 && s.removed === 1 && !s.diffAvailable, 'ledger: a subagent Edit is an approximate +2 −1 from its input')
+  ok(w.path === '/w.txt' && w.added === 1 && w.removed === 0 && !w.approximate && w.created && w.diffAvailable, "ledger: a subagent Write's create kind makes an exact new file")
   equal(JSON.stringify(s.edits), '[{"id":"s1","added":null,"removed":null,"created":false}]', 'ledger: an input-derived count never reaches an edit row')
+}
+
+// A subagent's Write that made the file, then its Edits: exact from the input alone.
+{
+  const l = ledgerWith([
+    use('g1', 'Write', { file_path: '/g.md', content: 'a\nb\n' }, 'toolu_agent'),
+    subRes('g1', 'create'),
+    use('g2', 'Edit', { file_path: '/g.md', old_string: 'b', new_string: 'B\nc', replace_all: false }, 'toolu_agent'),
+    subRes('g2'),
+    use('g3', 'Edit', { file_path: '/g.md', old_string: 'c', new_string: '$&$1', replace_all: false }, 'toolu_agent'),
+    subRes('g3')
+  ])
+  const g = await one(l)
+  ok(g.created && g.segments === 1 && g.added === 3 && g.removed === 0 && !g.approximate && g.diffAvailable, 'ledger: a subagent Write create chains its Edits exactly')
+  equal((await l.segments('h', '/g.md'))![0].after, 'a\nB\n$&$1\n', 'ledger: a subagent Edit applies to the text its Write left, literally')
+}
+
+// A Write over a file the ledger never saw keeps its count unknown, but the Edits after it count exactly.
+{
+  const l = ledgerWith([
+    use('u1', 'Write', { file_path: '/u.md', content: 'a\nb\n' }, 'toolu_agent'),
+    subRes('u1', 'update'),
+    use('u2', 'Edit', { file_path: '/u.md', old_string: 'b', new_string: 'B\nc', replace_all: false }, 'toolu_agent'),
+    subRes('u2'),
+    use('u3', 'Edit', { file_path: '/u.md', old_string: 'zz', new_string: 'y', replace_all: false }, 'toolu_agent'),
+    subRes('u3')
+  ])
+  const u = await one(l)
+  ok(u.segments === 3 && u.approximate && !u.created && u.added === 3 && u.removed === 2, "ledger: an update Write's unknown count leaves its Edits' counts standing")
+  const segs = (await l.segments('h', '/u.md'))!
+  ok(!segs[1].provenBreak && segs[1].before === 'a\nb\n' && segs[1].after === 'a\nB\nc\n', 'ledger: the Edit after an unknown Write starts from its text, with no outside change')
+  ok(segs[2].before === undefined, "ledger: an Edit whose old_string isn't in the text falls back to its input")
 }
 
 // Each edit keeps its own counts beside the file's net.
@@ -163,8 +209,8 @@ const one = async (l: ChangeLedger, handle = 'h') => (await l.changes(handle))![
   ])
   equal(
     JSON.stringify((await one(l)).edits),
-    '[{"id":"w1","added":2,"removed":0,"created":true},{"id":"e1","added":2,"removed":1,"created":false},{"id":"e2","added":null,"removed":null,"created":false}]',
-    'ledger: per-edit counts: a create, an exact Edit, a replace_all with no patch'
+    '[{"id":"w1","added":2,"removed":0,"created":true},{"id":"e1","added":2,"removed":1,"created":false},{"id":"e2","added":1,"removed":1,"created":false}]',
+    'ledger: per-edit counts: a create, an exact Edit, a replace_all with no patch replayed onto the text before it'
   )
 }
 
@@ -223,6 +269,27 @@ const live = (stream: string): Promise<unknown> => ledgerWith(lines(stream), 'li
   equal(JSON.stringify(b), JSON.stringify(a), 'ledger: S0-7 subagent replay equals live ingest')
   const rows = a as { added: number | null }[]
   ok(rows.length === 2 && rows.every((r) => r.added === null), 'ledger: S0-7 replace_all subagent edits are rows with unknown counts')
+}
+{
+  // The agent transcript has the stream's shape on disk: no toolUseResult, the Write's kind in toolResultWriteKind.
+  const calls = [
+    { id: 'w1', name: 'Write', input: { file_path: '/r.md', content: 'a\nb\n' }, kind: 'create' },
+    { id: 'w2', name: 'Edit', input: { file_path: '/r.md', old_string: 'b', new_string: 'B\nc', replace_all: false } }
+  ]
+  const at = (i: number): string => `2026-12-22T13:00:0${i}.000Z`
+  const rec = { sessionId: 's08', agentId: 'a1', isSidechain: true }
+  const disk = calls.flatMap((c, i) => [
+    { ...rec, type: 'assistant', timestamp: at(2 * i), message: { role: 'assistant', content: [{ type: 'tool_use', id: c.id, name: c.name, input: c.input }] } },
+    { ...rec, type: 'user', timestamp: at(2 * i + 1), ...(c.kind ? { toolResultWriteKind: c.kind } : {}), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: c.id, content: 'ok' }] } }
+  ])
+  writeFileSync(join(project, 's08.jsonl'), '{}\n')
+  mkdirSync(join(project, 's08', 'subagents'), { recursive: true })
+  writeFileSync(join(project, 's08', 'subagents', 'agent-a1.jsonl'), disk.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const stream = calls.flatMap((c) => [use(c.id, c.name, c.input, 'toolu_agent'), subRes(c.id, c.kind)])
+  const [a, b] = [await ledgerWith(stream, 'live').changes('live'), await replayed('s08')]
+  equal(JSON.stringify(b), JSON.stringify(a), 'ledger: a subagent Write create and Edit replay as they stream')
+  const [r] = b as { created: boolean; added: number; approximate: boolean }[]
+  ok(r.created && r.added === 3 && !r.approximate, 'ledger: replay reads the Write kind from toolResultWriteKind')
 }
 
 // A big file's replayed Edit has no originalFile: one edit stays exact from its patch, a

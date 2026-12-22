@@ -106,11 +106,18 @@ interface Where {
   at: number
 }
 
+/** `text` after an Edit of `prev` to `next`, or undefined where the CLI would have refused it as written. */
+function replaced(text: string, prev: string, next: string, all: boolean): string | undefined {
+  const parts = text.split(prev)
+  return prev && (parts.length === 2 || (all && parts.length > 2)) ? parts.join(next) : undefined
+}
+
 /**
  * One successful edit from its tool_use input and raw result, or null when it isn't one. A
- * subagent's edit carries no result at all (verified 2.1.296), so it's counted from its input.
+ * subagent's edit carries no result (verified 2.1.354), only a Write's `kind`, so it's replayed
+ * from its input onto `base`, the file's last known text, else counted from its input.
  */
-export function normalizeEdit(id: string, name: string, input: Obj, result: unknown, where: Where): ClaudeEdit | null {
+function normalizeEdit({ id, name, input, result, kind, where }: Arrival, base: string | undefined): ClaudeEdit | null {
   // An interrupted call's result is the bare string "User rejected tool use".
   if (typeof result === 'string') return null
   const r = obj(result)
@@ -136,9 +143,10 @@ export function normalizeEdit(id: string, name: string, input: Obj, result: unkn
 
   if (name === 'Write') {
     const content = str(r?.content) ?? str(input.content)
-    if (!r || content === undefined) return edit
+    if (content === undefined) return edit
     edit.after = content
-    if (r.type === 'create') return { ...edit, before: '', created: true, added: lineCount(content), removed: 0 }
+    if ((r ? r.type : kind) === 'create') return { ...edit, before: '', created: true, added: lineCount(content), removed: 0 }
+    if (!r) return edit
     edit.before = str(r.originalFile)
     const hunks = hunksOf(r.structuredPatch)
     if (hunks?.length) edit.patch = hunks
@@ -147,11 +155,15 @@ export function normalizeEdit(id: string, name: string, input: Obj, result: unkn
 
   const hunks = hunksOf(r?.structuredPatch)
   if (!r || !hunks) {
-    // replace_all hides how many places changed.
-    if (input.replace_all === true) return edit
     const prev = str(input.old_string)
     const next = str(input.new_string)
-    return prev !== undefined && next !== undefined ? counted(fragmentCounts(prev, next), true) : edit
+    if (prev === undefined || next === undefined) return edit
+    const all = input.replace_all === true
+    const after = base === undefined ? undefined : replaced(base, prev, next, all)
+    const exact = base !== undefined && after !== undefined ? fragmentCounts(base, after) : null
+    if (exact) return { ...counted(exact, false), before: base, after }
+    // replace_all hides how many places changed.
+    return all ? edit : counted(fragmentCounts(prev, next), true)
   }
   edit.userModified = r.userModified === true
   if (hunks.length) edit.patch = hunks
@@ -199,6 +211,8 @@ interface Arrival {
   name: string
   input: Obj
   result: unknown
+  /** A Write's `create` or `update`, beside a result that may be missing. */
+  kind: string | undefined
   where: Where
 }
 
@@ -279,8 +293,10 @@ export class ChangeLedger {
     const content = obj(env.message)?.content
     if (!Array.isArray(content)) return
     const where = { origin: str(env.session_id) ?? state.key, sourceId: str(env.parent_tool_use_id) ?? 'main', at: Date.now() }
+    const meta = Array.isArray(env.tool_result_meta) ? env.tool_result_meta.map(obj) : []
+    const kindOf = (id: string): string | undefined => str(meta.find((m) => m?.id === id)?.write_kind)
     const before = state.inbox.length
-    correlate(state.pending, content, env.tool_use_result, where, (a) => state.inbox.push(a))
+    correlate(state.pending, content, env.tool_use_result, kindOf, where, (a) => state.inbox.push(a))
     if (state.inbox.length > before) this.schedule(state)
   }
 
@@ -347,7 +363,8 @@ export class ChangeLedger {
   private async drain(state: SessionState): Promise<void> {
     for (let a = state.inbox.shift(); a; a = state.inbox.shift()) {
       if (state.seen.has(a.id)) continue
-      const edit = normalizeEdit(a.id, a.name, a.input, a.result, a.where)
+      const path = str(a.input.file_path)
+      const edit = normalizeEdit(a, path === undefined ? undefined : state.files.get(path)?.segments.at(-1)?.after)
       if (!edit) continue
       state.seen.add(a.id)
       this.add(state, edit)
@@ -369,7 +386,8 @@ export class ChangeLedger {
     if (!file) state.files.set(e.path, (file = { path: e.path, segments: [], lastSeq: 0 }))
     file.lastSeq = ++state.seq
     const last = file.segments.at(-1)
-    if (last && last.after !== undefined && e.before === last.after && !e.userModified) {
+    // A segment with unknown counts stays one edit, so the edits after it keep theirs.
+    if (last && last.sum && last.after !== undefined && e.before === last.after && !e.userModified) {
       last.editIds.push(e.id)
       last.counts.push(ownCounts(e))
       // An evicted segment can't show its edits whole, so it keeps no new hunks either.
@@ -387,7 +405,7 @@ export class ChangeLedger {
         editIds: [e.id],
         counts: [ownCounts(e)],
         patches: [e.patch ?? null],
-        provenBreak: !last || (last.after !== undefined && e.before !== undefined),
+        provenBreak: !last || (last.after !== undefined && e.before !== undefined && e.before !== last.after),
         before: e.before,
         after: e.after,
         revision: '',
@@ -447,6 +465,7 @@ function correlate(
   pending: Map<string, { name: string; input: Obj }>,
   content: unknown[],
   result: unknown,
+  kindOf: (id: string) => string | undefined,
   where: Where,
   emit: (a: Arrival) => void
 ): void {
@@ -463,7 +482,7 @@ function correlate(
       if (!call) continue
       pending.delete(b.tool_use_id)
       if (b.is_error === true) continue
-      emit({ id: b.tool_use_id, ...call, result: results === 1 ? result : undefined, where })
+      emit({ id: b.tool_use_id, ...call, result: results === 1 ? result : undefined, kind: kindOf(b.tool_use_id), where })
     }
   }
 }
@@ -539,7 +558,9 @@ async function readArrivals(file: string): Promise<Arrival[]> {
       const content = obj(rec.message)?.content
       if (!Array.isArray(content)) continue
       const where = { origin: str(rec.sessionId) ?? '', sourceId: str(rec.agentId) ?? 'main', at: Date.parse(str(rec.timestamp) ?? '') || 0 }
-      correlate(pending, content, rec.toolUseResult, where, (a) => out.push(a))
+      // A transcript record holds one tool result, so its write kind is that result's.
+      const kind = str(rec.toolResultWriteKind)
+      correlate(pending, content, rec.toolUseResult, () => kind, where, (a) => out.push(a))
     }
   } finally {
     rl.close()
