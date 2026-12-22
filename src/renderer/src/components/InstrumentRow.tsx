@@ -324,6 +324,10 @@ export function InstrumentRow({
     />
   )
   const describedBy = [line && lineId, showReason && reasonId].filter(Boolean).join(' ') || undefined
+  // An activity line is the header grid's third row, so the status, actions and chevron centre on the whole card and
+  // the line stops short of them. The span is auto-placed so those cells keep their columns; the line is pinned.
+  const nameCol = placement === 'inline' ? 2 : 1
+  const span = line ? 'row-span-3' : ''
   const targetCls =
     tier === 'routine' ? 'font-mono text-meta text-faint' : `${prose ? '' : 'font-mono '}text-code ${tier === 'calm' ? 'text-dim' : 'text-content'}`
 
@@ -395,7 +399,7 @@ export function InstrumentRow({
             >
               {name}
             </span>
-            <span className={`flex min-w-0 items-center gap-1.5${aside ? ' @max-[520px]:col-span-2' : ''}`}>
+            <span className={`flex min-w-0 items-center gap-1.5 ${aside ? '@max-[520px]:col-span-2' : ''}`}>
               {relPath ? (
                 <span data-ui="row-target" className="flex min-w-0 items-baseline gap-1.5 font-mono">
                   <span className="truncate text-code text-content">{relPath.slice(cut)}</span>
@@ -422,7 +426,9 @@ export function InstrumentRow({
               <span
                 data-ui="row-aside"
                 className={`flex items-center gap-1.5 whitespace-nowrap text-meta @max-[520px]:row-start-2 @max-[520px]:-mt-1 @max-[520px]:pb-1.5 ${
-                  placement === 'inline' ? '@max-[520px]:col-[2/-1]' : '@max-[520px]:col-[1/-1]'
+                  line
+                    ? placement === 'inline' ? '@max-[520px]:col-[2/5]' : '@max-[520px]:col-[1/4]'
+                    : placement === 'inline' ? '@max-[520px]:col-[2/-1]' : '@max-[520px]:col-[1/-1]'
                 }`}
               >
                 {meta && (
@@ -442,7 +448,7 @@ export function InstrumentRow({
                 )}
               </span>
             )}
-            <span className="text-meta">
+            <span className={`text-meta ${span}`}>
               {stopping && watching ? (
                 <span className="text-dim">stopping…</span>
               ) : (
@@ -452,11 +458,11 @@ export function InstrumentRow({
             {opens ? (
               // Not a button: a click here falls through to the row. It's the one sign that this row
               // opens a pane where every other row expands in place.
-              <span className="-mr-2 flex h-6 w-6 items-center justify-center">
+              <span className={`-mr-2 flex h-6 w-6 items-center justify-center ${span}`}>
                 <IconOpenPane className="h-4 w-4 text-dim transition-colors pointer-fine:group-hover/row:text-content pointer-fine:group-has-[[data-ui=row-disclose]:hover]/row:text-dim" />
               </span>
             ) : actions && (
-              <span className="pointer-events-auto relative flex items-center gap-0.5">
+              <span className={`pointer-events-auto relative flex items-center gap-0.5 ${span}`}>
                 {canSendToBackground && (
                   <button
                     type="button"
@@ -540,31 +546,32 @@ export function InstrumentRow({
                 aria-label={isSubagent ? 'Agent result' : wfTask ? 'Workflow result' : 'Message result'}
                 title={open ? 'Hide result' : 'Show result'}
                 onClick={toggleBody}
-                className="pointer-events-auto flex h-6 w-6 items-center justify-center rounded text-faint transition-colors pointer-fine:hover:text-content focus-visible:text-content focus-visible:outline-offset-[-2px]"
+                className={`pointer-events-auto flex h-6 w-6 items-center justify-center rounded text-faint transition-colors pointer-fine:hover:text-content focus-visible:text-content focus-visible:outline-offset-[-2px] ${span}`}
               >
                 {chevron}
               </button>
             ) : (
               <span
-                className={`flex h-6 w-6 items-center justify-center text-faint${
-                  tier === 'routine' && !open ? ' opacity-0 pointer-fine:group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100' : ''
-                }`}
+                className={`flex h-6 w-6 items-center justify-center text-faint ${
+                  tier === 'routine' && !open ? 'opacity-0 pointer-fine:group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100' : ''
+                } ${span}`}
                 aria-hidden="true"
               >
                 {chevron}
               </span>
             )}
+            {line && (
+              <div
+                id={lineId}
+                aria-hidden="true"
+                data-ui="agent-activity"
+                className="row-start-3 -mt-1 min-w-0 truncate pb-1.5 text-meta text-dim"
+                style={{ gridColumn: `${nameCol} / ${nameCol + (aside ? 3 : 2)}` }}
+              >
+                {line}
+              </div>
+            )}
           </div>
-          {line && (
-            <div
-              id={lineId}
-              aria-hidden="true"
-              data-ui="agent-activity"
-              className={`pointer-events-none relative -mt-1 truncate pb-1.5 pr-[34px] text-meta text-dim ${placement === 'inline' ? 'pl-6' : 'pl-2'}`}
-            >
-              {line}
-            </div>
-          )}
         </div>
         {/* A collapsed loud card keeps its reason in view. err text on the tool fill has the least contrast
             headroom, so the reason itself stays dim. */}
@@ -588,7 +595,7 @@ export function InstrumentRow({
           </div>
         )}
         {open && (
-          <div ref={bodyRef} id={bodyId} className={`${animateBody ? 'row-body-in ' : ''}max-h-80 overflow-auto border-t border-border p-2.5${loud || tier === 'calm' ? '' : ' border-b'}`}>
+          <div ref={bodyRef} id={bodyId} className={`${animateBody ? 'row-body-in ' : ''}max-h-80 overflow-auto border-t border-border p-2.5 ${loud || tier === 'calm' ? '' : 'border-b'}`}>
             {monitor && <MonitorDetail input={tool.input} rec={rec} />}
             {send && <SendDetail to={to ?? send.to} text={send.text} />}
             {edits ? (
