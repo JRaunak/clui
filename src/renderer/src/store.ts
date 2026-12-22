@@ -28,7 +28,7 @@ import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, McpSignInR
 import { formatCost } from './lib/formatCost'
 import { fmtTokens } from './lib/formatTokens'
 import { loadFailureOf, siteKeyOf, type BrowserEvent, type BrowserPaneState, type BrowserState, type TabState } from '../../shared/browser'
-import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, clampEffort, modelKey, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, effortLabel, EFFORT_CHOICES, type CluiSettings, type CompactWindow, type EffortChoice, type ModelChoice } from '../../shared/settings'
+import { HOOKS_TOKEN, PERMISSION_MODE_LABELS, cappedEffort, clampEffort, modelKey, reconcileModelChoice, setLiveEfforts, supportsUltracodeToggle, contextWindowForModel, contextSizeLabel, latestModelInFamily, deriveModelInfo, modelCheckReason, effortLabel, EFFORT_CHOICES, type CluiSettings, type CompactWindow, type EffortChoice, type ModelChoice } from '../../shared/settings'
 import { MAX_TEXT_BYTES, type ProcessedAttachment, type SideMeta } from './lib/images'
 import { pinWords, clipName, type AnnotateEvent, type PointAt } from '../../shared/annotate'
 import {
@@ -179,7 +179,7 @@ const IDLE_RUNS: RunsState = { status: 'idle', data: null }
 /** An ordered piece of an assistant message (a text run or a tool call ref), so the
  *  transcript renders text and tools in true stream order rather than lumping all
  *  text above all tools. */
-export type MessageBlock = { kind: 'text'; text: string } | { kind: 'tool'; id: string } | ({ kind: 'hook' } & HookNote)
+export type MessageBlock = { kind: 'text'; text: string } | { kind: 'tool'; id: string } | ({ kind: 'hook' } & HookNote) | { kind: 'fallback'; text: string }
 
 /** A hook's message in the transcript. `event` is absent when the CLI's wording didn't name one.
  *  Repeats within one message bump `count` in place, since PreToolUse hooks fire per tool call. */
@@ -483,6 +483,12 @@ export interface PerSessionState {
   statusAnnounce: string
   /** An effort change the process can't take yet, mirrored from `effort-deferred`. */
   effortDeferred: EffortDeferred | null
+  /** Another model answers in the chosen one's place: set by a turn's `model-fallback`, cleared by a turn the chosen
+   *  model answers. It stands for `chosen` only, so a switch hides it until a turn on the new pick reports. Never
+   *  persisted, so a resume learns it again from its first turn. */
+  fallback: ModelFallback | null
+  /** The transcript has its one fallback note for this slice. */
+  fallbackNoted: boolean
   messages: ChatMessage[]
   /** Messages composed while a turn was running: held renderer-side (editable/cancelable),
    *  rendered at the transcript tail, dispatched FIFO at the next turn boundary. */
@@ -2009,6 +2015,8 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     compacting: false,
     statusAnnounce: '',
     effortDeferred: null,
+    fallback: null,
+    fallbackNoted: false,
     messages: EMPTY_MESSAGES,
     queuedMessages: EMPTY_QUEUED,
     draftText: '',
@@ -2482,6 +2490,45 @@ export type EffortDeferred = { effort: string; running: string | null; waitingOn
 export function effortWaitCopy(d: EffortDeferred): string {
   const why = d.waitingOn === 'turn' ? 'applies after this reply' : 'waits for background tasks to finish'
   return `${effortLabel(d.effort)} ${why}.${d.running ? ` Running at ${effortLabel(d.running)} until then.` : ''}`
+}
+
+/** `model` is the CLI's id for the model answering in place of `original`, the CLI's id for the one it stood in for.
+ *  `chosen` is the pick at the time, which can be an alias or empty when the CLI's own fallbackModel setting acted.
+ *  Only `permission_denied` is a known trigger (2.1.354). */
+export interface ModelFallback {
+  model: string
+  original: string
+  trigger: string
+  chosen: ModelChoice
+}
+
+/** The id the copy names as unavailable. */
+export const fallbackFrom = (f: ModelFallback): string => f.original || f.chosen
+
+/** The model chip's title while another model answers, and what entering that state announces. */
+export function fallbackTitle(f: ModelFallback): string {
+  const answering = deriveModelInfo(f.model).label
+  const picked = deriveModelInfo(fallbackFrom(f)).label
+  return f.trigger === 'permission_denied' ? `${answering} is answering. ${picked} isn't available to your account.` : `${answering} is answering instead of ${picked}.`
+}
+
+/** The transcript's one note on a fallback, and the picker's status line. */
+export function fallbackNote(f: ModelFallback, effort: EffortChoice, picker = false): string {
+  const chosen = fallbackFrom(f)
+  const answering = deriveModelInfo(f.model)
+  const picked = deriveModelInfo(chosen).label
+  // The picker's chosen row already says why, beside this line.
+  const lead = picker
+    ? `${answering.label} is answering.`
+    : f.trigger === 'permission_denied'
+      ? `${picked} isn't available to your account, so ${answering.label} is answering.`
+      : `${answering.label} is answering instead of ${picked}.`
+  // The CLI echoes a [1m] pick without the suffix, so the pick names the window whenever it's the same model.
+  const from = contextWindowForModel(f.chosen && modelKey(f.chosen) === modelKey(chosen) ? f.chosen : chosen)
+  const to = contextWindowForModel(f.model)
+  const runs = cappedEffort(f.model, effort, effortCap(f.model))
+  const clamped = !!answering.efforts.length && runs !== cappedEffort(chosen, effort, effortCap(chosen))
+  return `${lead} Each new turn tries ${picked} first.${to < from ? ` Its context window is ${fmtTokens(to)} tokens, down from ${fmtTokens(from)}.` : ''}${clamped ? ` It runs at ${effortLabel(runs)} effort.` : ''}`
 }
 
 /** Says `text` only while the document is visible. */
@@ -2969,7 +3016,8 @@ function touchesMessages(type: DomainEvent['type']): boolean {
     type === 'compact-boundary' ||
     type === 'result' ||
     type === 'process-exit' ||
-    type === 'process-replaced'
+    type === 'process-replaced' ||
+    type === 'model-fallback'
   )
 }
 
@@ -3917,6 +3965,17 @@ export const useSession = create<SessionStore>((set, get) => ({
           if (e.mode === 'auto') patch.ranAuto = true
           break
         }
+        case 'model-fallback': {
+          // Every turn the fallback takes reports it, so only a change is news.
+          const fallback = { model: e.model, original: e.original, trigger: e.trigger, chosen: slice.modelChoice }
+          const prev = slice.fallback
+          if (prev?.model !== fallback.model || prev.original !== fallback.original || prev.trigger !== fallback.trigger || prev.chosen !== fallback.chosen) patch.fallback = fallback
+          if (slice.side || slice.fallbackNoted) break
+          patch.fallbackNoted = true
+          // model-fallback arrives right after the turn's init, so the note leads the reply.
+          assistant().blocks.push({ kind: 'fallback', text: fallbackNote(fallback, slice.effortChoice) })
+          break
+        }
         case 'model-replied':
           if (!slice.resumed && !slice.repliedModels.includes(e.model)) patch.repliedModels = [...slice.repliedModels, e.model]
           break
@@ -4156,12 +4215,13 @@ export const useSession = create<SessionStore>((set, get) => ({
           break
         case 'context-usage': {
           // Before a result measures it, the mapper's window is a guess from the model id, which a
-          // suffix-free 1M default on Bedrock makes wrong, so a remembered measured window wins.
-          const window = e.measured ? e.contextWindow : (slice.contextWindow ?? e.contextWindow)
+          // suffix-free 1M default on Bedrock makes wrong, so a remembered measured window wins. A fallback's
+          // window is another model's, so it's used as is and never remembered as the session's.
+          const window = e.measured || slice.fallback ? e.contextWindow : (slice.contextWindow ?? e.contextWindow)
           patch.contextPercent = Math.min(100, Math.round((e.usedTokens / window) * 100))
           patch.contextTokens = e.usedTokens
           patch.contextWindow = window
-          if (e.measured && slice.sessionId && !slice.side && modelPrefsBySessionId.get(slice.sessionId)?.contextWindow !== window)
+          if (e.measured && !slice.fallback && slice.sessionId && !slice.side && modelPrefsBySessionId.get(slice.sessionId)?.contextWindow !== window)
             flush.window = { sessionId: slice.sessionId, contextWindow: window }
           // Only the first request tells a cache hit from a miss: later ones in the turn read back what it wrote.
           if (slice.side && !slice.side.firstRequest && e.cacheRead !== undefined)
@@ -4515,6 +4575,8 @@ export const useSession = create<SessionStore>((set, get) => ({
           // /rename rescan. Only a genuine user turn-end does those, or one of those turns
           // that took the user's message in (the CLI folds a message into a turn mid-way).
           const userEnd = endsUserTurn(e)
+          // The chosen model replied, so it's back. A failed turn doesn't say which model would have answered.
+          if (slice.fallback && !e.isError && !e.fellBack && e.messageId) patch.fallback = null
           if (userEnd) {
             // While `interrupting`, this is the interrupted turn's terminal result: it's the
             // only foreground turn outstanding (new prompts queue), so it can't be another

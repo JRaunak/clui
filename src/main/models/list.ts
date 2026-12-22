@@ -221,6 +221,12 @@ export function listModels(refresh = false): Promise<ModelListResult> {
   return pending
 }
 
+/** The cached list or the query already running, never a new one: a caller that can do without the list shouldn't
+ *  rerun a failing query. */
+export function knownModels(): Promise<ModelListResult> | null {
+  return cache ? Promise.resolve(cache) : pending
+}
+
 async function query(): Promise<ModelListResult> {
   // A Finder-launched app inherits a minimal env, so the CLI and `aws` would miss the user's
   // auth vars. Re-source the login shell for the same vars a session's CLI gets.

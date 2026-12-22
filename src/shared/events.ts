@@ -303,6 +303,10 @@ export type DomainEvent =
   | { type: 'mcp-servers'; servers: { name: string; status: string }[] }
   /** A sign-in Clui was waiting on never reached `connected`: the CLI drops its callback after ~5 minutes. */
   | { type: 'mcp-auth-expired'; server: string }
+  /** The chosen model couldn't take this turn, so the `--fallback-model` answers it (`system/model_fallback`, sent every
+   *  such turn). `model` is the CLI's id for it and `original` the one it stands in for; `trigger` is
+   *  `permission_denied` for an account without access. */
+  | { type: 'model-fallback'; model: string; original: string; trigger: string }
   /** A reply, main thread or subagent, came from this model (its modelKey). Sent once per model per process. */
   | { type: 'model-replied'; model: string }
   /** Auto mode's classifier has been deciding on this call for a few seconds (`checking`), or stopped. */
@@ -427,6 +431,7 @@ export type DomainEvent =
       durationMs?: number
       /** A local slash command (/usage, /context) ran no model turn, so it has no record to show. */
       localCommand?: boolean
+      fellBack?: true
     }
   /** A peer began messaging this session (`command_lifecycle:started`): insert the
    *  anonymous placeholder, backfilled by `peer-message` at the result. */

@@ -177,6 +177,10 @@ interface RawEnvelope {
   state?: string
   /** Set on a turn a schedule fired (`schedule_wakeup` for a cron job, `loop_wakeup` for ScheduleWakeup, 2.1.351). */
   wakeup_source?: string
+  // system/model_fallback (2.1.354). `content` carries the CLI's own sentence, which Clui doesn't show.
+  trigger?: string
+  original_model?: string
+  fallback_model?: string
   // Background-task lifecycle (system/{task_started,task_updated,task_notification,
   // background_tasks_changed}). Verified live: task_id is stable; tasks[] is the
   // authoritative running snapshot; patch carries the status change.
@@ -299,6 +303,8 @@ export class EventMapper {
   private taskMeta = new Map<string, { toolUseId?: string; description?: string; taskType: string }>()
   /** The session's current model, for naming it in a model-access error. */
   private model: string
+  /** The model answering this turn in the chosen one's place, from its `model_fallback` to its result. */
+  private fallback: string | null = null
 
   /** `model` is the id the session was spawned with. */
   constructor(model = '') {
@@ -475,8 +481,13 @@ export class EventMapper {
         return out
       }
       case 'result': {
-        // The result carries the authoritative contextWindow for the model.
-        const cw = env.modelUsage ? Object.values(env.modelUsage)[0]?.contextWindow : undefined
+        // The result carries the authoritative contextWindow per model. modelUsage spans the process, so after a
+        // fallback or a switch its first entry can be another model's.
+        const answering = modelKey(this.fallback ?? this.model)
+        const used = Object.entries(env.modelUsage ?? {})
+        const cw = (used.find(([id]) => modelKey(id) === answering) ?? used[0])?.[1].contextWindow
+        const fellBack = !!this.fallback
+        this.fallback = null
         const windowChanged = typeof cw === 'number' && cw > 0 && cw !== this.contextWindow
         if (typeof cw === 'number' && cw > 0) {
           this.contextWindow = cw
@@ -547,7 +558,8 @@ export class EventMapper {
             messageId: local ? undefined : messageId,
             endReason,
             durationMs: local ? undefined : env.duration_ms,
-            ...(local ? { localCommand: true } : {})
+            ...(local ? { localCommand: true } : {}),
+            ...(fellBack ? { fellBack: true } : {})
           }
         ]
         // Backfill the pending placeholder (or insert a resolved block) with the peer's sender + body.
@@ -638,6 +650,15 @@ export class EventMapper {
     // backgrounded subagent) keeps running AFTER the turn's `result` fires, so we
     // surface these as their own events rather than folding into turn-level busy.
     switch (env.subtype) {
+      case 'model_fallback': {
+        // Init seeded the chosen model's window; the turn runs in the fallback's, and the result measures that.
+        if (env.parent_tool_use_id || typeof env.fallback_model !== 'string' || !env.fallback_model) return []
+        this.fallback = env.fallback_model
+        this.contextWindow = contextWindowForModel(env.fallback_model)
+        this.windowMeasured = false
+        const original = typeof env.original_model === 'string' ? env.original_model : ''
+        return [{ type: 'model-fallback', model: env.fallback_model, original, trigger: typeof env.trigger === 'string' ? env.trigger : '' }]
+      }
       case 'api_retry': {
         const kind = env.origin?.kind
         if (env.parent_tool_use_id || kind === 'task-notification' || kind === 'peer') return []

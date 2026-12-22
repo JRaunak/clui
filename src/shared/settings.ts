@@ -95,6 +95,9 @@ export interface CluiSettings {
   /** Tokens the CLI lets context grow to before it auto-compacts, sent as `--settings` at spawn and resume
    *  only, since the CLI ignores a live change. 'auto' sends nothing and leaves the CLI's per-model pick. */
   autoCompactWindow: 'auto' | number
+  /** Launch with `--fallback-model` set to the next older model of the chosen one's family (fallbackModelFor). Read at
+   *  spawn; a session keeps that value for its model switches. */
+  fallbackModel: boolean
 }
 
 /** The slider's range: 200K to 1M in 100K steps. The floor is the smallest model window, so those models always
@@ -467,6 +470,16 @@ export function latestModelInFamily(family: ModelInfo['family'], models: ModelIn
   return pick(models) ?? pick(FALLBACK_MODEL_IDS.map(deriveModelInfo))
 }
 
+/** The `--fallback-model` for `model`: the newest older version of its family in the live `ids`, the non-1M id on a
+ *  tie since the suffix is the pricier one. Null for an unversioned id or the family's oldest. */
+export function fallbackModelFor(model: string, ids: string[]): string | null {
+  const cur = deriveModelInfo(model)
+  if (cur.family === 'unknown' || !cur.version) return null
+  const older = ids.map(deriveModelInfo).filter((m) => m.family === cur.family && m.version > 0 && m.version < cur.version)
+  older.sort((a, b) => b.version - a.version || Number(a.id.includes('[1m]')) - Number(b.id.includes('[1m]')))
+  return older[0]?.id ?? null
+}
+
 /** Group order for the model picker, most-capable families first. Unknown families
     fall through to a trailing "Other" bucket so a NEW Bedrock model is never dropped. */
 const FAMILY_ORDER: ModelInfo['family'][] = ['opus', 'sonnet', 'haiku', 'fable', 'unknown']
@@ -677,7 +690,8 @@ export const DEFAULT_SETTINGS: CluiSettings = {
   quickPermissionMode: 'default',
   disabledConfig: { global: [], projects: {} },
   // The CLI caps it at each model's own window, so a 200K model runs with all of its window.
-  autoCompactWindow: 1_000_000
+  autoCompactWindow: 1_000_000,
+  fallbackModel: true
 }
 
 // Ordered by the risk ramp (safest concrete mode → riskiest), with System Default

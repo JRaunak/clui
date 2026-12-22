@@ -1235,3 +1235,34 @@ const feed = (m: EventMapper, envs: unknown[]): any[] => envs.flatMap((e) => m.m
   equal(gate({ auto_mode_unchecked: true }).autoModeUnchecked, true, 'mapper: a boolean marker counts')
   ok(!('autoModeUnchecked' in gate({ auto_mode_unchecked: false })) && !('autoModeUnchecked' in gate({})) && !('autoModeUnchecked' in gate({ auto_mode_unchecked: null })), 'mapper: false, null or absent is no marker')
 }
+
+// system/model_fallback, trimmed from a live 2.1.354 Bedrock stream: two turns Haiku 4.5 took for a denied Opus 5.6,
+// then a switch to Haiku 5.5, which answers itself.
+{
+  const opus = 'us.anthropic.claude-opus-5-6'
+  const haiku45 = 'claude-haiku-4-5-20251001'
+  const haiku45Usage = { inputTokens: 10, outputTokens: 41, cacheReadInputTokens: 0, cacheCreationInputTokens: 17287, costUSD: 0.02, contextWindow: 200000, canonicalModel: 'claude-haiku-4-5' }
+  const fellBackTurn = (id: string): unknown[] => [
+    { type: 'system', subtype: 'init', model: opus, session_id: 's', cwd: '/tmp/x', tools: [], mcp_servers: [] },
+    { type: 'system', subtype: 'model_fallback', trigger: 'permission_denied', original_model: opus, fallback_model: haiku45, content: 'Switched to Haiku 4.5 because Opus 5.6 is not available · context window 1M → 200K tokens', session_id: 's' },
+    { type: 'assistant', message: { model: 'anthropic.claude-haiku-4-5-20251001-v1:0', id, role: 'assistant', content: [{ type: 'text', text: 'one' }], usage: { input_tokens: 10, cache_creation_input_tokens: 17287, cache_read_input_tokens: 0 } }, session_id: 's' },
+    { type: 'result', subtype: 'success', is_error: false, result: 'one', session_id: 's', modelUsage: { [haiku45]: haiku45Usage }, model_usage_since_last_result: { [haiku45]: haiku45Usage } }
+  ]
+  const m = new EventMapper(opus)
+  const first = feed(m, fellBackTurn('m1'))
+  const fb = first.filter((e) => e.type === 'model-fallback')
+  equal(JSON.stringify(fb), JSON.stringify([{ type: 'model-fallback', model: haiku45, original: opus, trigger: 'permission_denied' }]), 'mapper: model_fallback names the answering model and its trigger')
+  ok(first.filter((e) => e.type === 'context-usage').every((e) => e.contextWindow === 200000), "mapper: the answering model's window, not the chosen one's")
+  equal(first.find((e) => e.type === 'result')?.fellBack, true, 'mapper: the result says the fallback answered')
+  ok(feed(m, fellBackTurn('m2')).some((e) => e.type === 'model-fallback'), 'mapper: every fallback turn reports it')
+  m.setModel('claude-haiku-5-5')
+  const third = feed(m, [
+    { type: 'system', subtype: 'init', model: 'claude-haiku-5-5', session_id: 's', cwd: '/tmp/x', tools: [], mcp_servers: [] },
+    { type: 'assistant', message: { model: 'claude-haiku-5-5', id: 'm3', role: 'assistant', content: [{ type: 'text', text: 'three' }], usage: { input_tokens: 2, cache_creation_input_tokens: 23248, cache_read_input_tokens: 0 } }, session_id: 's' },
+    { type: 'result', subtype: 'success', is_error: false, result: 'three', session_id: 's', modelUsage: { [haiku45]: haiku45Usage, 'claude-haiku-5-5': { ...haiku45Usage, contextWindow: 1000000, canonicalModel: 'claude-haiku-5-5' } } }
+  ])
+  const end = third.find((e) => e.type === 'result')
+  ok(!third.some((e) => e.type === 'model-fallback') && !('fellBack' in end), 'mapper: a turn the chosen model answers has no fallback')
+  equal(third.findLast((e) => e.type === 'context-usage')?.contextWindow, 1000000, "mapper: the window comes from the answering model's modelUsage entry, not the first")
+  ok(!feed(new EventMapper(opus), [{ type: 'system', subtype: 'model_fallback', parent_tool_use_id: 't', fallback_model: haiku45 }]).length, "mapper: a subagent's fallback isn't the session's")
+}

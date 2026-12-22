@@ -103,6 +103,11 @@ export interface ClaudeSessionOptions {
   gated?: boolean
   /** Value for `--model`. Undefined = pass no flag (CLI/settings default). */
   model?: string
+  /** Value for `--fallback-model`, launch-only: the CLI acks a live `apply_flag_settings {fallbackModel}` and ignores it
+   *  (2.1.354), so a change waits for a respawn. */
+  fallbackModel?: string
+  /** The fallback setting at launch, which a model switch keeps even after Settings changes. */
+  fallbackOn?: boolean
   /** Value for `--effort`. Undefined = pass no flag. Live-changeable via apply_flag_settings. */
   effort?: string
   /** From the `enableTaskTools` setting; an explicit shell value wins (see childEnv). */
@@ -283,6 +288,8 @@ export class ClaudeSession extends EventEmitter {
   /** The effort the live process runs, which `opts.effort` stops being once a live change fails. Null when it
    *  launched with no --effort and none applied since. */
   private liveEffort: string | null = null
+  /** The `--fallback-model` the live process launched with, which `opts.fallbackModel` leaves behind on a model switch. */
+  private liveFallback: string | undefined
   /** Holds the MCP config and appended prompt for the spawn that hasn't reported init yet. */
   private spawnDir: string | null = null
   /** Partial trailing stderr line held until its newline arrives, so classification
@@ -361,6 +368,7 @@ export class ClaudeSession extends EventEmitter {
     if (this.opts.model) {
       args.push('--model', this.opts.model)
     }
+    if (this.opts.fallbackModel) args.push('--fallback-model', this.opts.fallbackModel)
     if (this.opts.effort) {
       args.push('--effort', this.opts.effort)
     }
@@ -437,6 +445,7 @@ export class ClaudeSession extends EventEmitter {
     this.parser = new NdjsonParser()
     this.mapper = new EventMapper(this.opts.model)
     this.liveEffort = this.opts.effort ?? null
+    this.liveFallback = this.opts.fallbackModel
     this.scheduleCalls.clear()
     if (gen > 1) this.emitEvent({ type: 'process-replaced', midTurn })
     this.stderrBuf = ''
@@ -604,6 +613,7 @@ export class ClaudeSession extends EventEmitter {
         this.emitEvent(ev)
       }
       if (this.effortWait) this.settleEffort(this.effortWait.effort)
+      this.respawnForFallback()
     }
   }
 
@@ -928,13 +938,13 @@ export class ClaudeSession extends EventEmitter {
    * (`set_model`). Verified to work mid-session. Commits opts only on the success ACK
    * so a later effort-respawn rebuilds from the confirmed model.
    */
-  async setModel(model: string): Promise<ModelSwitchResult> {
+  async setModel(model: string, fallbackModel?: string): Promise<ModelSwitchResult> {
     if (!this.child) return { ok: false }
     // The CLI checks the model against the API before it ACKs and waits up to 15s for that.
     const r = await this.sendControlResult('set_model', { model }, 16_000)
     if (!r.ok) return { ok: false, timedOut: r.timedOut, errorCode: r.errorCode, reason: r.error }
     const regained = !deriveModelInfo(this.opts.model ?? '').efforts.length && !!deriveModelInfo(model).efforts.length
-    this.opts = { ...this.opts, model }
+    this.opts = { ...this.opts, model, fallbackModel }
     this.mapper.setModel(model)
     // Whether the CLI kept the effortLevel across a model that takes none is unverified, so
     // the stored effort is sent again. The renderer's own setEffort then matches and no-ops.
@@ -944,7 +954,15 @@ export class ClaudeSession extends EventEmitter {
       this.opts = { ...this.opts, effort: next }
       await this.applyEffort(next)
     }
+    this.respawnForFallback()
     return { ok: true }
+  }
+
+  /** A model switch left the process on the old model's fallback. Like effort's respawn it waits out the turn and
+   *  the background tasks the kill would end, with no prompt to cut them short, since the chosen model still runs. */
+  private respawnForFallback(): void {
+    if (this.opts.fallbackModel === this.liveFallback || this.respawning || this.mapper.turnRunning() || this.mapper.backgroundRunning()) return
+    this.respawnWith()
   }
 
   /**

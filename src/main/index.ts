@@ -27,7 +27,7 @@ import {
   type StartSideResult
 } from '../shared/ipc'
 import type { ElicitationResponse } from '../shared/events'
-import { HOOKS_TOKEN, PERMISSION_MODES, effectiveDisabled, isAutoCompactWindow, type EffortChoice, type ModelChoice } from '../shared/settings'
+import { HOOKS_TOKEN, PERMISSION_MODES, effectiveDisabled, fallbackModelFor, isAutoCompactWindow, type EffortChoice, type ModelChoice } from '../shared/settings'
 import { readAccount } from './account'
 import { probeAutoCompact } from './cli/autocompact'
 import { detectCli } from './cli/detect'
@@ -76,7 +76,7 @@ import {
   updateSettings
 } from './settings/store'
 import { readCliSettings } from './settings/cli-settings'
-import { listModels } from './models/list'
+import { knownModels, listModels } from './models/list'
 import { BrowserManager } from './browser/manager'
 import { BrowserMcpServer } from './browser/mcp'
 import { mcpListener } from './lib/mcp-route'
@@ -777,6 +777,13 @@ function registerIpc(): void {
     'clui-browser': await mcp.entry(handleId)
   })
 
+  // Only from a live list: the built-in one can name a model this provider doesn't serve. With no list known, the
+  // session launches without one rather than wait on a query that just failed.
+  const fallbackFor = async (model: string, on: boolean | undefined): Promise<string | undefined> => {
+    const list = on ? await knownModels() : null
+    return (list?.live && fallbackModelFor(model, list.ids)) || undefined
+  }
+
   handle(IpcChannels.startSession, async (_e, opts: StartSessionOptions) => {
     const settings = await getSettings()
     const info = await detectCli(settings.cliPath || null)
@@ -796,6 +803,8 @@ function registerIpc(): void {
     const saved = restore.status === 'ok' ? restore.entry : null
     const disabled = effectiveDisabled(settings.disabledConfig, opts.cwd, chatDirOf(settings), [await realpath(opts.cwd).catch(() => opts.cwd)])
     if (withBrowser) mcp.setBundles(handleId, { visual: settings.browserVisual, interact: settings.browserInteract, debug: settings.browserDebug })
+    const model = opts.model ?? settings.model
+    const fallbackModel = await fallbackFor(model, settings.fallbackModel)
     manager.start(handleId, {
       cliPath: info.path,
       cwd: opts.cwd,
@@ -806,7 +815,9 @@ function registerIpc(): void {
       env: authEnv,
       // Model/effort: per-session override wins over the global default.
       // model is the raw --model value (id or alias).
-      model: opts.model ?? settings.model,
+      model,
+      fallbackModel,
+      fallbackOn: settings.fallbackModel,
       effort: opts.effort ?? settings.effort,
       enableTaskTools: settings.enableTaskTools,
       blockOutsideWrites: settings.blockOutsideWrites,
@@ -952,7 +963,7 @@ function registerIpc(): void {
 
   handle(IpcChannels.setModel, async (_e, handleId: string, model: ModelChoice) => {
     // model is the raw --model value; pass it straight through.
-    return model ? manager.setModel(handleId, model) : { ok: false }
+    return model ? manager.setModel(handleId, model, await fallbackFor(model, manager.optionsOf(handleId)?.fallbackOn)) : { ok: false }
   })
 
   handle(IpcChannels.setEffort, async (_e, handleId: string, effort: EffortChoice) => {

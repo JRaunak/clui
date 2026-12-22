@@ -166,8 +166,8 @@ export class SessionManager {
     return this.sessions.get(handleId)?.setPermissionMode(mode) ?? Promise.resolve({ ok: false })
   }
 
-  setModel(handleId: string, model: string): Promise<ModelSwitchResult> {
-    return this.sessions.get(handleId)?.setModel(model) ?? Promise.resolve({ ok: false })
+  setModel(handleId: string, model: string, fallbackModel?: string): Promise<ModelSwitchResult> {
+    return this.sessions.get(handleId)?.setModel(model, fallbackModel) ?? Promise.resolve({ ok: false })
   }
 
   setEffort(handleId: string, effort: string): Promise<void> {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useActive, useSession, effortCap, effortWaitCopy } from '../store'
+import { useActive, useSession, effortCap, effortWaitCopy, fallbackFrom, fallbackNote, fallbackTitle } from '../store'
 import { useEscape } from '../lib/useEscape'
 import { IconSliders, IconRefresh, IconLock, IconWarn, IconCheck } from './Icon'
 import { usePopover } from './Popover'
@@ -92,15 +92,22 @@ export function ModelEffortPicker(): JSX.Element {
   const handleId = useActive((s) => s?.handleId)
   const deferred = useActive((s) => s?.effortDeferred ?? null)
   const pending = useDelayedFlag(useActive((s) => !!s?.modelPending))
+  const fallback = useActive((s) => (s?.fallback && s.fallback.chosen === s.modelChoice ? s.fallback : null))
   // Subscribe so a startup / session-start caps load re-renders the chip and flyout.
   useSession((s) => s.effortCaps)
 
+  // While a fallback answers, the chip names it and its effort, not the pick's.
+  const chosen = deriveModelInfo(modelChoice)
+  const cur = fallback ? deriveModelInfo(fallback.model) : chosen
+  const fromLabel = fallback ? deriveModelInfo(fallbackFrom(fallback)).label : chosen.label
+  const curLabel = cur.label
+  const noEffort = !cur.efforts.length
   // The chip shows the chosen effort, with a ring while that effort waits on a restart. It is floored at
   // `maxEffortLevel`, since the CLI caps the stored choice without Clui rewriting it.
-  const cap = effortCap(modelChoice)
-  const chipEffort = cappedEffort(modelChoice, effortChoice, cap)
-  const cappedDown = !!cap && chipEffort !== effortChoice
-  const capLabel = cap ? EFFORT_LABELS[clampEffort(modelChoice, cap)] : ''
+  const cap = effortCap(cur.id)
+  const chipEffort = cappedEffort(cur.id, effortChoice, cap)
+  const cappedDown = !fallback && !!cap && chipEffort !== effortChoice
+  const capLabel = cap ? EFFORT_LABELS[clampEffort(cur.id, cap)] : ''
   const setModel = useSession((s) => s.setModel)
   const setEffort = useSession((s) => s.setEffort)
   const [models, setModels] = useState<ModelInfo[]>([])
@@ -178,17 +185,28 @@ export function ModelEffortPicker(): JSX.Element {
 
   const banner = listBanner(list)
   const refreshTitle = refreshLabel(list)
-  const cur = deriveModelInfo(modelChoice)
-  const curLabel = cur.label
-  const noEffort = !cur.efforts.length
   const uid = useId()
   const chipTitle = pending
-    ? `Switching to ${curLabel}…`
-    : noEffort
-      ? `${curLabel} · No effort setting`
-      : deferred
-        ? `${curLabel} · ${effortWaitCopy(deferred)}`
-        : `${curLabel} · ${EFFORT_LABELS[chipEffort]}`
+    ? `Switching to ${chosen.label}…`
+    : fallback
+      ? fallbackTitle(fallback)
+      : noEffort
+        ? `${curLabel} · No effort setting`
+        : deferred
+          ? `${curLabel} · ${effortWaitCopy(deferred)}`
+          : `${curLabel} · ${EFFORT_LABELS[chipEffort]}`
+
+  // Entering or leaving a fallback is news only within one session and one pick: switching either starts over.
+  // The exit names the model the fallback stood in for, saved while the fallback was active.
+  const [seen, setSeen] = useState({ handleId, modelChoice, fellBack: !!fallback, fromLabel })
+  const [announce, setAnnounce] = useState('')
+  if (seen.handleId !== handleId || seen.modelChoice !== modelChoice || seen.fellBack !== !!fallback) {
+    setSeen({ handleId, modelChoice, fellBack: !!fallback, fromLabel })
+    const moved = seen.handleId === handleId && seen.modelChoice === modelChoice
+    const text = !moved ? '' : fallback ? fallbackTitle(fallback) : `${seen.fromLabel} is answering again.`
+    setAnnounce((a) => (text && !a.endsWith('\u200b') ? `${text}\u200b` : text))
+  }
+  const fallbackId = `${uid}-fallback`
 
   return (
     <div className="relative min-w-0">
@@ -206,8 +224,13 @@ export function ModelEffortPicker(): JSX.Element {
           open ? 'bg-control-hover' : 'bg-control hover:bg-control-hover'
         }`}
       >
-        <IconSliders className="h-3.5 w-3.5 shrink-0 text-dim @max-[480px]/composer:hidden" />
+        {fallback ? (
+          <IconWarn className="h-3.5 w-3.5 shrink-0 text-dim" />
+        ) : (
+          <IconSliders className="h-3.5 w-3.5 shrink-0 text-dim @max-[480px]/composer:hidden" />
+        )}
         <span className="min-w-0 truncate whitespace-nowrap font-medium">{curLabel}</span>
+        {fallback && <span className="sr-only">{`, answering instead of ${fromLabel}`}</span>}
         {/* A lock glyph marks a CLI `maxEffortLevel` cap, so the chip is honest without
             hiding the value. Ultra stays off the chip; its own toggle already says it's on. */}
         {!noEffort && (
@@ -246,7 +269,7 @@ export function ModelEffortPicker(): JSX.Element {
       </button>
       {/* Mounted from the start: a live region that mounts with its first message often goes unannounced. */}
       <span className="sr-only" role="status">
-        {pending ? `Switching to ${curLabel}…` : ''}
+        {pending ? `Switching to ${chosen.label}…` : announce}
       </span>
 
       <div
@@ -270,6 +293,14 @@ export function ModelEffortPicker(): JSX.Element {
               <IconRefresh className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
           </div>
+          {fallback && (
+            <div className="flex shrink-0 items-start gap-1.5 px-3 pb-1 text-meta text-dim">
+              <span className="flex h-[1lh] shrink-0 items-center">
+                <IconWarn className="h-3 w-3" />
+              </span>
+              <span id={fallbackId}>{fallbackNote(fallback, effortChoice, true)}</span>
+            </div>
+          )}
           {/* Its own line under the header, since the header row has no room for it; shrinking it below the
               meta size would fail the contrast/size floor. The div isn't focusable, so the title's next step
               reaches keyboard and screen-reader users through the sr-only copy. */}
@@ -336,6 +367,7 @@ export function ModelEffortPicker(): JSX.Element {
             }
             const rowNoEffort = !info.efforts.length
             const noEffortId = `${uid}-no-effort-${info.id}`
+            const standIn = fallback && info.id === modelChoice
             return (
               <div
                 key={info.id}
@@ -353,7 +385,7 @@ export function ModelEffortPicker(): JSX.Element {
                   <button
                     type="button"
                     ref={info.id === modelChoice ? checkedRef : undefined}
-                    aria-describedby={rowNoEffort ? noEffortId : undefined}
+                    aria-describedby={[standIn && fallbackId, rowNoEffort && noEffortId].filter(Boolean).join(' ') || undefined}
                     className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     onClick={(e) => {
                       if (info.id !== modelChoice) void setModel(info.id)
@@ -365,7 +397,9 @@ export function ModelEffortPicker(): JSX.Element {
                     <span className="flex-1 truncate" title={info.label}>{info.label}</span>
                     {/* No size for 'unknown' families (policy selectors, unrecognized ids):
                         they assert no context window. */}
-                    {info.family !== 'unknown' && (
+                    {standIn ? (
+                      <span className="shrink-0 text-meta text-dim">{fallback.trigger === 'permission_denied' ? 'No access' : 'Unavailable'}</span>
+                    ) : info.family !== 'unknown' && (
                       <span
                         className="shrink-0 tabular-nums text-meta text-dim"
                         title={`Context window: ${contextWindowForModel(info.id).toLocaleString()} tokens`}

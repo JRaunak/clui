@@ -354,6 +354,18 @@ function HookNoteRow({ note }: { note: HookNote }): JSX.Element {
   return note.level === 'warning' && !note.event && !note.plugin ? <CliWarningRow note={note} /> : <HookLine note={note} />
 }
 
+/** The first turn another model answered in place of the chosen one. Not a live region: the model chip announces it. */
+function FallbackNoteRow({ text }: { text: string }): JSX.Element {
+  return (
+    <div data-ui="fallback-note" className="flex items-start gap-2 text-label text-content">
+      <span className="flex h-[1lh] shrink-0 items-center">
+        <IconWarn className="h-3.5 w-3.5 text-warn" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 break-words">{text}</span>
+    </div>
+  )
+}
+
 /** A session-wide warning from the CLI itself, which the user can act on, so it reads at body weight. */
 function CliWarningRow({ note }: { note: HookNote }): JSX.Element {
   const live = useActive((s) => !!s && !s.exited)
@@ -785,6 +797,7 @@ type SpineEntry =
   | { kind: 'text'; text: string; contextUsage?: ContextUsage }
   | { kind: 'divider' }
   | { kind: 'hook'; note: HookNote }
+  | { kind: 'fallback'; text: string }
   | { kind: 'tools'; tools: ToolCall[] }
 
 /** Flattens a message into spine entries in stream order. Consecutive tools coalesce into one run
@@ -816,6 +829,11 @@ function spineEntries(message: ChatMessage): SpineEntry[] {
       out.push({ kind: 'hook', note: b })
       continue
     }
+    if (b.kind === 'fallback') {
+      flush()
+      out.push(b)
+      continue
+    }
     const tc = byId.get(b.id)
     if (!tc) continue
     if (isPlanEntry(tc.name)) {
@@ -845,7 +863,15 @@ function SpineItems({ entries, live }: { entries: SpineEntry[]; live: boolean })
         }
         return (
           <div key={i} className="spine-seg" data-seg={i < last ? 'through' : 'none'}>
-            {e.kind === 'text' ? <Markdown text={e.text} contextUsage={e.contextUsage} /> : e.kind === 'hook' ? <HookNoteRow note={e.note} /> : <PlanModeDivider />}
+            {e.kind === 'text' ? (
+              <Markdown text={e.text} contextUsage={e.contextUsage} />
+            ) : e.kind === 'hook' ? (
+              <HookNoteRow note={e.note} />
+            ) : e.kind === 'fallback' ? (
+              <FallbackNoteRow text={e.text} />
+            ) : (
+              <PlanModeDivider />
+            )}
           </div>
         )
       })}

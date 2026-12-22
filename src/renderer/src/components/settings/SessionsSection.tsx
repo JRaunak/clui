@@ -20,7 +20,7 @@ import { Dropdown } from '../Dropdown'
 import { IconWarn } from '../Icon'
 import { FieldError } from '../LoginFields'
 import { PermissionModeField } from './PermissionModeField'
-import { Field, Group, OUTLINE_BUTTON, SAVE_FAILED, describedBy, useInstantSetting, useInstantText } from './shared'
+import { Field, Group, OUTLINE_BUTTON, SAVE_FAILED, SwitchField, describedBy, useInstantSetting, useInstantText } from './shared'
 
 type Reason = NonNullable<ModelListResult['reason']>
 
@@ -163,6 +163,14 @@ export function SessionsSection({ modelList }: { modelList: ModelListResult | nu
             onChange={effort.set}
           />
         </Field>
+
+        <SwitchField
+          setting="fallbackModel"
+          ui="fallback-model"
+          label="Fallback model"
+          hint="If the model you chose is busy or not available to your account, the next older model in the same family answers until it's back. Sessions already open keep their setting."
+          text="Use an older model when the chosen one is unavailable"
+        />
 
         <PermissionModeField />
 

@@ -20,6 +20,7 @@ import {
   effectiveDisabled,
   toggleDisabled,
   isDisabledConfig,
+  fallbackModelFor,
   DEFAULT_SETTINGS
 } from '../src/shared/settings.ts'
 import { ADDITIONAL_INSTRUCTIONS_MAX, NATIVE_AWARENESS, systemAppend } from '../src/shared/native-awareness.ts'
@@ -326,4 +327,16 @@ for (const [stored, want] of [['auto', 'auto'], [350_000, 400_000], [50_000, 200
   ok(m.getSettingsSync().theme === 'dark', 'settings: failed write leaves the cache untouched')
   await m.updateSettings({ cliPath: '/bin/claude' })
   ok(!('theme' in onDisk()), 'settings: next update does not carry the failed value')
+}
+
+// The fallback is the newest older model of the same family in the live list, never another family's or a newer one.
+{
+  const ids = ['us.anthropic.claude-opus-5-6', 'us.anthropic.claude-opus-5-5', 'us.anthropic.claude-opus-4-8', 'claude-sonnet-4-6[1m]', 'claude-sonnet-4-6', 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'claude-sonnet-5', 'opusplan']
+  equal(fallbackModelFor('us.anthropic.claude-opus-5-6', ids), 'us.anthropic.claude-opus-5-5', 'fallback: the next older Opus')
+  equal(fallbackModelFor('claude-opus-5', ids), 'us.anthropic.claude-opus-4-8', 'fallback: an unlisted pick still ranks by version')
+  equal(fallbackModelFor('claude-sonnet-5', ids), 'claude-sonnet-4-6', 'fallback: the non-1M id on a version tie')
+  equal(fallbackModelFor('claude-haiku-5-5', ids), 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'fallback: a date-suffixed profile ranks by its version')
+  equal(fallbackModelFor('us.anthropic.claude-opus-4-8', ['us.anthropic.claude-opus-4-8', 'claude-sonnet-4-6']), null, "fallback: the family's oldest gets none")
+  equal(fallbackModelFor('opus', ids), null, 'fallback: an unversioned alias gets none')
+  equal(DEFAULT_SETTINGS.fallbackModel, true, 'fallback: on by default')
 }

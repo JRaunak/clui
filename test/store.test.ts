@@ -1,4 +1,4 @@
-import { CHANGE_REFS, mcpAuthCopy, modelUsageRows, resumable, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
+import { CHANGE_REFS, fallbackNote, mcpAuthCopy, modelUsageRows, resumable, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
 import { spokenLine, turnEndLine, wokenLine } from '../src/renderer/src/lib/turnEnd.ts'
 import { monitorMeta, monitorRowState, rowState } from '../src/renderer/src/lib/instrument.ts'
 import { noticeLead } from '../src/renderer/src/lib/refCopy.ts'
@@ -2738,4 +2738,35 @@ for (const end of [{ type: 'process-exit', code: 1 }, { type: 'process-replaced'
   st().applyEvent('h1', { type: 'peer-pending' })
   st().applyEvent('h1', end as never)
   equal(cur().messages.filter((m) => m.role === 'peer').map((m) => m.text).join(','), 'kept', `peer: ${end.type} drops the pending placeholder and keeps a delivered message`)
+}
+
+// Fallback is state: a turn's model-fallback sets it, a reply from the chosen model clears it, a failed turn keeps it.
+// The transcript notes it once per slice, before the reply, and never in a side chat.
+{
+  const opus = 'us.anthropic.claude-opus-5-6'
+  const fb = { type: 'model-fallback', model: 'claude-haiku-4-5-20251001', original: opus, trigger: 'permission_denied' } as const
+  const end = (over: Record<string, unknown> = {}): any => ({ type: 'result', sessionId: 's', isError: false, result: 'ok', messageId: 'm', ...over })
+  const notes = (): number => cur().messages.flatMap((m: any) => m.blocks).filter((b: any) => b.kind === 'fallback').length
+  reset({ modelChoice: opus, effortChoice: 'high', fallback: null, fallbackNoted: false })
+  st().applyEvent('h1', fb)
+  equal(JSON.stringify(cur().fallback), JSON.stringify({ model: fb.model, original: opus, trigger: fb.trigger, chosen: opus }), 'fallback: set by the turn that reports it')
+  equal(cur().messages.at(-1).blocks[0].text, "Opus 5.6 isn't available to your account, so Haiku 4.5 is answering. Each new turn tries Opus 5.6 first. Its context window is 200K tokens, down from 1M.", 'fallback: the note leads the turn in Clui words')
+  st().applyEvent('h1', end({ fellBack: true }))
+  ok(!!cur().fallback, 'fallback: a turn the fallback answered keeps it')
+  const kept = cur().fallback
+  st().applyEvent('h1', fb)
+  ok(cur().fallback === kept && notes() === 1, 'fallback: a repeat is neither news nor a second note')
+  st().applyEvent('h1', end({ isError: true }))
+  ok(!!cur().fallback, 'fallback: a failed turn keeps it')
+  st().applyEvent('h1', end({ messageId: undefined, localCommand: true }))
+  ok(!!cur().fallback, 'fallback: a local command ran no model, so it keeps it')
+  st().applyEvent('h1', end())
+  ok(cur().fallback === null, 'fallback: a reply from the chosen model clears it')
+  equal(fallbackNote({ model: 'claude-opus-5-5', original: '', trigger: 'overloaded', chosen: opus }, 'max'), 'Opus 5.5 is answering instead of Opus 5.6. Each new turn tries Opus 5.6 first.', 'fallback: an unknown trigger gets the neutral copy, same window, same effort')
+  ok(fallbackNote({ model: 'claude-sonnet-4-5', original: 'us.anthropic.claude-sonnet-5', trigger: 'permission_denied', chosen: '' }, 'xhigh').endsWith('down from 1M. It runs at High effort.'), 'fallback: a clamped effort is named')
+  useSession.setState({ sessions: {}, sideSessions: { h1: slice({ modelChoice: opus, side: { parent: 'p' }, fallback: null, fallbackNoted: false }) } })
+  st().applyEvent('h1', fb)
+  const side = useSession.getState().sideSessions.h1
+  ok(!!side.fallback && !side.messages.length, 'fallback: a side chat follows the state and adds no row')
+  useSession.setState({ sideSessions: {} })
 }
