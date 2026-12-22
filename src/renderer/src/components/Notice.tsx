@@ -1,8 +1,20 @@
 import { useEffect, useRef } from 'react'
-import { useSession, useActive, apiRetryCopy, rateLimitCopy, focusFallback, type NoticeAction, type NoticeTone } from '../store'
+import { useSession, useActive, apiRetryCopy, memoryCopy, rateLimitCopy, focusFallback, type NoticeAction, type NoticeTone } from '../store'
 import { IconCheck, IconWarn, IconNoEntry, IconClose, IconInfo, IconRefresh } from './Icon'
+import { openEditor } from './surfaces/fileDoc'
+import { tilde } from '../lib/tree'
 
 type Glyph = (p: { className?: string }) => JSX.Element
+
+/** The tier on show. `announce` replaces the live region's text when the tier paces its own announcements. */
+interface Shown {
+  message: string
+  tone: NoticeTone
+  icon?: Glyph
+  action?: NoticeAction
+  dismiss: () => void
+  announce?: string
+}
 
 /** Per-tone notice styling. Message text stays text-content in the render, not the tone color:
  *  content on any 10% tint clears 4.5:1, a colored body would not. */
@@ -16,8 +28,8 @@ const NOTICE_STYLES: Record<
   info: { cls: 'border-info/40 bg-info/10', Icon: IconInfo, tint: 'text-info' }
 }
 
-/** The app-level notice strip, or else the viewed session's usage limit or API retry. A global
- *  notice always wins, so a retry never hides an error, and a blocked account outranks a retry that
+/** The app-level notice strip, or else the viewed session's usage limit, API retry, or MEMORY.md advisory. A
+ *  global notice always wins, so a retry never hides an error, and a blocked account outranks a retry that
  *  can't succeed. Its tint is translucent, so it sits on an opaque bg-bg base and the transcript
  *  never shows through it. */
 export function Notice(): JSX.Element {
@@ -29,14 +41,34 @@ export function Notice(): JSX.Element {
   const dismissRateLimit = useSession((s) => s.dismissRateLimit)
   const limit = useActive((s) => (s && !s.rateLimitDismissed ? s.rateLimit : null))
   const limitAnnounce = useActive((s) => s?.rateLimitAnnounce ?? '')
+  const handleId = useSession((s) => s.activeHandleId)
+  const memory = useActive((s) => s?.memoryOver ?? null)
+  const dismissMemory = useSession((s) => s.dismissMemory)
   const blocked = limit?.status === 'rejected' && !limit.extraUsage
-  const limitShown = limit && (blocked || !retry) ? { message: rateLimitCopy(limit), tone: blocked ? ('error' as const) : ('warn' as const) } : null
+  // The memory advisory is the bottom tier, so closing it always clears the strip and focus needs a new home.
+  const memoryShown: Shown | null =
+    memory && handleId
+      ? {
+          message: memoryCopy(memory),
+          tone: 'warn',
+          action: { label: 'Open MEMORY.md', title: tilde(memory.path, window.clui.homeDir), run: () => void openEditor(handleId, memory.path) },
+          dismiss: () => {
+            dismissMemory()
+            focusFallback()
+          }
+        }
+      : null
   // The retry glyph is static on purpose: WorkingStatus already carries the busy cue, and a retry run can last minutes.
-  const shown: { message: string; tone: NoticeTone; icon?: Glyph } | null =
-    notice ?? limitShown ?? (retry ? { message: apiRetryCopy(retry), tone: 'info', icon: IconRefresh } : null)
+  const shown: Shown | null =
+    (notice && { ...notice, dismiss: dismissNotice }) ??
+    (limit && (blocked || !retry)
+      ? { message: rateLimitCopy(limit), tone: blocked ? 'error' : 'warn', dismiss: dismissRateLimit, announce: limitAnnounce }
+      : null) ??
+    (retry ? { message: apiRetryCopy(retry), tone: 'info', icon: IconRefresh, dismiss: dismissApiRetry, announce: retryAnnounce } : null) ??
+    memoryShown
   const { cls, tint, Icon: toneIcon } = NOTICE_STYLES[shown?.tone ?? 'info']
   const Icon = shown?.icon ?? toneIcon
-  const action: NoticeAction | undefined = notice?.action
+  const action = shown?.action
   const actionRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (action?.focus) actionRef.current?.focus()
@@ -45,7 +77,7 @@ export function Notice(): JSX.Element {
     <>
       {/* Always mounted: a live region that mounts with its first message often goes unannounced. */}
       <span className="sr-only" role="status">
-        {notice ? (action ? `${notice.message} ${action.label}` : notice.message) : limitShown ? limitAnnounce : retry ? retryAnnounce : ''}
+        {shown ? (shown.announce ?? (action ? `${shown.message} ${action.label}` : shown.message)) : ''}
       </span>
       {shown && (
         <div data-ui="notice" className="bg-bg">
@@ -57,16 +89,17 @@ export function Notice(): JSX.Element {
             {action && (
               <button
                 ref={actionRef}
+                title={action.title}
                 className="h-7 shrink-0 rounded-md border border-border px-2 text-label font-medium text-content pointer-fine:hover:bg-bg-raised"
                 onClick={() => {
-                  dismissNotice()
+                  shown.dismiss()
                   action.run()
                   focusFallback()
                 }}
                 onKeyDown={(e) => {
                   if (e.key !== 'Escape') return
                   e.preventDefault()
-                  dismissNotice()
+                  shown.dismiss()
                   focusFallback()
                 }}
               >
@@ -75,7 +108,7 @@ export function Notice(): JSX.Element {
             )}
             <button
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-bg-raised hover:text-content"
-              onClick={notice ? dismissNotice : limitShown ? dismissRateLimit : dismissApiRetry}
+              onClick={shown.dismiss}
               aria-label="Dismiss"
               title="Dismiss"
             >

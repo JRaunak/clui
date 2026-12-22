@@ -60,6 +60,7 @@ function isValidValue(key: SettingsKey, v: unknown): boolean {
   if (key === 'quickPermissionMode') return (QUICK_PERMISSION_MODES as readonly string[]).includes(v as string)
   if (key === 'additionalInstructions') return (v as string).length <= ADDITIONAL_INSTRUCTIONS_MAX
   if (key === 'disabledConfig') return isDisabledConfig(v)
+  if (key === 'memoryDismissed') return !!v && !Array.isArray(v) && Object.values(v as object).every((x) => typeof x === 'string')
   return true
 }
 

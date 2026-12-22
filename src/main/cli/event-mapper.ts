@@ -7,6 +7,7 @@
  */
 import { contextUsageOf, needsAuthOf, normalizeSlashCommands, resultPartsOf, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
 import { contextWindowForModel, deriveModelInfo, modelKey } from '../../shared/settings'
+import { isAbsolute } from 'node:path'
 
 type ModelUsage = Record<
   string,
@@ -40,6 +41,8 @@ interface RawEnvelope {
   tools?: string[]
   /** init: `{name, status, source}` per server (verified 2.1.319). Untrusted, so typed loosely. */
   mcp_servers?: unknown
+  /** init: `{auto}` is the auto memory folder; the whole field is null when auto memory is off (2.1.354). */
+  memory_paths?: { auto?: unknown } | null
   estimated_tokens?: number
   /** `system/informational`: the notice text, and whether it ended the turn. */
   content?: string
@@ -634,6 +637,7 @@ export class EventMapper {
       const echo = env.model ?? ''
       this.contextWindow = contextWindowForModel(this.model.replace(/\[1m\]$/i, '') === echo ? this.model : echo)
       this.model = env.model ?? ''
+      const auto = env.memory_paths?.auto
       return [
         {
           type: 'session-init',
@@ -642,7 +646,8 @@ export class EventMapper {
           cwd: env.cwd ?? '',
           permissionMode: env.permissionMode ?? '',
           tools: env.tools ?? [],
-          mcpServers: liveMcp(env.mcp_servers)
+          mcpServers: liveMcp(env.mcp_servers),
+          autoMemory: typeof auto === 'string' && isAbsolute(auto) ? auto : null
         }
       ]
     }

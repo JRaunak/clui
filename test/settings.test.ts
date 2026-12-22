@@ -248,6 +248,10 @@ ok(!supportsUltracodeToggle('claude-haiku-4-5'), 'supportsUltracodeToggle: haiku
   equal(JSON.stringify(onDisk().disabledConfig), JSON.stringify({ global: ['hooks'], projects: {} }), 'disabled: a change saves')
   await m.updateSettings({ disabledConfig: { global: [], projects: {} } })
   ok(!('disabledConfig' in onDisk()), 'disabled: emptied back to the default, it stops being an override')
+  await m.updateSettings({ memoryDismissed: { '/m/MEMORY.md': '30000:1' } })
+  equal(onDisk().memoryDismissed?.['/m/MEMORY.md'], '30000:1', 'memory: a dismissal saves its sig')
+  writeFileSync(SP, JSON.stringify({ schemaVersion: 1, memoryDismissed: { '/m/MEMORY.md': 3 } }))
+  equal(JSON.stringify((await (await fresh()).getResolvedSettings()).values.memoryDismissed), '{}', 'memory: a malformed stored map is dropped')
 }
 // The appended prompt. The hashes pin its exact text, so a change to it is deliberate.
 {

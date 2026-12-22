@@ -248,6 +248,10 @@ export function workflowProgressOf(items: readonly unknown[]): { phases: { index
   return { phases, agents }
 }
 
+/** What the CLI loads of MEMORY.md (2.1.354): the first 200 lines, then whole lines up to 25,000 bytes. */
+export const MEMORY_MAX_LINES = 200
+export const MEMORY_MAX_BYTES = 25_000
+
 export type DomainEvent =
   /** Session started; carries the CLI-assigned session id + metadata. */
   | {
@@ -259,6 +263,8 @@ export type DomainEvent =
       tools: string[]
       /** The MCP servers the CLI loaded for this session, and each one's connection status. */
       mcpServers: { name: string; status: string }[]
+      /** The auto memory folder (`memory_paths.auto`, with its trailing slash); null when auto memory is off. */
+      autoMemory: string | null
     }
   /** The live slash-command list from the `initialize` control_response. Lets the
    *  composer's `/` menu track the CLI's real commands instead of a hardcoded list.
@@ -565,6 +571,9 @@ export type DomainEvent =
   /** The CLI is retrying a failed API request (`system/api_retry`). `status` is null for a
    *  connection error with no HTTP response. */
   | { type: 'api-retry'; attempt: number; maxRetries: number; delayMs: number; status: number | null }
+  /** Main, not the CLI: the auto memory's MEMORY.md is past what the CLI loads into a session. `sig` is
+   *  `size:mtimeMs`, what a dismissal stores. */
+  | { type: 'memory-over'; path: string; lines: number; bytes: number; sig: string }
   /** The CLI couldn't parse its global config before init, so this process is about to exit. `backup` is false when the
    *  CLI found no backup to restore from. */
   | { type: 'config-corrupt'; path: string; backup: boolean }

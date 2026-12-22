@@ -48,6 +48,7 @@ import { exportSessionMarkdown, exportFilename } from './sessions/export'
 import { readSessionModels, setSessionModel, deleteSessionModel } from './sessions/models'
 import { deleteSessionUsage } from './sessions/usage'
 import { readSavedSchedules } from './sessions/saved-schedules'
+import { advisesMemory, memoryOver } from './sessions/memory'
 import { readConfig } from './config/reader'
 import { openInEditor, openDiff } from './ide/open'
 import { listWorkspaceFiles } from './workspace/files'
@@ -514,8 +515,12 @@ function registerIpc(): void {
   browserManager = browser
   /** Side-chat handles, each to its parent's. */
   const sides = new Map<string, string>()
+  /** Handles whose MEMORY.md was checked. Keyed by handle, so a respawn's init doesn't check again; reopening the
+   *  session later is a new process and checks once more. */
+  const memoryChecked = new Set<string>()
   const disposeBrowser = (handleId: string): void => {
     sides.delete(handleId)
+    memoryChecked.delete(handleId)
     annotator.dispose(handleId)
     browser.dispose(handleId)
     mcp.revoke(handleId)
@@ -622,6 +627,10 @@ function registerIpc(): void {
           changeRefs.bind(handleId, event.sessionId)
         }
         changeRefs.setAvailable(handleId, event.tools.includes(CHANGE_READ_TOOL))
+        if (!memoryChecked.has(handleId)) {
+          memoryChecked.add(handleId)
+          if (event.autoMemory) void adviseMemory(handleId, event.autoMemory).catch(() => {})
+        }
       }
       if (event.type === 'process-exit') disposeBrowser(handleId)
       push(IpcChannels.sessionEvent, { handleId, event })
@@ -638,6 +647,13 @@ function registerIpc(): void {
     cwd: (h) => manager.cwd(h),
     changedPaths: async (h) => (await manager.changes(h))?.map((c) => c.path) ?? null
   })
+  // The grant lets the advisory's Open reach a file outside the session folder.
+  const adviseMemory = async (handleId: string, dir: string): Promise<void> => {
+    if (!advisesMemory(manager.optionsOf(handleId))) return
+    const over = await memoryOver(dir, (await getSettings()).memoryDismissed)
+    if (!over || !(await files.grant(handleId, 'editor', over.path)) || manager.cwd(handleId) === null) return
+    push(IpcChannels.sessionEvent, { handleId, event: { type: 'memory-over', ...over } })
+  }
   const html = new HtmlViews({
     window: () => mainWindow,
     files,

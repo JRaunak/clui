@@ -17,7 +17,7 @@
  */
 import { createContext, useContext } from 'react'
 import { create } from 'zustand'
-import { isListPriced, sentence, type ContextUsage, type DomainEvent, type EffortWait, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type ResultPart, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
+import { isListPriced, MEMORY_MAX_BYTES, MEMORY_MAX_LINES, sentence, type ContextUsage, type DomainEvent, type EffortWait, type ElicitationResponse, type NeedsAuth, type NotRun, type PermissionDenial, type PermissionSuggestion, type RateLimit, type ResultPart, type Schedule, type SessionTask, type SlashCommandInfo, type TurnEnd, type TurnUsage, type WorkflowAgent as WireAgent } from '../../shared/events'
 import type { AgentMeta, BlockedPrompt, CompactionMarker, HistoryMessage, ProjectGroup, WokenTask } from '../../shared/sessions'
 export type { WokenTask }
 import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLive, runStateOf, sendInputOf, sendResultOf, sendTargetOf, trailOf, type RunStatusOf, type StopTarget } from './lib/agents'
@@ -557,6 +557,8 @@ export interface PerSessionState {
   rateLimitDismissed: boolean
   /** Set only when the limit's status changes, so each change is announced once. */
   rateLimitAnnounce: string
+  /** Set when the auto memory's MEMORY.md is past what the CLI loads. Main checks once per process, at its first init. */
+  memoryOver: MemoryOver | null
   /** Background tasks the running turn launched, handed to its footer at the result. */
   turnTasks: string[]
   /** Tasks that ended since the last result: what a background-woken turn is about. */
@@ -767,6 +769,20 @@ export function resetPhrase(resetsAtSec: number, afterUntil: boolean, now = new 
   return afterUntil ? date : `on ${date}`
 }
 
+export type MemoryOver = Omit<Extract<DomainEvent, { type: 'memory-over' }>, 'type'>
+
+/** In the CLI's own units (a KB of 1,024 bytes, the 25,000-byte cap shown as 24.4), so Clui never contradicts it. */
+export function memoryCopy(m: MemoryOver): string {
+  const kb = (b: number): string => `${(b / 1024).toFixed(1)} KB`
+  // Rounded up, so a file just over the cap never reads as the cap itself.
+  const over = (b: number): string => `${(Math.ceil(b / 102.4) / 10).toFixed(1)} KB`
+  const lines = m.lines > MEMORY_MAX_LINES
+  const bytes = m.bytes > MEMORY_MAX_BYTES
+  const size = lines && bytes ? `${m.lines.toLocaleString()} lines and ${over(m.bytes)}` : lines ? `${m.lines.toLocaleString()} lines` : over(m.bytes)
+  const loaded = lines && bytes ? `first ${MEMORY_MAX_LINES} lines and ${kb(MEMORY_MAX_BYTES)} load` : lines ? `first ${MEMORY_MAX_LINES} lines load` : `first ${kb(MEMORY_MAX_BYTES)} loads`
+  return `MEMORY.md, this project's auto memory, is ${size}. Only the ${loaded} into a session, so the rest isn't in this one.`
+}
+
 export function rateLimitCopy(r: RateLimit, now = new Date()): string {
   const reset = r.resetsAt === undefined ? null : r.resetsAt
   if (r.status === 'rejected') {
@@ -805,6 +821,7 @@ export interface NoticeAction {
   run: () => void
   /** Raised from the keyboard, so focus moves onto the action. */
   focus?: boolean
+  title?: string
 }
 
 interface SessionStore {
@@ -1013,6 +1030,8 @@ interface SessionStore {
   dismissApiRetry: () => void
   /** Hide the active session's usage-limit strip until the limit's status changes. */
   dismissRateLimit: () => void
+  /** Closes the viewed session's MEMORY.md advisory, and every other session's for the same version of that file. */
+  dismissMemory: () => void
   /** Opens or focuses an agent's transcript tab. A nested agent's trail is its known ancestors unless `trail` says
    *  otherwise; an existing tab keeps its own. */
   openAgentTab: (handleId: string, ref: AgentRef, opts?: { title?: string; trail?: string[] }) => void
@@ -2046,6 +2065,7 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
     rateLimit: null,
     rateLimitDismissed: false,
     rateLimitAnnounce: '',
+    memoryOver: null,
     turnTasks: EMPTY_STRINGS,
     endedTasks: EMPTY_WOKEN,
     endedRuns: EMPTY_RUNS,
@@ -3879,6 +3899,9 @@ export const useSession = create<SessionStore>((set, get) => ({
       if (STREAMED.has(e.type)) patch.streamMs = Date.now()
 
       switch (e.type) {
+        case 'memory-over':
+          patch.memoryOver = { path: e.path, lines: e.lines, bytes: e.bytes, sig: e.sig }
+          break
         case 'api-retry': {
           const retry = { attempt: e.attempt, maxRetries: e.maxRetries, delayMs: e.delayMs, status: e.status }
           patch.apiRetry = retry
@@ -4856,6 +4879,14 @@ export const useSession = create<SessionStore>((set, get) => ({
     set((s) => (s.activeHandleId ? patchSlice(s, s.activeHandleId, { apiRetryDismissed: true }) : {})),
   dismissRateLimit: () =>
     set((s) => (s.activeHandleId ? patchSlice(s, s.activeHandleId, { rateLimitDismissed: true }) : {})),
+  dismissMemory: () => {
+    const { activeHandleId: active, sessions } = get()
+    const m = active ? sessions[active]?.memoryOver : null
+    if (!m) return
+    const same = (x: PerSessionState): boolean => x.memoryOver?.path === m.path && x.memoryOver.sig === m.sig
+    set((s) => ({ sessions: Object.fromEntries(Object.entries(s.sessions).map(([h, x]) => [h, same(x) ? { ...x, memoryOver: null } : x])) }))
+    void window.clui.getSettings().then(({ values }) => window.clui.updateSettings({ memoryDismissed: { ...values.memoryDismissed, [m.path]: m.sig } }))
+  },
   dismissCompactSuggestion: () =>
     set((s) => {
       const active = activeSlice(s)

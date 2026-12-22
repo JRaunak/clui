@@ -98,6 +98,9 @@ export interface CluiSettings {
   /** Launch with `--fallback-model` set to the next older model of the chosen one's family (fallbackModelFor). Read at
    *  spawn; a session keeps that value for its model switches. */
   fallbackModel: boolean
+  /** Over-limit MEMORY.md advisories the user closed, as path to the `size:mtimeMs` it had then. Any change to the
+   *  file re-arms its advisory. */
+  memoryDismissed: Record<string, string>
 }
 
 /** The slider's range: 200K to 1M in 100K steps. The floor is the smallest model window, so those models always
@@ -691,7 +694,8 @@ export const DEFAULT_SETTINGS: CluiSettings = {
   disabledConfig: { global: [], projects: {} },
   // The CLI caps it at each model's own window, so a 200K model runs with all of its window.
   autoCompactWindow: 1_000_000,
-  fallbackModel: true
+  fallbackModel: true,
+  memoryDismissed: {}
 }
 
 // Ordered by the risk ramp (safest concrete mode → riskiest), with System Default
