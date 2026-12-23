@@ -236,8 +236,8 @@ const api: CluiApi = {
   browserDataInfo: () => ipcRenderer.invoke(IpcChannels.browserDataInfo),
   browserClearData: (what) => ipcRenderer.invoke(IpcChannels.browserClearData, what),
   menuState: (state) => ipcRenderer.send(IpcChannels.menuState, state),
-  onBrowserEvent: (cb: (handleId: string, e: BrowserEvent) => void) => {
-    const listener = (_e: unknown, handleId: string, ev: BrowserEvent): void => cb(handleId, ev)
+  onBrowserEvent: (cb: (handleId: string, e: BrowserEvent, seq: number, generation: number) => void) => {
+    const listener = (_e: unknown, handleId: string, ev: BrowserEvent, seq: number, generation: number): void => cb(handleId, ev, seq, generation)
     ipcRenderer.on(IpcChannels.browserEvent, listener)
     return () => ipcRenderer.removeListener(IpcChannels.browserEvent, listener)
   },

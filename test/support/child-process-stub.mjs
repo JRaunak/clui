@@ -32,8 +32,10 @@ class FakeChild extends EventEmitter {
     this.stderr = Object.assign(new EventEmitter(), { setEncoding() {} })
     this.exitCode = null
     this.signalCode = null
+    this.signals = []
   }
-  kill() {
+  kill(signal = 'SIGTERM') {
+    this.signals.push(signal)
     return true
   }
 }

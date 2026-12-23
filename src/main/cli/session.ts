@@ -23,6 +23,7 @@ import { NdjsonParser } from './ndjson'
 import { EventMapper, liveMcp } from './event-mapper'
 import { stripRuntimeMarkers } from './shell-env'
 import { recordTurnUsage } from '../sessions/usage'
+import type { DispatchFact } from '../stream'
 
 /** `onWritten` runs right after this exact envelope is written, never for a preparation that isn't. */
 type Prepared = { ok: true; content: string | unknown[]; text: string; onWritten?: () => void } | Extract<DispatchResult, { ok: false }>
@@ -167,6 +168,8 @@ export declare interface ClaudeSession {
   on(event: 'exit', listener: (code: number | null) => void): this
   /** Raw user/assistant envelopes, for the change ledger: they carry tool results the mapper drops. */
   on(event: 'wire', listener: (raw: unknown) => void): this
+  /** Dispatch accepted and retired, for the manager to stamp with the handle. */
+  on(event: 'fact', listener: (f: DispatchFact) => void): this
 }
 
 /** Result of an awaited control_request: success flag + the response payload (so a
@@ -332,6 +335,11 @@ export class ClaudeSession extends EventEmitter {
   /** A plain resume keeps its id, and the CLI only reports it in the init that comes with turn 1. */
   getSessionId(): string | null {
     return this.sessionId ?? (this.opts.fork ? null : (this.opts.resumeSessionId ?? null))
+  }
+
+  /** 1 for the first child; every respawn takes the next. */
+  getGeneration(): number {
+    return this.generation
   }
 
   /** The launch options as they stand now; model, effort, mode and ultracode follow live changes. */
@@ -578,6 +586,7 @@ export class ClaudeSession extends EventEmitter {
       if (this.takeFault(raw)) continue
       this.emitWire(raw)
       for (const ev of this.mapper.map(raw)) this.emitEvent(ev)
+      this.emitDispatch()
     }
     if (this.fault) this.emitEvent({ type: 'config-corrupt', ...this.fault })
     this.emitEvent({ type: 'process-exit', code })
@@ -620,6 +629,7 @@ export class ClaudeSession extends EventEmitter {
         }
         this.emitEvent(ev)
       }
+      this.emitDispatch()
       if (this.effortWait) this.settleEffort(this.effortWait.effort)
       this.respawnForFallback()
     }
@@ -809,6 +819,11 @@ export class ClaudeSession extends EventEmitter {
     if (type === 'user' || type === 'assistant') this.emit('wire', raw)
   }
 
+  /** After the events of the envelope that moved them, so a result's own outcome lands before its retirement. */
+  private emitDispatch(): void {
+    for (const f of this.mapper.takeDispatch()) this.emit('fact', f)
+  }
+
   private emitEvent(e: DomainEvent): void {
     // A session with no transcript has nothing to key turn usage against.
     if (e.type === 'result' && e.usage && e.messageId && !this.opts.ephemeral && !this.opts.side) void recordTurnUsage(e.sessionId, e.messageId, e.usage).catch(() => {})
@@ -885,6 +900,7 @@ export class ClaudeSession extends EventEmitter {
   private writeUser(uuid: string, content: string | unknown[], now: boolean): boolean {
     const open = now && this.mapper.hasOpenTurn()
     this.mapper.trackSent(uuid, open)
+    this.emitDispatch()
     this.writeLine({ type: 'user', message: { role: 'user', content }, uuid })
     // The CLI only cuts a turn for a message already in its queue, so the interrupt waits for the
     // message's `queued` frame, with a timer in case that frame never comes.

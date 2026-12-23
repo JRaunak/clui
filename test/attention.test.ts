@@ -56,7 +56,7 @@ for (const [kind, subtype] of [['permission', 'can_use_tool'], ['elicitation', '
 
 const sent: any[] = []
 const win = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (_c: string, _h: string, e: any) => sent.push(e) } }
-const b = new BrowserManager(() => win as any, () => '#000')
+const b = new BrowserManager(() => win as any, () => '#000', () => 1)
 const nextAsk = (): string => sent.at(-1).requestId
 
 // BrowserSite. Its Gate is raised from a tool call's navigation, which needs a live page, so the test raises it directly.

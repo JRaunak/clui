@@ -437,6 +437,10 @@ export type DomainEvent =
       durationMs?: number
       /** A local slash command (/usage, /context) ran no model turn, so it has no record to show. */
       localCommand?: boolean
+      /** The uuids of Clui's messages this result answered, as the CLI listed them. */
+      userMessageUuids?: string[]
+      /** No model turn ran (a local command, or a prompt a hook blocked), so a success here is no outcome. */
+      quiet?: true
       fellBack?: true
     }
   /** A peer began messaging this session (`command_lifecycle:started`): insert the

@@ -1026,7 +1026,7 @@ interface SessionStore {
    *  runway (it re-arms once near auto-compact; resets when context drops). */
   dismissCompactSuggestion: () => void
   /** Route one tagged event into its session's slice. */
-  applyEvent: (handleId: string, e: DomainEvent) => void
+  applyEvent: (handleId: string, e: DomainEvent, seq?: number) => void
   /** Set the transient app-level notice. Tone defaults to 'warn' so a caller that omits it
    *  gets the amber banner. */
   setNotice: (message: string, tone?: NoticeTone, action?: NoticeAction) => void
@@ -1500,13 +1500,19 @@ const rateLimitTimers = new Map<string, ReturnType<typeof setTimeout>>()
 // --- One persistent event subscription (installed by the app entry) ---
 
 let subscribed = false
+let appliedSeq = 0
+/** The highest main `seq` among the session and browser events this window has applied. */
+export const lastAppliedSeq = (): number => appliedSeq
+export const noteApplied = (seq: number): void => {
+  appliedSeq = Math.max(appliedSeq, seq)
+}
 /**
  * Events that arrived for a handle whose slice does not exist yet, in the tiny
  * window between `startSession` spawning (main assigns the handle) and the store
  * inserting the slice. Buffered by handleId, flushed when the slice lands, so no
  * `session-init` is ever dropped (closes the pre-handleId race).
  */
-const earlyBuffer = new Map<string, DomainEvent[]>()
+const earlyBuffer = new Map<string, { e: DomainEvent; seq?: number }[]>()
 /** Max events buffered for one not-yet-inserted handle, so a start that never completes
  *  can't grow without bound. */
 const EARLY_BUFFER_CAP = 500
@@ -1963,8 +1969,8 @@ export function subscribeStore(): void {
   watchChangeRead()
   watchAgentTabs()
   window.clui.onSurfaceCommand(answerSurface)
-  window.clui.onSessionEvent(({ handleId, event }) => {
-    useSession.getState().applyEvent(handleId, event)
+  window.clui.onSessionEvent(({ handleId, event, seq }) => {
+    useSession.getState().applyEvent(handleId, event, seq)
     // A turn can delete a changed file without a tool result naming it (Bash rm), so its
     // end re-checks which files are still on disk.
     if (event.type === 'result') void useSession.getState().refreshChanges(handleId)
@@ -2111,7 +2117,7 @@ function blankSlice(o: { handleId: string; cwd: string; now: number; modeChoice:
 /** Insert a freshly-created slice and flush any events that raced ahead of it. */
 function insertSlice(
   set: (fn: (s: SessionStore) => Partial<SessionStore>) => void,
-  applyEvent: (handleId: string, e: DomainEvent) => void,
+  applyEvent: (handleId: string, e: DomainEvent, seq?: number) => void,
   slice: PerSessionState
 ): void {
   set((s) => {
@@ -2127,16 +2133,16 @@ function insertSlice(
 }
 
 /** A side slice goes in beside the sessions, never activated or given a pane. */
-function insertSide(set: Setter, applyEvent: (handleId: string, e: DomainEvent) => void, slice: PerSessionState): void {
+function insertSide(set: Setter, applyEvent: (handleId: string, e: DomainEvent, seq?: number) => void, slice: PerSessionState): void {
   set((s) => ({ sideSessions: { ...s.sideSessions, [slice.handleId]: slice } }))
   flushEarly(slice.handleId, applyEvent)
 }
 
-function flushEarly(handleId: string, applyEvent: (handleId: string, e: DomainEvent) => void): void {
+function flushEarly(handleId: string, applyEvent: (handleId: string, e: DomainEvent, seq?: number) => void): void {
   const buffered = earlyBuffer.get(handleId)
   if (!buffered) return
   earlyBuffer.delete(handleId)
-  for (const e of buffered) applyEvent(handleId, e)
+  for (const { e, seq } of buffered) applyEvent(handleId, e, seq)
 }
 
 /** The mode in effect, as the CLI takes it. A mode the CLI reported but Clui doesn't know runs the side as Interactive. */
@@ -3863,7 +3869,7 @@ export const useSession = create<SessionStore>((set, get) => ({
     )
   },
 
-  applyEvent: (handleId, e) => {
+  applyEvent: (handleId, e, seq) => {
     // A queued message to dispatch AFTER the reducer commits (a turn boundary released
     // it). A holder object (not a bare `let`) so TS doesn't narrow it to `never` across
     // the `set` closure boundary (it can't see the closure mutation).
@@ -3883,16 +3889,19 @@ export const useSession = create<SessionStore>((set, get) => ({
     const activityWake: { id: string | null } = { id: null }
     // A side's init that differs from its parent's, warned about after the commit.
     const coldDiff: { diff: string[] | null } = { diff: null }
+    // Buffered or discarded for want of a slice, so its seq isn't applied yet. Holder like `release`.
+    const parked = { yes: false }
     set((state) => {
       const slice = sliceOf(state, handleId)
       // Slice not created yet: buffer until insertSlice flushes it (race guard). But a
       // RETIRED handle's slice will never be (re)inserted, so discard its late events
       // instead of buffering them forever; a pending start's buffer is capped.
       if (!slice) {
+        parked.yes = true
         if (retiredHandles.has(handleId)) return {}
         const buf = earlyBuffer.get(handleId) ?? []
         if (buf.length < EARLY_BUFFER_CAP) {
-          buf.push(e)
+          buf.push({ e, seq })
           earlyBuffer.set(handleId, buf)
         }
         return {}
@@ -4847,6 +4856,7 @@ export const useSession = create<SessionStore>((set, get) => ({
         ...(topLevelNotice !== null ? { notice: topLevelNotice } : clearNotice ? { notice: state.notice?.after ?? null } : {})
       }
     })
+    if (!parked.yes && seq !== undefined) noteApplied(seq)
     // A turn boundary released a queued message: dispatch it now (async; re-sets busy +
     // appends its bubble via dispatchTurn). Runs AFTER the reducer committed the dequeue,
     // so the queue and the new turn never race. Fire-and-forget (matches sendMessage).

@@ -1,4 +1,4 @@
-import { CHANGE_REFS, fallbackNote, mcpAuthCopy, modelUsageRows, resumable, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS } from '../src/renderer/src/store.ts'
+import { CHANGE_REFS, fallbackNote, mcpAuthCopy, modelUsageRows, resumable, sessionCost, stoppedNotice, canFork, paneFacts, sidePending, sideShown, toolSurfaceDiff, loadWorkflowRun, surfacesSave, watchAgentTabs, useSession, wakeCandidates, countWake, apiRetryCopy, effectiveMode, rateLimitCopy, chipMode, notePaneInput, paneTarget, restoredPane, evictionVictim, expireEvicted, PANE_RECENT_MS, lastAppliedSeq } from '../src/renderer/src/store.ts'
 import { spokenLine, turnEndLine, wokenLine } from '../src/renderer/src/lib/turnEnd.ts'
 import { monitorMeta, monitorRowState, rowState } from '../src/renderer/src/lib/instrument.ts'
 import { noticeLead } from '../src/renderer/src/lib/refCopy.ts'
@@ -2873,3 +2873,24 @@ replies.setPermissionMode = () => ({ ok: true })
 await st().setPermissionMode('acceptEdits', 'h1')
 ok(calls.some((c) => c.name === 'setPermissionMode' && c.args[0] === 'h1') && cur().modeChoice === 'acceptEdits' && st().sessions.h2.modeChoice !== 'acceptEdits', 'mode: a named session switches, not the active one')
 delete replies.setPermissionMode
+
+// Main's seq counts an event once the store applies it: an event parked before its slice exists counts when it drains.
+{
+  useSession.setState({ sessions: { h1: slice() }, activeHandleId: 'h1' })
+  st().applyEvent('h1', { type: 'message-start' }, 9001)
+  equal(lastAppliedSeq(), 9001, 'seq: an applied event is recorded')
+  let parked = 0
+  replies.getSettings = () => ({ values: { permissionMode: 'default', model: 'm', effort: 'high', quickPermissionMode: 'default' } })
+  replies.listModels = () => ({ ids: [] })
+  replies.startSession = () => {
+    st().applyEvent('seq-h', { type: 'message-start' }, 9002)
+    parked = lastAppliedSeq()
+    return { handleId: 'seq-h', browser: false, surfaces: { status: 'none' }, disabled: [], autoCompactWindow: null }
+  }
+  await st().startSession('/tmp/w', 'default')
+  equal(parked, 9001, 'seq: an event parked for a slice not yet made is not recorded')
+  equal(lastAppliedSeq(), 9002, 'seq: the parked event is recorded when its slice lands and it applies')
+  st().applyEvent('nobody', { type: 'message-start' }, 9003)
+  equal(lastAppliedSeq(), 9002, 'seq: a later parked event stays unrecorded')
+  delete replies.startSession
+}

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { notePaneInput, placement, useSession } from '../store'
+import { noteApplied, notePaneInput, placement, useSession } from '../store'
 import { setPaneVia } from './dive'
 
 const typingNow = (): boolean => {
@@ -11,9 +11,10 @@ const typingNow = (): boolean => {
 export function useBrowserEvents(): void {
   useEffect(
     () =>
-      window.clui.onBrowserEvent((handleId, e) => {
+      window.clui.onBrowserEvent((handleId, e, seq) => {
         const store = useSession.getState()
         store.applyBrowserEvent(handleId, e)
+        noteApplied(seq)
         // The pane slides in as it would on a click, except while the user types: the slide snapshots
         // the Stage, which would freeze their text while it runs. 'keyboard' only skips the slide; this open moves no focus.
         if (e.type === 'tool-tab' && store.autoOpenPane(handleId, placement(e.tab))) setPaneVia('half', typingNow() ? 'keyboard' : 'pointer')

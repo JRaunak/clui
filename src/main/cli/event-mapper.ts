@@ -8,6 +8,7 @@
 import { contextUsageOf, needsAuthOf, normalizeSlashCommands, resultPartsOf, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
 import { contextWindowForModel, deriveModelInfo, modelKey } from '../../shared/settings'
 import { isAbsolute } from 'node:path'
+import type { DispatchFact } from '../stream'
 
 type ModelUsage = Record<
   string,
@@ -121,6 +122,10 @@ interface RawEnvelope {
   errors?: string[]
   /** The Clui-stamped uuids of the user messages this result answered. */
   user_message_uuids?: string[]
+  /** 0 when no model turn ran: a local command, or a prompt a UserPromptSubmit hook blocked. */
+  num_turns?: number
+  /** The result's own; null when no model turn ran. */
+  stop_reason?: string | null
   /** Set on a local slash command's result (/usage, /context), which ran no model turn. */
   local_command?: string
   /** On the /context command's assistant envelope. */
@@ -323,6 +328,10 @@ export class EventMapper {
   private sentNow = new Set<string>()
   /** Every uuid Clui stamped, so their command_lifecycle frames aren't read as a peer's. */
   private stamped = new Set<string>()
+  /** Dispatches no result has named and the CLI hasn't cancelled. Unlike `unanswered`, a result that lists nothing
+   *  retires none of them. */
+  private open = new Set<string>()
+  private dispatch: DispatchFact[] = []
   /** This turn's permission_denied attributions by tool_use_id, joined into the result's denials. */
   private deniedBy = new Map<string, Pick<PermissionDenial, 'source' | 'reason' | 'code'>>()
   /** This turn's open gate requests, request_id to tool_use_id. A gated call the result lists as
@@ -339,6 +348,25 @@ export class EventMapper {
     if (sendNow) this.sentNow.add(uuid)
     if (this.stamped.size >= 256) this.stamped.delete(this.stamped.values().next().value as string)
     this.stamped.add(uuid)
+    this.accept(uuid)
+  }
+
+  /** The dispatch facts since the last call, for the session to stamp after the events they came with. */
+  takeDispatch(): DispatchFact[] {
+    const out = this.dispatch
+    this.dispatch = []
+    return out
+  }
+
+  private accept(uuid: string): void {
+    if (this.open.has(uuid)) return
+    this.open.add(uuid)
+    this.dispatch.push({ type: 'dispatch-accepted', uuid })
+  }
+
+  private retire(uuids: string[]): void {
+    const done = uuids.filter((u) => this.open.delete(u))
+    if (done.length) this.dispatch.push({ type: 'dispatch-retired', uuids: done })
   }
 
   /** A message Clui sent is still being worked on, so a new one joins that turn. */
@@ -504,6 +532,7 @@ export class EventMapper {
           this.unanswered.delete(u)
           this.sentNow.delete(u)
         }
+        this.retire(listed)
         // A result that lists nothing (as an older CLI may) still ends the turn it ran for, so only a
         // Send now uuid survives it. Send now itself relies on the listing: re-verify on a bump.
         if (!listed.length && !fromTaskNotification && !fromPeer) {
@@ -526,6 +555,8 @@ export class EventMapper {
           this.apiError = null
         }
         const local = typeof env.local_command === 'string'
+        // A hook-blocked prompt's result says success, so a turn that never ran must not read as one. A failure stays loud.
+        const quiet = local || (env.num_turns === 0 && env.stop_reason == null && !env.is_error)
         const cut = this.sentNow.size > 0 && /^aborted_/.test(env.terminal_reason ?? '')
         const endReason = local ? undefined : turnEndOf(env, wasInterrupted, cut)
         // A local command ran no model turn, so it has no usage of its own.
@@ -562,6 +593,8 @@ export class EventMapper {
             endReason,
             durationMs: local ? undefined : env.duration_ms,
             ...(local ? { localCommand: true } : {}),
+            ...(listed.length ? { userMessageUuids: listed } : {}),
+            ...(quiet ? { quiet: true } : {}),
             ...(fellBack ? { fellBack: true } : {})
           }
         ]
@@ -617,7 +650,10 @@ export class EventMapper {
           if (env.state === 'cancelled') {
             this.unanswered.delete(env.command_uuid)
             this.sentNow.delete(env.command_uuid)
+            this.retire([env.command_uuid])
           }
+          // The CLI can put a prompt back at the front of its queue under the same uuid, to run in a later turn.
+          if (env.state === 'queued') this.accept(env.command_uuid)
           return []
         }
         // Brackets a peer-triggered turn, or a scheduled one, which no peer sent. `started` fires before the reply, so

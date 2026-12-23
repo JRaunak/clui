@@ -4,12 +4,13 @@
  * Owns the CLI subprocesses (via SessionManager), the native window, and the IPC
  * handlers that back the preload `window.clui` API. The renderer is pure UI.
  */
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Menu, session, shell, systemPreferences, webContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Menu, powerMonitor, session, shell, systemPreferences, webContents } from 'electron'
 import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { imageMime, MAX_IMAGE_BYTES } from '../shared/attachments'
+import { fact, stamp } from './stream'
 import { open, readFile, writeFile, mkdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -26,7 +27,7 @@ import {
   type StartSideOptions,
   type StartSideResult
 } from '../shared/ipc'
-import type { ElicitationResponse } from '../shared/events'
+import type { DomainEvent, ElicitationResponse } from '../shared/events'
 import { HOOKS_TOKEN, PERMISSION_MODES, effectiveDisabled, fallbackModelFor, isAutoCompactWindow, type EffortChoice, type ModelChoice } from '../shared/settings'
 import { readAccount } from './account'
 import { probeAutoCompact } from './cli/autocompact'
@@ -448,7 +449,7 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
-  const browser = new BrowserManager(() => mainWindow, () => THEME_BG[resolveTheme()])
+  const browser = new BrowserManager(() => mainWindow, () => THEME_BG[resolveTheme()], (h) => sessionManager?.generationOf(h) ?? 0)
   const listener = mcpListener()
   const mcp = new BrowserMcpServer(browser, listener)
   const changeRefs = new ChangeRefs()
@@ -502,7 +503,7 @@ function registerIpc(): void {
       const r = await files.resolveAllowed(h, p, { consumer: 'web', operation: 'read-file' })
       return !r.ok && r.reason !== 'missing'
     },
-    request: (h, op) => bridge.request(h, op)
+    request: (h, op) => bridge.request(h, op, sessionManager?.generationOf(h) ?? 0)
   })
   const surfaceRoute = listener.route('mcp-surface', surface)
   const annotator = new Annotator(browser, () => mainWindow, {
@@ -513,13 +514,10 @@ function registerIpc(): void {
   browser.onDocumentGone = (handleId, tab, reason) => annotator.gone(handleId, tab, reason)
   browser.holdsPins = (handleId, tab) => annotator.holds(handleId, tab)
   browserManager = browser
-  /** Side-chat handles, each to its parent's. */
-  const sides = new Map<string, string>()
   /** Handles whose MEMORY.md was checked. Keyed by handle, so a respawn's init doesn't check again; reopening the
    *  session later is a new process and checks once more. */
   const memoryChecked = new Set<string>()
   const disposeBrowser = (handleId: string): void => {
-    sides.delete(handleId)
     memoryChecked.delete(handleId)
     annotator.dispose(handleId)
     browser.dispose(handleId)
@@ -612,6 +610,9 @@ function registerIpc(): void {
       /* window torn down mid-send; drop the event */
     }
   }
+  // Stamped at the send, so a browser event sent while handling this one keeps its place in `seq`.
+  const pushEvent = (handleId: string, event: DomainEvent, generation: number): void =>
+    push(IpcChannels.sessionEvent, { handleId, event, generation, seq: stamp({ source: 'session', handleId, generation, event }) })
   sheets = sheetJobs(join(__dirname, 'sheet-worker.js'), push)
   // CLUI_QLMANAGE stands in a failing generator for the probes; a packaged build always runs the system's.
   quickLook = glimpses(join(app.getPath('userData'), 'glimpse'), (!app.isPackaged && process.env.CLUI_QLMANAGE) || '/usr/bin/qlmanage')
@@ -619,7 +620,7 @@ function registerIpc(): void {
   // CLUI_SOFFICE stands in a fake converter for the probes; a packaged build only ever finds the real one.
   libre = soffices({ dir: join(app.getPath('userData'), 'libreoffice'), home: app.getPath('home'), pathEnv: process.env.PATH, seam: (!app.isPackaged && process.env.CLUI_SOFFICE) || undefined })
   const manager = new SessionManager(
-    (handleId, event) => {
+    (handleId, event, generation) => {
       browser.onSessionEvent(handleId, event)
       if (event.type === 'session-init') {
         if (event.sessionId) {
@@ -633,7 +634,7 @@ function registerIpc(): void {
         }
       }
       if (event.type === 'process-exit') disposeBrowser(handleId)
-      push(IpcChannels.sessionEvent, { handleId, event })
+      pushEvent(handleId, event, generation)
     },
     (handleId, summaries) => {
       push(IpcChannels.changesEvent, { handleId, summaries })
@@ -652,7 +653,7 @@ function registerIpc(): void {
     if (!advisesMemory(manager.optionsOf(handleId))) return
     const over = await memoryOver(dir, (await getSettings()).memoryDismissed)
     if (!over || !(await files.grant(handleId, 'editor', over.path)) || manager.cwd(handleId) === null) return
-    push(IpcChannels.sessionEvent, { handleId, event: { type: 'memory-over', ...over } })
+    pushEvent(handleId, { type: 'memory-over', ...over }, manager.generationOf(handleId))
   }
   const html = new HtmlViews({
     window: () => mainWindow,
@@ -896,8 +897,7 @@ function registerIpc(): void {
       permissionMode,
       side: { hook },
       cluiMcp: { config: JSON.stringify({ mcpServers: await cluiServers(handleId) }), allow: parent.cluiMcp?.allow ?? [] }
-    })
-    sides.set(handleId, parentHandleId)
+    }, parentHandleId)
     return { ok: true, handleId }
   })
 
@@ -996,12 +996,13 @@ function registerIpc(): void {
   })
 
   handle(IpcChannels.surfaceReply, (e, reqId: unknown, reply: unknown) => {
-    if (mainWindow && !mainWindow.isDestroyed() && e.sender === mainWindow.webContents) bridge.reply(reqId, reply)
+    if (!mainWindow || mainWindow.isDestroyed() || e.sender !== mainWindow.webContents) return
+    const asked = bridge.reply(reqId, reply)
+    if (asked) fact({ type: 'surface-reply', handle: asked.handleId, generation: asked.sessionGen, requestId: reqId as string })
   })
 
   handle(IpcChannels.stopSession, async (_e, handleId: string) => {
-    for (const [side, parent] of sides) {
-      if (parent !== handleId) continue
+    for (const side of manager.sidesOf(handleId)) {
       manager.stop(side)
       disposeBrowser(side)
     }
@@ -1621,6 +1622,9 @@ if (!gotSingleInstanceLock) {
     // Native menus, dialogs and every webContents' prefers-color-scheme follow Clui's theme, not the OS's.
     nativeTheme.themeSource = getSettingsSync().theme
     registerIpc()
+    // The renderer's clock stops while the Mac sleeps, so main says when it did.
+    powerMonitor.on('suspend', () => fact({ type: 'suspend' }))
+    powerMonitor.on('resume', () => fact({ type: 'resume' }))
     buildMenu()
     createWindow()
 

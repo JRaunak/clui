@@ -557,8 +557,7 @@ equal((await call({ path: path(b1.url), token: b1.token, body: list })).status, 
   const p1 = b.request('h1', { op: 'state' })
   const c1 = cmds[0]
   ok(/^[0-9a-f]{32}$/.test(c1.reqId) && c1.handleId === 'h1' && c1.generation === 0 && c1.op === 'state' && c1.expiresAt > Date.now(), 'bridge: the command carries a 16-byte reqId, handle, generation and expiry')
-  b.reply(c1.reqId, { n: 1 })
-  b.reply(c1.reqId, { n: 2 })
+  ok(b.reply(c1.reqId, { n: 1 })?.handleId === 'h1' && b.reply(c1.reqId, { n: 2 }) === null, 'bridge: a reply names the handle it settled, and only once')
   equal(JSON.stringify(await p1), JSON.stringify({ ok: true, value: { n: 1 } }), 'bridge: the first reply settles, a second is dropped')
   const p2 = b.request('h1', { op: 'state' })
   const late = cmds[1].reqId

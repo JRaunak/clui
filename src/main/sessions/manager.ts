@@ -9,8 +9,10 @@ import type { AttentionOutcome, DispatchResult, McpSignInResult, ModeChangeResul
 import type { FileChangeSummary } from '../../shared/changes'
 import { ChangeLedger, type PublishFn, type SegmentView } from '../surfaces/ledger'
 import { readTasks } from './tasks'
+import { fact } from '../stream'
 
-export type EventSink = (handleId: string, event: DomainEvent) => void
+/** Stamps `event` where it sends it, so the stamp keeps the order of what main sends. */
+export type EventSink = (handleId: string, event: DomainEvent, generation: number) => void
 
 /** Re-read the task list this long after task-mutating activity settles. Trailing
  *  debounce collapses a burst of tool events into one disk read; the terminal
@@ -40,6 +42,8 @@ export class SessionManager {
 
   private readonly ledger: ChangeLedger
   private readonly cwds = new Map<string, string>()
+  /** Side handle to its parent's. */
+  private readonly parents = new Map<string, string>()
 
   private readonly sink: EventSink
 
@@ -48,7 +52,8 @@ export class SessionManager {
     this.ledger = new ChangeLedger(publishChanges)
   }
 
-  start(handleId: string, opts: ClaudeSessionOptions): void {
+  /** `parent`: the main handle a side was forked from. */
+  start(handleId: string, opts: ClaudeSessionOptions, parent?: string): void {
     const session = new ClaudeSession(opts)
     this.cwds.set(handleId, opts.cwd)
     // A resume keeps its id, so its ledger key is known now. A fork or a new session goes by its
@@ -59,15 +64,43 @@ export class SessionManager {
     session.on('wire', (raw) => this.ledger.wire(handleId, raw))
     session.on('event', (e) => {
       if (e.type === 'session-init' && e.sessionId) this.ledger.rekey(handleId, e.sessionId)
-      this.sink(handleId, e)
+      this.sink(handleId, e, session.getGeneration())
       if (mutatesTasks(e.type)) this.scheduleTaskRead(handleId, session)
     })
+    session.on('fact', (f) => fact({ ...f, handle: handleId, generation: session.getGeneration() }))
     session.on('exit', () => {
-      this.sessions.delete(handleId)
-      this.cleanupHandle(handleId)
+      this.leaveParent(handleId)
+      this.close(handleId, session)
     })
     this.sessions.set(handleId, session)
+    // A spawn can fail synchronously, and the side's exit must come after its membership.
+    if (parent) {
+      this.parents.set(handleId, parent)
+      fact({ type: 'side-added', parent, side: handleId })
+    }
     session.start()
+  }
+
+  /** An explicit stop emits no exit, so stop, stopAll and the exit listener all end here. */
+  private close(handleId: string, s: ClaudeSession): void {
+    this.sessions.delete(handleId)
+    fact({ type: 'handle-closed', handle: handleId, generation: s.getGeneration() })
+    this.cleanupHandle(handleId)
+  }
+
+  /** At the stop request, since the renderer drops a side without waiting for its exit, or else at the exit. */
+  private leaveParent(handleId: string): void {
+    const parent = this.parents.get(handleId)
+    if (parent) fact({ type: 'side-removed', parent, side: handleId })
+  }
+
+  sidesOf(parent: string): string[] {
+    return [...this.parents].flatMap(([side, p]) => (p === parent ? [side] : []))
+  }
+
+  /** The handle's live process generation, or 0 when it has none. */
+  generationOf(handleId: string): number {
+    return this.sessions.get(handleId)?.getGeneration() ?? 0
   }
 
   /** Drop all per-handle bookkeeping. Called from BOTH natural exit and explicit stop
@@ -80,6 +113,7 @@ export class SessionManager {
     this.lastTaskSnapshot.delete(handleId)
     this.taskReadSeq.delete(handleId)
     this.cwds.delete(handleId)
+    this.parents.delete(handleId)
     this.ledger.detach(handleId)
   }
 
@@ -118,7 +152,7 @@ export class SessionManager {
             const snapshot = JSON.stringify(tasks)
             if (snapshot === this.lastTaskSnapshot.get(handleId)) return
             this.lastTaskSnapshot.set(handleId, snapshot)
-            this.sink(handleId, { type: 'task-list', tasks })
+            this.sink(handleId, { type: 'task-list', tasks }, session.getGeneration())
           })
           .catch(() => {}) // a transient unreadable task file must not reject unhandled
       }, TASK_READ_DEBOUNCE_MS)
@@ -137,8 +171,16 @@ export class SessionManager {
     this.sessions.get(handleId)?.interrupt()
   }
 
-  stopTask(handleId: string, taskId: string): Promise<boolean> {
-    return this.sessions.get(handleId)?.stopTask(taskId) ?? Promise.resolve(false)
+  /** The intent is stamped here, never by the renderer, and revoked when the stop fails in the same process. */
+  async stopTask(handleId: string, taskId: string): Promise<boolean> {
+    const s = this.sessions.get(handleId)
+    if (!s) return false
+    const generation = s.getGeneration()
+    fact({ type: 'stop-intent', handle: handleId, generation, taskId })
+    const stopped = await s.stopTask(taskId)
+    // A respawn or close since then took the intent with its process.
+    if (!stopped && this.sessions.get(handleId) === s && s.getGeneration() === generation) fact({ type: 'stop-revoked', handle: handleId, generation, taskId })
+    return stopped
   }
 
   backgroundTask(handleId: string, toolUseId: string): Promise<boolean> {
@@ -200,28 +242,28 @@ export class SessionManager {
     const answer = verdict.behavior === 'allow'
       ? { behavior: 'allow' as const, updatedInput: verdict.updatedInput }
       : { behavior: 'deny' as const, message: verdict.message }
-    return { requestId, outcome: this.sessions.get(handleId)?.respondPermission(requestId, answer) ?? 'gone' }
+    return this.answered(handleId, { requestId, outcome: this.sessions.get(handleId)?.respondPermission(requestId, answer) ?? 'gone' })
   }
 
   respondElicitation(handleId: string, requestId: string, response: ElicitationResponse): AttentionOutcome {
-    return { requestId, outcome: this.sessions.get(handleId)?.respondElicitation(requestId, response) ?? 'gone' }
+    return this.answered(handleId, { requestId, outcome: this.sessions.get(handleId)?.respondElicitation(requestId, response) ?? 'gone' })
+  }
+
+  private answered(handleId: string, o: AttentionOutcome): AttentionOutcome {
+    fact({ type: 'attention-outcome', handle: handleId, generation: this.generationOf(handleId), ...o })
+    return o
   }
 
   stop(handleId: string): void {
     const s = this.sessions.get(handleId)
-    if (s) {
-      s.stop()
-      this.sessions.delete(handleId)
-      this.cleanupHandle(handleId)
-    }
+    if (!s) return
+    this.leaveParent(handleId)
+    s.stop()
+    this.close(handleId, s)
   }
 
   /** Kill everything (called on app quit / window close). */
   stopAll(): void {
-    for (const handleId of [...this.sessions.keys()]) {
-      this.sessions.get(handleId)?.stop()
-      this.cleanupHandle(handleId)
-    }
-    this.sessions.clear()
+    for (const handleId of [...this.sessions.keys()]) this.stop(handleId)
   }
 }

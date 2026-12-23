@@ -25,6 +25,7 @@ import { hideCursor, injectCursor, restCursor } from './cursor'
 import { approve, decideLocalNet, forgetLocalNet, isApproved, isApprovedCached, listSites, localNetCached } from './sites'
 import { IpcChannels, type AttentionOutcome, type CluiApi } from '../../shared/ipc'
 import { saveLogin } from './vault'
+import { fact, stamp } from '../stream'
 import { NativeViewSlot, stillOf } from '../surfaces/native-slot'
 
 type LoginVerdict = Parameters<CluiApi['browserLoginVerdict']>[2]
@@ -154,10 +155,13 @@ export class BrowserManager {
 
   private readonly window: () => BrowserWindow | null
   private readonly background: () => string
+  /** The handle's process generation. Asks outlive the process, so each event takes the one live when it's sent. */
+  private readonly generation: (handleId: string) => number
 
-  constructor(window: () => BrowserWindow | null, background: () => string) {
+  constructor(window: () => BrowserWindow | null, background: () => string, generation: (handleId: string) => number) {
     this.window = window
     this.background = background
+    this.generation = generation
     const ses = session.fromPartition(PARTITION)
     ses.setPermissionRequestHandler((wc, perm, cb, d) =>
       cb(LOCAL_NET_PERMS.has(perm) ? this.localNet(wc, d.isMainFrame, d.requestingUrl) : perm === 'clipboard-sanitized-write' || perm === 'fullscreen')
@@ -171,11 +175,13 @@ export class BrowserManager {
   }
 
   private emit(handleId: string, e: BrowserEvent): void {
+    const generation = this.generation(handleId)
+    const seq = stamp({ source: 'browser', handleId, generation, event: e })
     try {
       const win = this.window()
       if (!win || win.isDestroyed()) return
       const wc = win.webContents
-      if (!wc.isDestroyed()) wc.send(IpcChannels.browserEvent, handleId, e)
+      if (!wc.isDestroyed()) wc.send(IpcChannels.browserEvent, handleId, e, seq, generation)
     } catch {
       /* window torn down mid-send */
     }
@@ -677,7 +683,7 @@ export class BrowserManager {
 
   async siteVerdict(handleId: string, requestId: string, allow: boolean): Promise<AttentionOutcome> {
     const a = this.findAsk(handleId, requestId)
-    if (!a || a.taken) return { requestId, outcome: 'gone' }
+    if (!a || a.taken) return this.answered(handleId, requestId, 'gone')
     a.taken = true
     // Applied now, not by the waiting tool call, so an answer that lands after the call gave up still counts.
     if (allow) {
@@ -685,12 +691,17 @@ export class BrowserManager {
         await approve(a.site)
       } catch {
         a.taken = false
-        return { requestId, outcome: 'failed' }
+        return this.answered(handleId, requestId, 'failed')
       }
     } else this.entries.get(handleId)?.deniedSites.add(a.site)
     this.asks.delete(a.key)
     a.resolve(allow)
-    return { requestId, outcome: 'accepted' }
+    return this.answered(handleId, requestId, 'accepted')
+  }
+
+  private answered(handleId: string, requestId: string, outcome: AttentionOutcome['outcome']): AttentionOutcome {
+    fact({ type: 'attention-outcome', handle: handleId, generation: this.generation(handleId), requestId, outcome })
+    return { requestId, outcome }
   }
 
   /** Ask the user which login to fill, or to save one. Resolves to WAITING past the tool-call budget. */
@@ -719,7 +730,7 @@ export class BrowserManager {
 
   async loginVerdict(handleId: string, requestId: string, verdict: LoginVerdict): Promise<AttentionOutcome> {
     const a = this.findAsk(handleId, requestId) as Ask<LoginOutcome> | undefined
-    if (!a || a.taken) return { requestId, outcome: 'gone' }
+    if (!a || a.taken) return this.answered(handleId, requestId, 'gone')
     a.taken = true
     if (verdict.action === 'save') {
       try {
@@ -731,16 +742,16 @@ export class BrowserManager {
         a.promise = new Promise((r) => (a.resolve = r))
         a.taken = false
         fail({ action: 'failed' })
-        return { requestId, outcome: 'failed' }
+        return this.answered(handleId, requestId, 'failed')
       }
-      return { requestId, outcome: 'accepted' }
+      return this.answered(handleId, requestId, 'accepted')
     }
     if (verdict.action === 'self') {
       const t = this.find(handleId, a.tab)?.[1]
       if (t) this.setDrive(handleId, t, 'user')
     }
     a.resolve(verdict)
-    return { requestId, outcome: 'accepted' }
+    return this.answered(handleId, requestId, 'accepted')
   }
 
   // --- local network access ---

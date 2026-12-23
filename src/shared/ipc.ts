@@ -197,6 +197,10 @@ export type AttentionOutcome = { requestId: string; outcome: 'accepted' | 'faile
 export interface TaggedEvent {
   handleId: string
   event: DomainEvent
+  /** Main's one sequence, shared with browser events and host facts. */
+  seq: number
+  /** The handle's process generation; a respawn bumps it. */
+  generation: number
 }
 
 /** The CLI's `account.apiProvider` from its initialize response (CLI 2.1.319). */
@@ -570,7 +574,8 @@ export interface CluiApi {
   browserClearData: (what: ClearBrowsingData) => Promise<void>
   /** What the native menu's pane and browser items act on, pushed whenever it changes. */
   menuState: (state: MenuState) => void
-  onBrowserEvent: (cb: (handleId: string, e: BrowserEvent) => void) => () => void
+  /** `seq` and `generation` as on `TaggedEvent`. */
+  onBrowserEvent: (cb: (handleId: string, e: BrowserEvent, seq: number, generation: number) => void) => () => void
   /** A Preview of `path` for the pane tab `tabId`, replacing that tab's earlier view. Loads at once unless
    *  `changedSince`. The view is hidden until htmlSetVisible. */
   htmlOpen: (handleId: string, tabId: string, path: string, start?: PageStart) => Promise<HtmlOpenResult>
