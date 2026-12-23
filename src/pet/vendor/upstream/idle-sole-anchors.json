@@ -1,0 +1,569 @@
+{
+  "schemaVersion": 1,
+  "status": "visually-reviewed",
+  "coordinateSpace": "512x512 logical stage; source cell centered without scaling",
+  "groundDefinition": "Lower pixel boundary after the last alpha>=128 sole row inside either of two manually reviewed foot ROIs. Y is a pixel boundary, not a pixel center.",
+  "referenceSelection": "qa/roster-audit-pets56-v1/selected-packages.json",
+  "evidence": "qa/roster-repairs-pets57-v1/anchoring/idle-sole-review.png",
+  "evidenceSha256": "90288ec36255eafa0d075617ed3a7c141748945bceff612ac7e1ee1eba18b279",
+  "avatars": {
+    "clud": {
+      "groundY": 374,
+      "soleBoundaryPoints": [
+        [
+          227.0,
+          374
+        ],
+        [
+          285.5,
+          374
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "be3ece220518ea2f0ae6911bd4ab493601901806368e6e632c1afa02664f5a24",
+      "runtimeIdleRgbaSha256": "f74fb641936bd29026a35f4e72d7b95e5fc116c52db948636fd1f71e17d8ba32",
+      "masterIdleRgbaSha256": "534bd868b520869e857de77ba4f02841560efad45c6b0550564e5d943b24be91",
+      "runtimeIdleStripSha256": "2adf7de748a57e49d6b7789ac18bb3ba4f48232bf6608f3335936d2dff012c0e",
+      "runtimeManifestSha256": "ae014e731f79cd5931f7024911d0c1745e2f48146b6051fbb69386f86b6efc96",
+      "manuallyReviewedFootRois": [
+        [
+          205,
+          345,
+          250,
+          380
+        ],
+        [
+          260,
+          345,
+          312,
+          380
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "claudia": {
+      "groundY": 371,
+      "soleBoundaryPoints": [
+        [
+          225.5,
+          371
+        ],
+        [
+          283.5,
+          371
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "dbe799c000001d783cfcc86763ac45f148145930cdbaf4207e9ffcdefd2696ab",
+      "runtimeIdleRgbaSha256": "548fbd4ee0441db5de2794f1d13c23df553a23f9d7e56b17d406a2747c923f77",
+      "masterIdleRgbaSha256": "47710b45c3123478e1eaf48ce71db49623b7a8e0e414fed136ea4f864f610cd2",
+      "runtimeIdleStripSha256": "d5b143d1f8e499fc200b16d79238e3850b8bdf582c8e31cc556934e544723543",
+      "runtimeManifestSha256": "175b8ef89373b9014af848658aa2d06dd8b12f5e7ae1363d929a5c812c3b93c3",
+      "manuallyReviewedFootRois": [
+        [
+          210,
+          344,
+          250,
+          378
+        ],
+        [
+          262,
+          344,
+          302,
+          378
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "cleo": {
+      "groundY": 364,
+      "soleBoundaryPoints": [
+        [
+          231.0,
+          364
+        ],
+        [
+          280.0,
+          364
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "8abde01284b57af1a70dbba9bb8c64a70a6a0ac90b0c115225806c1755cfe1e7",
+      "runtimeIdleRgbaSha256": "19da8e855478ca774d35e8af5b68cfed90de14fd0061735fda348fc7e991e240",
+      "masterIdleRgbaSha256": "99291b1e1c54c5c17a9b1980fd1305d94103057c50887d0226500498269f6e8b",
+      "runtimeIdleStripSha256": "57f54aa159f78b3dca4ad560d66ad1421c6003563069e085e36772111d52a331",
+      "runtimeManifestSha256": "1a3387210ae07272f8f6ede113cc33cf843d60b79303fe749f9a910c73afa6c7",
+      "manuallyReviewedFootRois": [
+        [
+          215,
+          338,
+          252,
+          376
+        ],
+        [
+          263,
+          338,
+          302,
+          376
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "cinder": {
+      "groundY": 365,
+      "soleBoundaryPoints": [
+        [
+          232.0,
+          365
+        ],
+        [
+          281.5,
+          365
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "62bec8c09dcb32501982de3392d9ff3fdc3b19ffbad03c7d0a49389fbd94160a",
+      "runtimeIdleRgbaSha256": "6a1d69e93729fcb82f72b9a426d6595f915c539d658b5e586bd18e76b6c89a59",
+      "masterIdleRgbaSha256": "50fcdc0245a3d5483b52228a00f90e00b4d850eccc1307f007e9ceaccda672c1",
+      "runtimeIdleStripSha256": "fab9a08e4f8283dcd47bf4a0f43102885fec364b478fa05dba42723acd52eb7a",
+      "runtimeManifestSha256": "1e50794130008b2fda6008d05a8e082c6ccfe3c0f773625ce80a9c658cf54012",
+      "manuallyReviewedFootRois": [
+        [
+          217,
+          337,
+          253,
+          375
+        ],
+        [
+          261,
+          337,
+          300,
+          375
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "axolot": {
+      "groundY": 356,
+      "soleBoundaryPoints": [
+        [
+          225.0,
+          356
+        ],
+        [
+          284.0,
+          356
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "ccce016c7df8c9fec1be0fe8725e437d8465923aa48aef2f0f11cddcc0c0a871",
+      "runtimeIdleRgbaSha256": "fea8c167a96ff17e710c4b9a20ae4963c01ab1f7f0ba344505b5fd55e6014f2c",
+      "masterIdleRgbaSha256": "4bea0d197324cb998e713fdc77f2527a181db827b17c44ad315f8c3ea35ac27d",
+      "runtimeIdleStripSha256": "bf5a3fb0ed95920d784667ef08fdd26e70274ebc3691486a47fb223c6d09e5f5",
+      "runtimeManifestSha256": "e56352f82e8d15802f2c11cf31cf31dc5669ea12422ba8f8d2b540c6df867aa4",
+      "manuallyReviewedFootRois": [
+        [
+          210,
+          335,
+          251,
+          370
+        ],
+        [
+          258,
+          335,
+          301,
+          370
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "kleaf": {
+      "groundY": 361,
+      "soleBoundaryPoints": [
+        [
+          228.0,
+          361
+        ],
+        [
+          283.0,
+          361
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        256,
+        256
+      ],
+      "stageOffset": [
+        128,
+        128
+      ],
+      "idleAlphaSha256": "987dd92bfc3625a4c48605f1caab60d8e16b3f1547d1cd7690bca834af1ecf08",
+      "runtimeIdleRgbaSha256": "71b806fac74a34d432400ba44e622f0da142888a967534bf2c0625f9b786c233",
+      "masterIdleRgbaSha256": "3afc10998f414dbcd4755970c99ea381de29d63a8bd35f5157df7985e1af6bba",
+      "runtimeIdleStripSha256": "7f7783ff700dde2d2f5155fa866cf15389450d334b5660594d82a4d334e0bb3d",
+      "runtimeManifestSha256": "09649a0e7741be7e02844be28793bf2b1518e98d4e8befe83edfa77f3b1fb53a",
+      "manuallyReviewedFootRois": [
+        [
+          214,
+          337,
+          254,
+          372
+        ],
+        [
+          260,
+          337,
+          302,
+          372
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "flamevine": {
+      "groundY": 372,
+      "soleBoundaryPoints": [
+        [
+          234.0,
+          372
+        ],
+        [
+          276.0,
+          372
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "b89fbbff05414bd0c843a15dd47b1534800a1c7307a4299bc1dfec29ab8515d8",
+      "runtimeIdleRgbaSha256": "9f56d98cd097fcdd11643e3f494d3293631701fbca041bebe57182828143230a",
+      "masterIdleRgbaSha256": "42052ef8ebd291f8113f8593faa867e23afe03b7cb21e064d66433adc69d55bd",
+      "runtimeIdleStripSha256": "307c904283792b0834c79192173e916ed3435c73b628c76866ce9be141ba5bda",
+      "runtimeManifestSha256": "d77bb35ad8ee547797adcc06ae54c039d283c597d3bfc01971a3f335cdda0b28",
+      "manuallyReviewedFootRois": [
+        [
+          222,
+          346,
+          253,
+          380
+        ],
+        [
+          262,
+          346,
+          290,
+          380
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "echo": {
+      "groundY": 372,
+      "soleBoundaryPoints": [
+        [
+          227.0,
+          372
+        ],
+        [
+          287.0,
+          372
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "b9786061fb18db38149bb54dbedeaf515d6760f8b796351d33956d23efd0780a",
+      "runtimeIdleRgbaSha256": "3af11616d023a1ee351fd4df6c202527507928ed73e24f71470771da2887366f",
+      "masterIdleRgbaSha256": "e8ea68f82bd2016854f482f04369092c2e77d7e5a525b8471d00798bb3254320",
+      "runtimeIdleStripSha256": "277ad520a6f89dc622051682b7f936ec4fdab089e0865ffafd0c63651f7548d0",
+      "runtimeManifestSha256": "bf3e41acee7d887dba919d82293b13edbc9616a27800d00ee2b719dd4fe1a1ec",
+      "manuallyReviewedFootRois": [
+        [
+          207,
+          345,
+          250,
+          380
+        ],
+        [
+          265,
+          345,
+          310,
+          380
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "dino": {
+      "groundY": 372,
+      "soleBoundaryPoints": [
+        [
+          227.0,
+          372
+        ],
+        [
+          285.5,
+          372
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "dcf468a5b307578b0153a73f7e2d22258a0fa76014de4a2296c421a316995d3d",
+      "runtimeIdleRgbaSha256": "ac20764f66b7302ee67170b8b605b96404676c58dc02e3ea4b42fe2df53455fe",
+      "masterIdleRgbaSha256": "0d92b06315ba5d4e16e48bcb0f568100400e2a97cbe9d9dbb784cf71017a611d",
+      "runtimeIdleStripSha256": "92ec75a0be5b82a47f85a7928773f10fdebfd03f1950b1827cde9f553a03a564",
+      "runtimeManifestSha256": "5ffdd475355bb109e02cf8ead4a1eeca389f7897524f4f7fb5cc8fdced8f77fb",
+      "manuallyReviewedFootRois": [
+        [
+          210,
+          345,
+          250,
+          380
+        ],
+        [
+          263,
+          345,
+          304,
+          380
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "labubu": {
+      "groundY": 372,
+      "soleBoundaryPoints": [
+        [
+          230.0,
+          372
+        ],
+        [
+          282.5,
+          372
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "ab5f8d1f36208da968b8c29e9667d6139245f14e8d3830e28d615ae37f0d1639",
+      "runtimeIdleRgbaSha256": "2c5b864049afed577f9698f8a29b246872928494451554dcae69fa24561db0cb",
+      "masterIdleRgbaSha256": "f0545d9faa04c4800c57df2d00549663ee543c3600c796290316b6827f4ff041",
+      "runtimeIdleStripSha256": "94c737ad74d6d5be193fed19768f2a0299688d7016113b4e0f44be28e84e483c",
+      "runtimeManifestSha256": "dc4e6f94a7cbd635d8f51ff989246f196dfd0799e5c9c126776a68601f3e6c4c",
+      "manuallyReviewedFootRois": [
+        [
+          215,
+          348,
+          253,
+          380
+        ],
+        [
+          261,
+          348,
+          301,
+          380
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "detective-conan": {
+      "groundY": 364,
+      "soleBoundaryPoints": [
+        [
+          238.5,
+          364
+        ],
+        [
+          277.0,
+          364
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        256,
+        256
+      ],
+      "stageOffset": [
+        128,
+        128
+      ],
+      "idleAlphaSha256": "9dab775380b65cf5a52ab4c1d3233d4d36ab7d9f599e67a31d84294fa9b653d0",
+      "runtimeIdleRgbaSha256": "c1c237b750a569a36f3be1134819637331e1be47c12b5da32ea3043edc7ee150",
+      "masterIdleRgbaSha256": "5871771007dd845ece933b93c26309b0ba123804e70a9deee8bac0b3e907a8bc",
+      "runtimeIdleStripSha256": "b2afbfeb5a4bef67d3f9f6b39ca80ced1574c45645999bb7df7995d8dbbca61d",
+      "runtimeManifestSha256": "30946cd690f08aad4242b08b8597651f7d1f2d4e852989ed89c5faa92a253a35",
+      "manuallyReviewedFootRois": [
+        [
+          235,
+          340,
+          254,
+          372
+        ],
+        [
+          262,
+          340,
+          284,
+          372
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    },
+    "t-800": {
+      "groundY": 371,
+      "soleBoundaryPoints": [
+        [
+          230.0,
+          371
+        ],
+        [
+          283.0,
+          371
+        ]
+      ],
+      "frame": {
+        "source": "idle",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "stageOffset": [
+        0,
+        0
+      ],
+      "idleAlphaSha256": "7a78c7cbd14b82c61246ebe805714d30287a8491edb2387b1eed010c03a5d448",
+      "runtimeIdleRgbaSha256": "02cbb296db7936a5b7900a9d220c81eb1266c84882f5d2564f8c7d50f9dce98d",
+      "masterIdleRgbaSha256": "2b61562bd55206151367aa944766ac550ccac1df378c93d591ad211729114881",
+      "runtimeIdleStripSha256": "f788d6c5ef284ecf63b20a8525e1f101aee323701e9b0f10abec6fdaf80b3946",
+      "runtimeManifestSha256": "2781ed193d1e7e645f4926cf1bc2d8019de7b720144c25886b02e6634c69b0f6",
+      "manuallyReviewedFootRois": [
+        [
+          221,
+          344,
+          253,
+          380
+        ],
+        [
+          262,
+          344,
+          295,
+          380
+        ]
+      ],
+      "alphaThreshold": 128,
+      "visuallyVerified": true
+    }
+  },
+  "scope": "One bare-idle whole-stage floor origin per avatar. Never recenter/rescale frames. Spawn-token scene hotspot uses its own placement rule; do not apply both offsets.",
+  "limits": [
+    "This is a verified bare-idle floor reference, not a claim that all action poses have their soles at groundY.",
+    "Pickup, hops, seating, skating, arrivals and departures retain their registered intentional vertical motion.",
+    "Final registry must validate the idle alpha/sourceCell before reusing these anchor measurements; changed idle geometry requires fresh review."
+  ]
+}

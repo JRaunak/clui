@@ -16,9 +16,11 @@
     "start": "electron-vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "node --import ./test/support/register.mjs test/run.mjs",
-    "verify": "npm run typecheck && npm test && npm run build",
-    "package": "node scripts/pets-assets.mjs --required && electron-vite build && electron-builder --dir",
-    "dist": "node scripts/pets-assets.mjs --required && electron-vite build && electron-builder"
+    "test:pets": "node test/pets/run.mjs",
+    "test:pets:assets": "node test/pets/run.mjs --assets",
+    "verify": "npm run typecheck && npm test && npm run test:pets && npm run build",
+    "package": "node scripts/pets-assets.mjs --required && npm run test:pets:assets && electron-vite build && electron-builder --dir",
+    "dist": "node scripts/pets-assets.mjs --required && npm run test:pets:assets && electron-vite build && electron-builder"
   },
   "dependencies": {
     "diff": "^9.0.0",

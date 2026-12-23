@@ -1,0 +1,76 @@
+{
+  "registry": "pets-v1",
+  "provenance": "Pets60 delivery re-cut as registry pets-v1 on 2026-12-23; upstream CluiPets authoring checkout, archived as cluipets-source-2026-12-23.tgz sha256 09410192245b0e767182563e350936a33adb7748c3268b615b0d48762ec1049f",
+  "files": {
+    "src/pet/vendor/upstream/activity-adapter-v1.mjs": {
+      "from": "bundle",
+      "path": "integration/activity-adapter-v1.mjs",
+      "sha256": "e65517f3194671398b4abeeaf9ac1cfeaf7bd212a670cd1888231bf0bdcad4e3"
+    },
+    "src/pet/vendor/upstream/transition-player-v2.mjs": {
+      "from": "bundle",
+      "path": "integration/transition-player-v2.mjs",
+      "sha256": "1b238c65c00b3ca2a9862e1b696d80261ad7f7eb5cd924a0a8dc893911c5ec83"
+    },
+    "src/pet/vendor/upstream/frame-playback.mjs": {
+      "from": "bundle",
+      "path": "integration/frame-playback.mjs",
+      "sha256": "a36b9f2f19dc4cd6cb78f7a5b9176b3b117ab49a8e835a7577125442ab694a99"
+    },
+    "src/pet/vendor/upstream/roster-renderer-v1.mjs": {
+      "from": "bundle",
+      "path": "integration/roster-renderer-v1.mjs",
+      "sha256": "670467cd328552d1c06427c8fde0ca539fac9a3de5b4767d858fffa282bfec03"
+    },
+    "src/pet/vendor/upstream/feature-routing-v1.json": {
+      "from": "bundle",
+      "path": "integration/feature-routing-v1.json",
+      "sha256": "cc3b3e730907f1edd27c47bb2b8c2a60fed5a6cc04fd3630fef0e075ea9b71c5"
+    },
+    "src/pet/vendor/upstream/reduced-motion-map.json": {
+      "from": "bundle",
+      "path": "qa/roster-repairs-pets57-v1/reduced-motion/reduced-motion-map.json",
+      "sha256": "02a0582bb97fb889773297e0801a769595b63e05d968e80ff9ba12ad123e2d2e"
+    },
+    "src/pet/vendor/upstream/idle-sole-anchors.json": {
+      "from": "bundle",
+      "path": "qa/roster-repairs-pets57-v1/anchoring/idle-sole-anchors.json",
+      "sha256": "dd4ab76ca0a0efd8916e5fad98e0fb700fe024938ea2c87e02cdd841011c9f48"
+    },
+    "test/fixtures/pets/references/runtime-roster.json": {
+      "from": "bundle",
+      "path": "references/runtime-roster.json",
+      "sha256": "334fd3290094ccd9e5eb7c4e507a8b1866cd032deff32a0644b754302c980487"
+    },
+    "test/fixtures/pets/packages/clud-runtime-q100-pets57-v2/manifest.json": {
+      "from": "bundle",
+      "path": "packages/clud-runtime-q100-pets57-v2/manifest.json",
+      "sha256": "0af1b753e3ae6a3dbad86ae7b6db9a724c2b8e41e9841a747c15ac3fbf7bdb47"
+    },
+    "test/pets/upstream/frame-playback.test.mjs": {
+      "from": "source",
+      "path": "integration/frame-playback.test.mjs",
+      "sha256": "eede9a86369cf8b9022e5625e80122740f6d2f08c4801d4ec9340594aae8307b"
+    },
+    "test/pets/upstream/roster-renderer-v1.test.mjs": {
+      "from": "source",
+      "path": "integration/roster-renderer-v1.test.mjs",
+      "sha256": "bc5976e04130280a75e6291c2591f4ad4f2f40f99d641221be05e271063f3271"
+    },
+    "test/pets/upstream/phase-configuration.test.mjs": {
+      "from": "source",
+      "path": "integration/phase-configuration.test.mjs",
+      "sha256": "8c8193d889eb0bd9cfb868901162a02528924cce48c3910ded09c9ff9b354747"
+    },
+    "test/pets/upstream/consumer-imports.test.mjs": {
+      "from": "source",
+      "path": "integration/consumer-imports.test.mjs",
+      "sha256": "84f240b64d65b9ec40003c9e3b8d0832533e8af43f6c5a5a9f5394aec22f05e3"
+    },
+    "test/fixtures/pets/packages/claudia-runtime-q100-pets57-v2/manifest.json": {
+      "from": "bundle",
+      "path": "packages/claudia-runtime-q100-pets57-v2/manifest.json",
+      "sha256": "7f44a4221c27888252b57f1709867ab2efd0a3c4807835faa85541f53dcde679"
+    }
+  }
+}

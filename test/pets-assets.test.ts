@@ -222,7 +222,7 @@ for (const [route, what, why] of [
 
 {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  for (const s of ['package', 'dist']) ok(pkg.scripts[s].startsWith('node scripts/pets-assets.mjs --required && electron-vite build'), `pets-assets: ${s} runs the required install before electron-vite build`)
+  for (const s of ['package', 'dist']) ok(pkg.scripts[s].startsWith('node scripts/pets-assets.mjs --required && npm run test:pets:assets && electron-vite build'), `pets-assets: ${s} runs the required install and the asset suites before electron-vite build`)
   for (const s of ['dev', 'build']) ok(/^node scripts\/pets-assets\.mjs && electron-vite /.test(pkg.scripts[s]), `pets-assets: ${s} runs the install in optional mode`)
   ok(pkg.build.extraResources?.some((r: { from: string }) => r.from === 'resources/pets'), 'pets-assets: electron-builder ships resources/pets as extraResources')
 }

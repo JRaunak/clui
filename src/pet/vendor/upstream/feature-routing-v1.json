@@ -1,0 +1,729 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "ede8f1af3c70df0402440b058ee87a1c1ca338f0",
+  "status": "tested-reference-adapter-not-installed-in-Clui",
+  "adapter": "integration/activity-adapter-v1.mjs",
+  "domainEvents": {
+    "session-init": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "slash-commands": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "model-efforts": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "reconnected": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "session-ready": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "message-start": {
+      "policy": "Clear retry; does not create a new user turn. Host beginTurn owns the turn ID.",
+      "classification": "state-or-cue"
+    },
+    "text-delta": {
+      "policy": "Set responding for current foreground turn; never pass text to renderer.",
+      "classification": "state-or-cue"
+    },
+    "thinking-delta": {
+      "policy": "Set thinking for current foreground turn; never pass text to renderer.",
+      "classification": "state-or-cue"
+    },
+    "thinking-tokens": {
+      "policy": "Set thinking for current foreground turn.",
+      "classification": "state-or-cue"
+    },
+    "compact-status": {
+      "policy": "Hold compaction while running; done completes; failed cancels and issues finite compaction-failed notice.",
+      "classification": "state-or-cue"
+    },
+    "compact-boundary": {
+      "policy": "Complete correlated compaction; no success inference from a boundary alone.",
+      "classification": "state-or-cue"
+    },
+    "tool-use-start": {
+      "policy": "Create operation keyed by tool ID with known fallback classification.",
+      "classification": "state-or-cue"
+    },
+    "tool-use-input-delta": {
+      "policy": "No cue; wait for parsed stop input. Never parse or forward partial argument content.",
+      "classification": "explicit-no-op"
+    },
+    "tool-use-stop": {
+      "policy": "Refine operation class from parsed metadata; Agent launch pulse then foreground wait or background launch.",
+      "classification": "state-or-cue"
+    },
+    "tool-result": {
+      "policy": "Only matching operation ends. Failure/notRun/stopped use cancel and finite labeled outcome. Attention remains independent.",
+      "classification": "state-or-cue"
+    },
+    "permission-check": {
+      "policy": "Hold checking while correlated tool ID remains checking.",
+      "classification": "state-or-cue"
+    },
+    "rate-limit": {
+      "policy": "Rejected without extraUsage issues finite rate-limit-rejected; warnings and allowed/extra usage do not falsely stop work.",
+      "classification": "state-or-cue"
+    },
+    "turn-complete": {
+      "policy": "No user-turn completion: this only ends an assistant message.",
+      "classification": "explicit-no-op"
+    },
+    "workflow-started": {
+      "policy": "Launch workflow cue plus persistent background ownership.",
+      "classification": "state-or-cue"
+    },
+    "workflow-progress": {
+      "policy": "No unique replay per progress snapshot; existing background workflow remains active.",
+      "classification": "explicit-no-op"
+    },
+    "workflow-ended": {
+      "policy": "Resolve matching workflow with success/stopped/failure disposition.",
+      "classification": "state-or-cue"
+    },
+    "agent-usage": {
+      "policy": "No extra foreground replay: parent operation/background ownership denotes continued work.",
+      "classification": "explicit-no-op"
+    },
+    "subagent-message": {
+      "policy": "No main-thread response cue; parent foreground/background ownership remains.",
+      "classification": "explicit-no-op"
+    },
+    "subagent-tool": {
+      "policy": "No main-thread tool cue; parent foreground/background ownership remains. Subagent-selected views require a separately selected scope.",
+      "classification": "explicit-no-op"
+    },
+    "subagent-tool-result": {
+      "policy": "Does not complete the parent tool or user turn.",
+      "classification": "explicit-no-op"
+    },
+    "subagent-nested": {
+      "policy": "No main-thread launch replay; nested work belongs to parent. UI already denotes nested tree.",
+      "classification": "explicit-no-op"
+    },
+    "result": {
+      "policy": "End user turn only if neither background nor peer, or answersUser; sendNowPending preserves busy. Monitor wake without run ID is candidate-attributed with uncertainty.",
+      "classification": "state-or-cue"
+    },
+    "peer-pending": {
+      "policy": "No receipt until actual peer-message.",
+      "classification": "explicit-no-op"
+    },
+    "peer-message": {
+      "policy": "Finite receive-message acknowledgment, never user-turn completion.",
+      "classification": "state-or-cue"
+    },
+    "peer-lifecycle-end": {
+      "policy": "No receipt for a withdrawn placeholder.",
+      "classification": "explicit-no-op"
+    },
+    "permission-request": {
+      "policy": "Persistent request keyed by handle/generation/request ID; question/plan/login/consent classify separately.",
+      "classification": "state-or-cue"
+    },
+    "cli-message": {
+      "policy": "Blocked prompt yields finite prompt-not-run notice; informational messages stay in existing UI.",
+      "classification": "state-or-cue"
+    },
+    "elicitation-request": {
+      "policy": "Persistent ask-question with form/URL semantic, not assumed authentication.",
+      "classification": "state-or-cue"
+    },
+    "permission-cancel": {
+      "policy": "Cancel only matching attention request.",
+      "classification": "state-or-cue"
+    },
+    "permission-mode-changed": {
+      "policy": "Finite enter-plan or exit-plan acknowledgment; mode is distinct from pending plan approval.",
+      "classification": "state-or-cue"
+    },
+    "context-usage": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "bg-task-started": {
+      "policy": "Track by task/run; monitor_ws or originating Monitor tool becomes watching; launch result is not task end.",
+      "classification": "state-or-cue"
+    },
+    "bg-task-updated": {
+      "policy": "Terminal update resolves matching background state; retains record to deduplicate notification.",
+      "classification": "state-or-cue"
+    },
+    "bg-task-notification": {
+      "policy": "Terminal notification validates run ID and resolves once; Monitor killed without user-stop proof means ended.",
+      "classification": "state-or-cue"
+    },
+    "bg-tasks-changed": {
+      "policy": "Missing tracked running task becomes ended-unknown, never automatically success.",
+      "classification": "state-or-cue"
+    },
+    "task-list": {
+      "policy": "A changed ID/status snapshot emits checklist cue; identical snapshots do not replay.",
+      "classification": "state-or-cue"
+    },
+    "error": {
+      "policy": "Error-severity finite labeled failure; info severity does not imply failed operation.",
+      "classification": "state-or-cue"
+    },
+    "api-retry": {
+      "policy": "Retry remains until actual progress/result, not a timer pretending retry succeeded.",
+      "classification": "state-or-cue"
+    },
+    "process-exit": {
+      "policy": "End operations, permission checking, requests and background state; code0 normal end, null unknown, nonzero failed.",
+      "classification": "state-or-cue"
+    },
+    "mod-status": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "mod-toast": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "mod-log": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    },
+    "mod-status-reset": {
+      "policy": "Existing session/UI metadata only; no new pet action is inferred. Host owns session registration/reconnect generation.",
+      "classification": "explicit-no-op"
+    }
+  },
+  "actions": {
+    "idle": [
+      {
+        "feature": "Rest/activity",
+        "ownerRule": "Reasoning and visible response remain distinct; an assistant message end is not necessarily the user turn end.",
+        "signals": "thinking-delta, thinking-tokens, text-delta, selected-session busy"
+      },
+      {
+        "feature": "Accessibility/visibility",
+        "ownerRule": "Reuse meaningful still pose for quiet mode; suspend timers while hidden. Existing UI motion support is not pet implementation.",
+        "signals": "prefers-reduced-motion, minimize/close/restore"
+      }
+    ],
+    "thinking": [
+      {
+        "feature": "Rest/activity",
+        "ownerRule": "Reasoning and visible response remain distinct; an assistant message end is not necessarily the user turn end.",
+        "signals": "thinking-delta, thinking-tokens, text-delta, selected-session busy"
+      },
+      {
+        "feature": "Concurrent sessions/side chats",
+        "ownerRule": "Choose scope/priority. Background/peer results cannot end user turn; send-now/queued work cannot be called complete early.",
+        "signals": "Tagged handleId, SliceScope, sidePending, result origin"
+      }
+    ],
+    "responding": [
+      {
+        "feature": "Rest/activity",
+        "ownerRule": "Reasoning and visible response remain distinct; an assistant message end is not necessarily the user turn end.",
+        "signals": "thinking-delta, thinking-tokens, text-delta, selected-session busy"
+      },
+      {
+        "feature": "Concurrent sessions/side chats",
+        "ownerRule": "Choose scope/priority. Background/peer results cannot end user turn; send-now/queued work cannot be called complete early.",
+        "signals": "Tagged handleId, SliceScope, sidePending, result origin"
+      }
+    ],
+    "sleep": [
+      {
+        "feature": "Ambient behavior",
+        "ownerRule": "No CLI owner is required. Sleep must not hide pending attention.",
+        "signals": "Pet host idle/show policy"
+      }
+    ],
+    "greeting": [
+      {
+        "feature": "Ambient behavior",
+        "ownerRule": "No CLI owner is required. Sleep must not hide pending attention.",
+        "signals": "Pet host idle/show policy"
+      }
+    ],
+    "stretch": [
+      {
+        "feature": "Ambient behavior",
+        "ownerRule": "No CLI owner is required. Sleep must not hide pending attention.",
+        "signals": "Pet host idle/show policy"
+      }
+    ],
+    "read-book": [
+      {
+        "feature": "Reading/research",
+        "ownerRule": "Choose metaphor from normalized tool metadata. WebFetch research differs from interactive browsing. There is no required one-to-one book/scroll/document distinction in Clui.",
+        "signals": "Read, WebFetch, change_read"
+      }
+    ],
+    "read-document": [
+      {
+        "feature": "Reading/research",
+        "ownerRule": "Choose metaphor from normalized tool metadata. WebFetch research differs from interactive browsing. There is no required one-to-one book/scroll/document distinction in Clui.",
+        "signals": "Read, WebFetch, change_read"
+      }
+    ],
+    "read-scroll": [
+      {
+        "feature": "Reading/research",
+        "ownerRule": "Choose metaphor from normalized tool metadata. WebFetch research differs from interactive browsing. There is no required one-to-one book/scroll/document distinction in Clui.",
+        "signals": "Read, WebFetch, change_read"
+      }
+    ],
+    "write-edit": [
+      {
+        "feature": "Editing",
+        "ownerRule": "Failed/stopped calls must not celebrate changes.",
+        "signals": "Write, Edit, NotebookEdit -> tool-result"
+      }
+    ],
+    "bash": [
+      {
+        "feature": "Shell",
+        "ownerRule": "Foreground holds until result/background transition. Launch result is not background task completion.",
+        "signals": "Bash, local_bash backgrounding"
+      }
+    ],
+    "browser": [
+      {
+        "feature": "Browser",
+        "ownerRule": "Covers navigate, snapshot, screenshot, click/type/scroll/press/hover/back, login fill, console/network/body/cookies/storage and tabs. Open tabs or human browsing alone are not agent activity.",
+        "signals": "mcp__clui-browser__ tools plus BrowserEvent"
+      }
+    ],
+    "file-search": [
+      {
+        "feature": "Search",
+        "ownerRule": "Separate path discovery from content lookup; unknown tools need fallback.",
+        "signals": "Glob, Grep, WebSearch"
+      }
+    ],
+    "content-search": [
+      {
+        "feature": "Search",
+        "ownerRule": "Separate path discovery from content lookup; unknown tools need fallback.",
+        "signals": "Glob, Grep, WebSearch"
+      }
+    ],
+    "compaction": [
+      {
+        "feature": "Compaction",
+        "ownerRule": "Failure follows failure disposition, not successful release acknowledgement.",
+        "signals": "compact-status running/done/failed, compact-boundary"
+      }
+    ],
+    "tool-search": [
+      {
+        "feature": "Tool discovery",
+        "ownerRule": "Keep tool discovery distinct from file/content search.",
+        "signals": "ToolSearch -> result"
+      }
+    ],
+    "skill": [
+      {
+        "feature": "Skills",
+        "ownerRule": "One-shot acknowledgement can hand off to actual downstream work.",
+        "signals": "Skill invocation"
+      }
+    ],
+    "mcp": [
+      {
+        "feature": "Integrations/unknown tools",
+        "ownerRule": "Browser/surface special cases precede generic MCP. Fallback must still denote ongoing operation.",
+        "signals": "mcp__server__tool or unknown tool lifecycle"
+      }
+    ],
+    "generic-tool": [
+      {
+        "feature": "Integrations/unknown tools",
+        "ownerRule": "Browser/surface special cases precede generic MCP. Fallback must still denote ongoing operation.",
+        "signals": "mcp__server__tool or unknown tool lifecycle"
+      }
+    ],
+    "schedule": [
+      {
+        "feature": "Scheduling",
+        "ownerRule": "Scheduling acknowledgement is not execution of scheduled work or proof of successful creation.",
+        "signals": "CronCreate/Delete/List, ScheduleWakeup"
+      }
+    ],
+    "worktree": [
+      {
+        "feature": "Worktrees",
+        "ownerRule": "Reuse is valid; cue cannot claim success before result.",
+        "signals": "EnterWorktree/ExitWorktree"
+      }
+    ],
+    "enter-plan": [
+      {
+        "feature": "Plan mode",
+        "ownerRule": "Plan-ready approval remains until request resolves; actual mode transition is separate.",
+        "signals": "EnterPlanMode/ExitPlanMode, permission-mode-changed, PlanGate"
+      }
+    ],
+    "exit-plan": [
+      {
+        "feature": "Plan mode",
+        "ownerRule": "Plan-ready approval remains until request resolves; actual mode transition is separate.",
+        "signals": "EnterPlanMode/ExitPlanMode, permission-mode-changed, PlanGate"
+      }
+    ],
+    "exit-plan-approval": [
+      {
+        "feature": "Plan mode",
+        "ownerRule": "Plan-ready approval remains until request resolves; actual mode transition is separate.",
+        "signals": "EnterPlanMode/ExitPlanMode, permission-mode-changed, PlanGate"
+      }
+    ],
+    "send-message": [
+      {
+        "feature": "Messages",
+        "ownerRule": "Successful send uses parsed outcome; unresolved/withdrawn peer placeholder is not receipt.",
+        "signals": "SendMessage result, peer-pending/message/lifecycle-end"
+      }
+    ],
+    "receive-message": [
+      {
+        "feature": "Messages",
+        "ownerRule": "Successful send uses parsed outcome; unresolved/withdrawn peer placeholder is not receipt.",
+        "signals": "SendMessage result, peer-pending/message/lifecycle-end"
+      }
+    ],
+    "launch-agent": [
+      {
+        "feature": "Agents",
+        "ownerRule": "Respect foreground/background including mid-run promotion. Launch is not finished work. Foreground work needs continued working/wait denotation.",
+        "signals": "Agent/Task input, task backgrounding, result and agent-usage"
+      }
+    ],
+    "launch-agent-fg": [
+      {
+        "feature": "Agents",
+        "ownerRule": "Respect foreground/background including mid-run promotion. Launch is not finished work. Foreground work needs continued working/wait denotation.",
+        "signals": "Agent/Task input, task backgrounding, result and agent-usage"
+      }
+    ],
+    "workflow": [
+      {
+        "feature": "Workflows",
+        "ownerRule": "Workflow start emits a finite launch cue and tracks ongoing background ownership. Terminal events select labeled completion, failure or stopped notices; unchanged progress does not replay launch.",
+        "signals": "workflow-started/progress/ended"
+      }
+    ],
+    "tasks": [
+      {
+        "feature": "Task checklist",
+        "ownerRule": "Checklist updates differ from running commands/subagents; unchanged snapshots must not replay cues.",
+        "signals": "task-list snapshots, TaskCreate/Update/etc., TodoWrite"
+      }
+    ],
+    "wait-mixed": [
+      {
+        "feature": "Explicit waits/polls",
+        "ownerRule": "Poll results differ from sustained wait. Background work alone is not foreground waiting.",
+        "signals": "TaskOutput/BashOutput and known blocking wait metadata"
+      }
+    ],
+    "ask-question": [
+      {
+        "feature": "Attention/checking",
+        "ownerRule": "Map MCP form to question and consent to permission. Authentication only uses login when actually authenticating. Browser WAITING must not clear unresolved attention. Include side/subagent request ownership.",
+        "signals": "Permission/question/site/login/elicitation queues; checkingTools"
+      },
+      {
+        "feature": "Concurrent sessions/side chats",
+        "ownerRule": "Choose scope/priority. Background/peer results cannot end user turn; send-now/queued work cannot be called complete early.",
+        "signals": "Tagged handleId, SliceScope, sidePending, result origin"
+      }
+    ],
+    "permission": [
+      {
+        "feature": "Attention/checking",
+        "ownerRule": "Map MCP form to question and consent to permission. Authentication only uses login when actually authenticating. Browser WAITING must not clear unresolved attention. Include side/subagent request ownership.",
+        "signals": "Permission/question/site/login/elicitation queues; checkingTools"
+      },
+      {
+        "feature": "Concurrent sessions/side chats",
+        "ownerRule": "Choose scope/priority. Background/peer results cannot end user turn; send-now/queued work cannot be called complete early.",
+        "signals": "Tagged handleId, SliceScope, sidePending, result origin"
+      }
+    ],
+    "login": [
+      {
+        "feature": "Attention/checking",
+        "ownerRule": "Map MCP form to question and consent to permission. Authentication only uses login when actually authenticating. Browser WAITING must not clear unresolved attention. Include side/subagent request ownership.",
+        "signals": "Permission/question/site/login/elicitation queues; checkingTools"
+      },
+      {
+        "feature": "Concurrent sessions/side chats",
+        "ownerRule": "Choose scope/priority. Background/peer results cannot end user turn; send-now/queued work cannot be called complete early.",
+        "signals": "Tagged handleId, SliceScope, sidePending, result origin"
+      }
+    ],
+    "permission-check": [
+      {
+        "feature": "Attention/checking",
+        "ownerRule": "Map MCP form to question and consent to permission. Authentication only uses login when actually authenticating. Browser WAITING must not clear unresolved attention. Include side/subagent request ownership.",
+        "signals": "Permission/question/site/login/elicitation queues; checkingTools"
+      }
+    ],
+    "surface-inspect": [
+      {
+        "feature": "Surface state/changes",
+        "ownerRule": "State reads metadata only; change_read reads historical bytes. Showing a diff is not agent review/testing.",
+        "signals": "surface_state, change_read, surface_open kind=diff"
+      }
+    ],
+    "diff": [
+      {
+        "feature": "Surface state/changes",
+        "ownerRule": "State reads metadata only; change_read reads historical bytes. Showing a diff is not agent review/testing.",
+        "signals": "surface_state, change_read, surface_open kind=diff"
+      }
+    ],
+    "present": [
+      {
+        "feature": "Visual documents/presentation",
+        "ownerRule": "Opening image/PDF/Word/slides/sheet only presents it. Inspection/editing requires corresponding actual operation.",
+        "signals": "surface_open and actual reading/rendering tools"
+      }
+    ],
+    "image-doc": [
+      {
+        "feature": "Visual documents/presentation",
+        "ownerRule": "Opening image/PDF/Word/slides/sheet only presents it. Inspection/editing requires corresponding actual operation.",
+        "signals": "surface_open and actual reading/rendering tools"
+      }
+    ],
+    "sheet": [
+      {
+        "feature": "Visual documents/presentation",
+        "ownerRule": "Opening image/PDF/Word/slides/sheet only presents it. Inspection/editing requires corresponding actual operation.",
+        "signals": "surface_open and actual reading/rendering tools"
+      }
+    ],
+    "prepare-document": [
+      {
+        "feature": "Artifact preparation",
+        "ownerRule": "There are no four dedicated creation events. Classify operation and file kind. Prepared/deferred/pane-closed are not shown.",
+        "signals": "Actual operation/type; surface_open prepared outcome"
+      }
+    ],
+    "prepare-visual": [
+      {
+        "feature": "Artifact preparation",
+        "ownerRule": "There are no four dedicated creation events. Classify operation and file kind. Prepared/deferred/pane-closed are not shown.",
+        "signals": "Actual operation/type; surface_open prepared outcome"
+      }
+    ],
+    "prepare-sheet": [
+      {
+        "feature": "Artifact preparation",
+        "ownerRule": "There are no four dedicated creation events. Classify operation and file kind. Prepared/deferred/pane-closed are not shown.",
+        "signals": "Actual operation/type; surface_open prepared outcome"
+      }
+    ],
+    "prepare-preview": [
+      {
+        "feature": "Artifact preparation",
+        "ownerRule": "There are no four dedicated creation events. Classify operation and file kind. Prepared/deferred/pane-closed are not shown.",
+        "signals": "Actual operation/type; surface_open prepared outcome"
+      }
+    ],
+    "success": [
+      {
+        "feature": "Outcome/recovery",
+        "ownerRule": "Typed terminal outcomes select finite labeled notices: failed, not-run/unchecked, stopped, budget, max-turns and early remain distinct. Retry denotes an active retry; warning or extra-usage rate-limit status does not claim a hard stop. Process exit clears active operations and permission checking before its terminal notice.",
+        "signals": "tool-result/result/endReason/error/compact failed/api-retry/rate-limit"
+      }
+    ],
+    "blocked": [
+      {
+        "feature": "Outcome/recovery",
+        "ownerRule": "Typed terminal outcomes select finite labeled notices: failed, not-run/unchecked, stopped, budget, max-turns and early remain distinct. Retry denotes an active retry; warning or extra-usage rate-limit status does not claim a hard stop. Process exit clears active operations and permission checking before its terminal notice.",
+        "signals": "tool-result/result/endReason/error/compact failed/api-retry/rate-limit"
+      },
+      {
+        "feature": "Connection/process",
+        "ownerRule": "Informational reconnect is not failed execution; normal exit differs from crash.",
+        "signals": "session-ready/reconnected/error/process-exit"
+      }
+    ],
+    "retry": [
+      {
+        "feature": "Outcome/recovery",
+        "ownerRule": "Typed terminal outcomes select finite labeled notices: failed, not-run/unchecked, stopped, budget, max-turns and early remain distinct. Retry denotes an active retry; warning or extra-usage rate-limit status does not claim a hard stop. Process exit clears active operations and permission checking before its terminal notice.",
+        "signals": "tool-result/result/endReason/error/compact failed/api-retry/rate-limit"
+      },
+      {
+        "feature": "Connection/process",
+        "ownerRule": "Informational reconnect is not failed execution; normal exit differs from crash.",
+        "signals": "session-ready/reconnected/error/process-exit"
+      }
+    ],
+    "stopped": [
+      {
+        "feature": "Outcome/recovery",
+        "ownerRule": "Typed terminal outcomes select finite labeled notices: failed, not-run/unchecked, stopped, budget, max-turns and early remain distinct. Retry denotes an active retry; warning or extra-usage rate-limit status does not claim a hard stop. Process exit clears active operations and permission checking before its terminal notice.",
+        "signals": "tool-result/result/endReason/error/compact failed/api-retry/rate-limit"
+      },
+      {
+        "feature": "Connection/process",
+        "ownerRule": "Informational reconnect is not failed execution; normal exit differs from crash.",
+        "signals": "session-ready/reconnected/error/process-exit"
+      }
+    ],
+    "hatch": [
+      {
+        "feature": "Pet interaction",
+        "ownerRule": "Family-specific arrival art exists; app has no pet input/window producer.",
+        "signals": "Pet show/click/hide/pointer host"
+      }
+    ],
+    "petting": [
+      {
+        "feature": "Pet interaction",
+        "ownerRule": "Family-specific arrival art exists; app has no pet input/window producer.",
+        "signals": "Pet show/click/hide/pointer host"
+      }
+    ],
+    "dismiss": [
+      {
+        "feature": "Pet interaction",
+        "ownerRule": "Family-specific arrival art exists; app has no pet input/window producer.",
+        "signals": "Pet show/click/hide/pointer host"
+      }
+    ],
+    "cursor": [
+      {
+        "feature": "Pet interaction",
+        "ownerRule": "Family-specific arrival art exists; app has no pet input/window producer.",
+        "signals": "Pet show/click/hide/pointer host"
+      }
+    ],
+    "picked-up": [
+      {
+        "feature": "Pickup/landing",
+        "ownerRule": "Six packages rely on interruptionPaths before onCancel=idle to land; all landing art exists.",
+        "signals": "Pointer grab/release/lost capture"
+      }
+    ],
+    "landing": [
+      {
+        "feature": "Pickup/landing",
+        "ownerRule": "Six packages rely on interruptionPaths before onCancel=idle to land; all landing art exists.",
+        "signals": "Pointer grab/release/lost capture"
+      }
+    ],
+    "drop-hover": [
+      {
+        "feature": "Drag/drop",
+        "ownerRule": "Only added refs/images justify receipt. attach true only means destination session survived, including duplicate/cap/refused cases.",
+        "signals": "Composer drag events and confirmed insertion"
+      }
+    ],
+    "drop-file": [
+      {
+        "feature": "Drag/drop",
+        "ownerRule": "Only added refs/images justify receipt. attach true only means destination session survived, including duplicate/cap/refused cases.",
+        "signals": "Composer drag events and confirmed insertion"
+      }
+    ],
+    "drop-image": [
+      {
+        "feature": "Drag/drop",
+        "ownerRule": "Only added refs/images justify receipt. attach true only means destination session survived, including duplicate/cap/refused cases.",
+        "signals": "Composer drag events and confirmed insertion"
+      }
+    ],
+    "drop-folder": [
+      {
+        "feature": "Drag/drop",
+        "ownerRule": "Only added refs/images justify receipt. attach true only means destination session survived, including duplicate/cap/refused cases.",
+        "signals": "Composer drag events and confirmed insertion"
+      }
+    ]
+  },
+  "priority": {
+    "attention": 100,
+    "permissionChecking": 90,
+    "acceptedDrop": 85,
+    "compaction": 80,
+    "retryAndAgentLaunch": 75,
+    "foregroundTool": 70,
+    "terminalOutcome": 50,
+    "backgroundNoticeAndSurface": 45,
+    "foregroundStream": 30,
+    "backgroundIdleCue": 10
+  },
+  "requiredHostHooks": [
+    "openSession(handleId, {generation}) on process generation registration; closeSession when removed",
+    "beginTurn(handleId, turnId) only on a new user request; monotonic distinct turn tokens, not each message-start",
+    "ingest({handleId,generation,turnId,eventId,event}) for DomainEvents, with unique eventId preserved on replay",
+    "select(handleId, relatedHandles) to include only desired side-session attention",
+    "resolveAttention after actual successful allow/deny/answer/login response or permission-cancel, not tool-result",
+    "browserEvent for typed site-request/login-request; resolve by matching request ID",
+    "surfaceReply at typed SurfaceReply boundary, preserving requestId and generation; never parse prose tool-result labels",
+    "acceptedDropReceipt immediately after actual addToDraft and addDraftAttachments; acknowledgeInsertion with original destination and generation",
+    "monitorStoppedByUser before sending the user stop action; do not infer user stop from killed alone",
+    "Render snapshot.primary via PetActivityPlayer and visible/accessibility snapshot.statusLabel together; both are required",
+    "Schedule updates at event boundaries and nextDeadline, use monotonic delta for reference player; suspend renderer timers when hidden",
+    "Normalize browser tab-state hardware login, local-network consent and agent-to-user takeover with handle/generation/tab/state-instance ownership; clear on matching resolution, tab close or process exit. BrowserEvent policies below are host requirements, not installed hooks."
+  ],
+  "limits": [
+    "No Clui app window/IPC subscription is installed by this reference adapter. Host hooks must be connected during implementation.",
+    "DomainEvent bg-task-updated lacks runId; use original host generation and ordered event delivery. Notification run IDs are checked when present.",
+    "Monitor wake source is uncertain when several monitors run; all candidates are marked shared rather than inventing one source.",
+    "Host gestures and artifact operation selectors retain the existing 58-action contract; typed operation classification is a host responsibility.",
+    "BrowserEvent type coverage includes explicit host normalization requirements. Listing a policy does not mean browser tab-state integration is implemented."
+  ],
+  "sourceHashes": {
+    "src/shared/events.ts": "d8cfc87bce6add140de96fc71e6cfc0c49b682e5cd0174f5971695aaa117d242",
+    "src/shared/browser.ts": "9db682579961c147c448fc54c5e088f5fd139eeeeb7919a5a806d943723826eb",
+    "src/shared/surface-tools.ts": "d0bb51cc9da96b730eb748d62faf853909f483c63cabffdfaa12ae87807551f3",
+    "src/shared/context.ts": "1d64d11d6a3bd9cab701ff2cedcff74221f60c5413e917078396c324ff3000a7",
+    "src/renderer/src/components/Composer.tsx": "625663418d9b637fe5963c783c30f22f2b113ca8bf6813c2ad4ed2496ede5188",
+    "src/renderer/src/store.ts": "aa5ce8b2ccc7e2c586107797e42c521cd2b3b5b82a761234860a9cca0faa7a78",
+    "src/main/cli/event-mapper.ts": "73a520aff8a2a394ca10c23a1561f9ebb29ee266bfd4f8daaccd3c18d8133765"
+  },
+  "browserEventPolicies": {
+    "tab-state": {
+      "policy": "Host correlates handle/generation/tab and active agent operation. Hardware login wall uses login; local-network consent uses permission; explicit user takeover uses labeled wait-mixed. Clear/resume closes only that state instance. Loading, still images and manual browsing do not create agent activity.",
+      "implementation": "host-normalization-required"
+    },
+    "tab-opened": {
+      "policy": "Register tab ownership and state. User-opened tabs do not start pet work; agent tools already own their browser cue.",
+      "implementation": "host-normalization-required"
+    },
+    "tab-closed": {
+      "policy": "Cancel attention/state instances owned by the closed tab; do not close other tabs or CLI attention.",
+      "implementation": "host-normalization-required"
+    },
+    "tool-tab": {
+      "policy": "Bind toolUseId to its actual tab for login/consent/takeover ownership. No extra animation.",
+      "implementation": "host-normalization-required"
+    },
+    "site-request": {
+      "policy": "Forward real site permission request through browserEvent. Preserve agent/page cause in host ownership; resolve by matching request, never by WAITING or tool result.",
+      "implementation": "reference-hook-present-host-wiring-required"
+    },
+    "login-request": {
+      "policy": "Forward real login request through browserEvent; resolve after matching successful response or cancellation.",
+      "implementation": "reference-hook-present-host-wiring-required"
+    },
+    "filled": {
+      "policy": "Credential fill alone does not prove authentication or resolve another request. Keep secrets and site strings outside pet output.",
+      "implementation": "explicit-no-op"
+    },
+    "user-input": {
+      "policy": "Manual page input does not create agent work. Correlate explicit takeover through drive state instead.",
+      "implementation": "explicit-no-op"
+    }
+  }
+}

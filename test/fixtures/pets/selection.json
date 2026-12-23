@@ -1,0 +1,6 @@
+{
+  "packages": {
+    "clud": "packages/clud-runtime-q100-pets57-v2",
+    "claudia": "packages/claudia-runtime-q100-pets57-v2"
+  }
+}

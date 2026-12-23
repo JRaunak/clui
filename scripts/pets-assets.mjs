@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// usage: node scripts/pets-assets.mjs [--required] [--lock FILE] [--dest DIR]
+// usage: node scripts/pets-assets.mjs [--required | --check] [--lock FILE] [--dest DIR]
 //
 // Installs the locked pets bundle into DEST/<installDir>/{bundle,thumbs} and reports its
 // availability: absent, invalid or valid. macOS only (unzip, sips).
@@ -22,18 +22,19 @@ const run = promisify(execFile)
 const THUMB = 96
 const STALL_MS = 60_000
 
-const usage = `usage: node scripts/pets-assets.mjs [--required] [--lock FILE] [--dest DIR]
+const usage = `usage: node scripts/pets-assets.mjs [--required | --check] [--lock FILE] [--dest DIR]
 
 Install the locked pets bundle and its thumbnails, then print its availability
 (absent, invalid or valid). A valid install is kept as is: no download, no regeneration.
 
 Options:
   --required     exit 1 unless the result is valid (package and dist use this)
+  --check        install and repair nothing; exit 1 unless the install is already valid
   --lock FILE    read the lock from FILE (default: scripts/pets-assets.lock.json)
   --dest DIR     install under DIR (default: resources/pets)
   -h, --help     print this help
 
-Exit status: 0 valid, or not valid without --required; 1 failure; 2 usage error.
+Exit status: 0 valid, or not valid without --required or --check; 1 failure; 2 usage error.
 
 Example:
   node scripts/pets-assets.mjs --required
@@ -48,6 +49,7 @@ const usageError = msg => {
 function parseArgs(argv) {
   const opts = {
     required: false,
+    check: false,
     lock: fileURLToPath(new URL('./pets-assets.lock.json', import.meta.url)),
     dest: fileURLToPath(new URL('../resources/pets', import.meta.url))
   }
@@ -63,6 +65,7 @@ function parseArgs(argv) {
       process.stdout.write(usage)
       process.exit(0)
     } else if (name === '--required' && inline === undefined) opts.required = true
+    else if (name === '--check' && inline === undefined) opts.check = true
     else if (name === '--lock') opts.lock = value()
     else if (name === '--dest') opts.dest = value()
     else usageError(`unknown argument '${arg}'`)
@@ -298,8 +301,10 @@ async function drop(dir) {
 async function install(opts, lock) {
   const root = opts.dest
   const target = join(root, lock.installDir)
-  await mkdir(root, { recursive: true })
-  await recover(root, target)
+  if (!opts.check) {
+    await mkdir(root, { recursive: true })
+    await recover(root, target)
+  }
   const shown = show(target)
 
   let bundleWhy = 'nothing installed'
@@ -308,6 +313,10 @@ async function install(opts, lock) {
     bundleWhy = stamp?.sha256 && stamp.sha256 === lock.sha256 ? await verifyBundle(join(target, 'bundle'), lock) : 'install is not from the locked zip'
   }
   const before = bundleWhy === 'nothing installed' ? 'absent' : 'invalid'
+  if (opts.check) {
+    const why = bundleWhy ?? (await checkThumbs(join(target, 'thumbs'), await restStrips(join(target, 'bundle'))))
+    return why ? { state: bundleWhy ? before : 'invalid', where: shown, why } : { state: 'valid', where: shown }
+  }
 
   try {
     if (!bundleWhy) {
@@ -362,8 +371,9 @@ try {
   const { state, where, why } = await install(opts, lock)
   process.stdout.write(`pets-assets: ${state} ${where}\n`)
   if (state !== 'valid') {
-    say(`${opts.required ? 'error' : 'warning'}: ${why}`)
-    if (opts.required) process.exitCode = 1
+    const required = opts.required || opts.check
+    say(`${required ? 'error' : 'warning'}: ${why}`)
+    if (required) process.exitCode = 1
   }
 } catch (e) {
   say(`error: ${e instanceof Fail ? e.message : e.stack}`)

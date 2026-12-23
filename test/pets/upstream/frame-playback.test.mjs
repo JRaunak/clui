@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { samplePhase, drawFrame } from './frame-playback.mjs';
+const frames = [0, 1, 2].map(index => ({ source: 'idle', index }));
+const once = { frames, durationsMs: [100, 200, 300], playback: 'once' };
+assert.equal(samplePhase(once, 99).frame.index, 0);
+assert.equal(samplePhase(once, 100).frame.index, 1);
+assert.equal(samplePhase(once, 300).frame.index, 2);
+assert.deepEqual(samplePhase(once, 600), { frame: frames[2], finished: true, nextChangeMs: null });
+assert.equal(samplePhase({ ...once, playback: 'loop' }, 700).frame.index, 1);
+assert.equal(samplePhase({ ...once, playback: 'loop' }, 600).finished, false);
+assert.deepEqual(samplePhase({ frames: [frames[1]], durationsMs: [700], playback: 'static' }, 100000),
+  { frame: frames[1], finished: false, nextChangeMs: null });
+assert.throws(() => samplePhase(once, NaN), TypeError);
+let args;
+const ctx = { drawImage: (...value) => { args = value; } };
+drawFrame(ctx, 'image', { cell: [256, 256], frames: 6 }, 3);
+assert.deepEqual(args, ['image', 768, 0, 256, 256, 0, 0, 112, 112]);
+assert.equal(ctx.imageSmoothingEnabled, false);
+assert.throws(() => drawFrame(ctx, 'image', { cell: [256, 256], frames: 6 }, 6), RangeError);
+console.log('PASS: phase boundaries, indefinite holds, loop wrap, finite exits and sprite rectangles.');
