@@ -23,7 +23,7 @@ import type { SavedBrowser } from '../../shared/surfaces'
 import { Cdp } from './cdp'
 import { hideCursor, injectCursor, restCursor } from './cursor'
 import { approve, decideLocalNet, forgetLocalNet, isApproved, isApprovedCached, listSites, localNetCached } from './sites'
-import { IpcChannels, type CluiApi } from '../../shared/ipc'
+import { IpcChannels, type AttentionOutcome, type CluiApi } from '../../shared/ipc'
 import { saveLogin } from './vault'
 import { NativeViewSlot, stillOf } from '../surfaces/native-slot'
 
@@ -65,6 +65,8 @@ interface Ask<T> {
   site: string
   promise: Promise<T>
   resolve: (v: T) => void
+  /** An answer is landing or has landed; another answer to it is `gone`. */
+  taken?: boolean
 }
 
 interface Tab {
@@ -673,14 +675,22 @@ export class BrowserManager {
     return allow ? null : TEXT.declined(site)
   }
 
-  async siteVerdict(handleId: string, requestId: string, allow: boolean): Promise<void> {
+  async siteVerdict(handleId: string, requestId: string, allow: boolean): Promise<AttentionOutcome> {
     const a = this.findAsk(handleId, requestId)
-    if (!a) return
+    if (!a || a.taken) return { requestId, outcome: 'gone' }
+    a.taken = true
     // Applied now, not by the waiting tool call, so an answer that lands after the call gave up still counts.
-    if (allow) await approve(a.site)
-    else this.entries.get(handleId)?.deniedSites.add(a.site)
+    if (allow) {
+      try {
+        await approve(a.site)
+      } catch {
+        a.taken = false
+        return { requestId, outcome: 'failed' }
+      }
+    } else this.entries.get(handleId)?.deniedSites.add(a.site)
     this.asks.delete(a.key)
     a.resolve(allow)
+    return { requestId, outcome: 'accepted' }
   }
 
   /** Ask the user which login to fill, or to save one. Resolves to WAITING past the tool-call budget. */
@@ -698,7 +708,7 @@ export class BrowserManager {
       tab
     }))
     const out = await within(a.promise, GATE_WAIT_MS)
-    if (out !== WAITING) this.asks.delete(key)
+    if (out !== WAITING && out.action !== 'failed') this.asks.delete(key)
     return out
   }
 
@@ -707,26 +717,30 @@ export class BrowserManager {
     return this.asks.has(`${handleId}\nlogin\n${site}`)
   }
 
-  async loginVerdict(handleId: string, requestId: string, verdict: LoginVerdict): Promise<void> {
+  async loginVerdict(handleId: string, requestId: string, verdict: LoginVerdict): Promise<AttentionOutcome> {
     const a = this.findAsk(handleId, requestId) as Ask<LoginOutcome> | undefined
-    if (!a) return
+    if (!a || a.taken) return { requestId, outcome: 'gone' }
+    a.taken = true
     if (verdict.action === 'save') {
       try {
         const saved = await saveLogin({ site: a.site, username: verdict.username, password: verdict.password, totpSeed: verdict.totpSeed })
         a.resolve({ action: 'fill', loginId: saved.id })
-      } catch (err) {
-        // Dropped so the next autofill_login raises a fresh Gate; the renderer shows the error.
-        this.asks.delete(a.key)
-        a.resolve({ action: 'failed' })
-        throw err
+      } catch {
+        // The waiting tool call learns the save failed; the Gate stays answerable on a fresh promise for the retry.
+        const fail = a.resolve
+        a.promise = new Promise((r) => (a.resolve = r))
+        a.taken = false
+        fail({ action: 'failed' })
+        return { requestId, outcome: 'failed' }
       }
-      return
+      return { requestId, outcome: 'accepted' }
     }
     if (verdict.action === 'self') {
       const t = this.find(handleId, a.tab)?.[1]
       if (t) this.setDrive(handleId, t, 'user')
     }
     a.resolve(verdict)
+    return { requestId, outcome: 'accepted' }
   }
 
   // --- local network access ---

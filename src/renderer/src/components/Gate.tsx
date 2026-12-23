@@ -70,6 +70,12 @@ export function GateHost(): JSX.Element | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.requestId, handleId])
 
+  // A submit or failure patches the shown request in place; keep the latest copy, so a Gate that leaves mid-answer
+  // exits as it last looked instead of reverting to its arrival state.
+  useLayoutEffect(() => {
+    if (current && current.requestId === shownRef.current?.requestId) setShown(current)
+  }, [current])
+
   // Enter: content rises in; the clip reveal runs only when the dock had no Gate before.
   useLayoutEffect(() => {
     const id = shown?.requestId ?? null
@@ -209,6 +215,7 @@ function SiteGate({ request, count }: { request: PendingPermission; count: GateC
           </>
         ),
         allowLabel: `Allow ${site}`,
+        error: `Couldn't save the approval for ${site}. Try again.`,
         note: bypass ? "Autonomous mode doesn't skip site approvals." : undefined
       }}
     />
@@ -235,10 +242,20 @@ function announcementOf(p: PendingPermission): string {
  */
 export function GateAnnouncer(): JSX.Element {
   const head = useActive((s) => (s?.pendingPermissions ?? EMPTY_PENDING)[0] ?? null)
+  const notice = useSession((s) => s.gateNotice)
+  // The notice is app-wide; only App's copy reads it, so a side tab's announcer doesn't say it twice.
+  const side = !!useContext(SliceScope)
   return (
-    <div className="sr-only" aria-live="assertive">
-      {head && <span key={head.requestId}>{announcementOf(head)}</span>}
-    </div>
+    <>
+      <div className="sr-only" aria-live="assertive">
+        {head && <span key={head.requestId}>{announcementOf(head)}</span>}
+      </div>
+      {!side && (
+        <div className="sr-only" aria-live="polite">
+          {notice}
+        </div>
+      )}
+    </>
   )
 }
 

@@ -5,7 +5,7 @@ import { Button } from '../Button'
 import { Dropdown } from '../Dropdown'
 import { IconExternal, IconMessage, IconWarn } from '../Icon'
 import { FieldError, LOGIN_INPUT } from '../LoginFields'
-import { GateFrame, type GateCount } from './GateFrame'
+import { AnswerButton, GateFrame, useAnswering, type Answering, type GateCount } from './GateFrame'
 import { GateCheckbox } from './PermissionGate'
 import { contentOf, fieldError, fieldsOf, initialValues, linkOf, requestOf, type ElicitField, type ElicitValues } from './elicit'
 
@@ -15,10 +15,11 @@ export function ElicitGate({ request, count }: { request: PendingPermission; cou
   const respond = useSession((s) => s.respondElicitation)
   const side = useContext(SliceScope) ?? undefined
   const req = requestOf(request.input)
+  const answering = useAnswering(request)
   const answer = (r: ElicitationResponse): void => void respond(request.requestId, r, side)
   const server = req?.serverName || request.displayName || 'An MCP server'
-  if (req?.mode === 'url') return <UrlElicit req={req} server={server} count={count} answer={answer} />
-  return <FormElicit req={req} server={server} count={count} answer={answer} />
+  if (req?.mode === 'url') return <UrlElicit req={req} server={server} count={count} answer={answer} answering={answering} />
+  return <FormElicit req={req} server={server} count={count} answer={answer} answering={answering} />
 }
 
 const KICKER = 'MCP server'
@@ -27,6 +28,7 @@ interface Props {
   server: string
   count: GateCount
   answer: (r: ElicitationResponse) => void
+  answering: Answering
 }
 
 function Message({ id, server, message }: { id: string; server: string; message: string }): JSX.Element | null {
@@ -39,15 +41,15 @@ function Message({ id, server, message }: { id: string; server: string; message:
   )
 }
 
-function DeclineButton({ answer }: Pick<Props, 'answer'>): JSX.Element {
+function DeclineButton({ answer, answering }: Pick<Props, 'answer' | 'answering'>): JSX.Element {
   return (
-    <Button data-ui="gate-secondary" variant="control" size="md" onClick={() => answer({ action: 'decline' })}>
+    <AnswerButton answering={answering} name="decline" data-ui="gate-secondary" variant="control" size="md" onClick={() => answer({ action: 'decline' })}>
       Decline
-    </Button>
+    </AnswerButton>
   )
 }
 
-function UrlElicit({ req, server, count, answer }: Props & { req: ElicitationRequest }): JSX.Element {
+function UrlElicit({ req, server, count, answer, answering }: Props & { req: ElicitationRequest }): JSX.Element {
   const [opened, setOpened] = useState(false)
   const msgId = useId()
   const link = linkOf(req.url)
@@ -79,22 +81,23 @@ function UrlElicit({ req, server, count, answer }: Props & { req: ElicitationReq
       }
       count={count}
       describedBy={req.message.trim() ? msgId : undefined}
+      answering={answering}
       footer={
         <div className="ml-auto flex flex-none gap-2">
           {link.scheme === 'other' ? (
-            <DeclineButton answer={answer} />
+            <DeclineButton answer={answer} answering={answering} />
           ) : opened ? (
             [
-              <Button key="cancel" data-ui="gate-secondary" variant="control" size="md" onClick={() => answer({ action: 'cancel' })}>
+              <AnswerButton key="cancel" answering={answering} name="cancel" data-ui="gate-secondary" variant="control" size="md" onClick={() => answer({ action: 'cancel' })}>
                 Cancel
-              </Button>,
+              </AnswerButton>,
               openButton,
-              <Button key="done" data-ui="gate-primary" variant="primary" size="md" onClick={() => answer({ action: 'accept' })}>
+              <AnswerButton key="done" answering={answering} name="done" data-ui="gate-primary" variant="primary" size="md" onClick={() => answer({ action: 'accept' })}>
                 Done
-              </Button>
+              </AnswerButton>
             ]
           ) : (
-            [<DeclineButton key="decline" answer={answer} />, openButton]
+            [<DeclineButton key="decline" answer={answer} answering={answering} />, openButton]
           )}
         </div>
       }
@@ -120,7 +123,7 @@ function UrlElicit({ req, server, count, answer }: Props & { req: ElicitationReq
   )
 }
 
-function FormElicit({ req, server, count, answer }: Props & { req: ElicitationRequest | null }): JSX.Element {
+function FormElicit({ req, server, count, answer, answering }: Props & { req: ElicitationRequest | null }): JSX.Element {
   const fields = req ? fieldsOf(req.requestedSchema) : null
   const [values, setValues] = useState<ElicitValues>(() => (fields ? initialValues(fields) : {}))
   const [touched, setTouched] = useState<Record<string, boolean>>({})
@@ -147,13 +150,14 @@ function FormElicit({ req, server, count, answer }: Props & { req: ElicitationRe
       }
       count={count}
       describedBy={req?.message.trim() ? msgId : undefined}
+      answering={answering}
       footer={
         <div className="ml-auto flex flex-none gap-2">
-          <DeclineButton answer={answer} />
+          <DeclineButton answer={answer} answering={answering} />
           {fields && (
-            <Button data-ui="gate-primary" variant="primary" size="md" className="whitespace-nowrap" onClick={submit}>
+            <AnswerButton answering={answering} name="send" data-ui="gate-primary" variant="primary" size="md" className="whitespace-nowrap" onClick={submit}>
               Send to {server}
-            </Button>
+            </AnswerButton>
           )}
         </div>
       }

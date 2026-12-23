@@ -5,7 +5,7 @@
  */
 import { ClaudeSession, type ClaudeSessionOptions } from '../cli/session'
 import type { DomainEvent, ElicitationResponse } from '../../shared/events'
-import type { DispatchResult, McpSignInResult, ModeChangeResult, ModelSwitchResult, PermissionVerdict, UsageResult } from '../../shared/ipc'
+import type { AttentionOutcome, DispatchResult, McpSignInResult, ModeChangeResult, ModelSwitchResult, PermissionVerdict, UsageResult } from '../../shared/ipc'
 import type { FileChangeSummary } from '../../shared/changes'
 import { ChangeLedger, type PublishFn, type SegmentView } from '../surfaces/ledger'
 import { readTasks } from './tasks'
@@ -195,24 +195,16 @@ export class SessionManager {
     return this.sessions.get(handleId)?.getSessionId() ?? null
   }
 
-  respondPermission(handleId: string, verdict: PermissionVerdict): void {
-    const session = this.sessions.get(handleId)
-    if (!session) return
-    if (verdict.behavior === 'allow') {
-      session.respondPermission(verdict.requestId, {
-        behavior: 'allow',
-        updatedInput: verdict.updatedInput
-      })
-    } else {
-      session.respondPermission(verdict.requestId, {
-        behavior: 'deny',
-        message: verdict.message
-      })
-    }
+  respondPermission(handleId: string, verdict: PermissionVerdict): AttentionOutcome {
+    const { requestId } = verdict
+    const answer = verdict.behavior === 'allow'
+      ? { behavior: 'allow' as const, updatedInput: verdict.updatedInput }
+      : { behavior: 'deny' as const, message: verdict.message }
+    return { requestId, outcome: this.sessions.get(handleId)?.respondPermission(requestId, answer) ?? 'gone' }
   }
 
-  respondElicitation(handleId: string, requestId: string, response: ElicitationResponse): void {
-    this.sessions.get(handleId)?.respondElicitation(requestId, response)
+  respondElicitation(handleId: string, requestId: string, response: ElicitationResponse): AttentionOutcome {
+    return { requestId, outcome: this.sessions.get(handleId)?.respondElicitation(requestId, response) ?? 'gone' }
   }
 
   stop(handleId: string): void {

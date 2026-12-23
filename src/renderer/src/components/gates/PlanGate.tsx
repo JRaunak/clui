@@ -7,13 +7,13 @@
  */
 import { useCallback } from 'react'
 import { useSession, type PendingPermission } from '../../store'
-import { Button } from '../Button'
 import { Markdown } from '../Markdown'
 import { IconChecklist } from '../Icon'
-import { GateFrame, type GateCount } from './GateFrame'
+import { AnswerButton, GateFrame, useAnswering, type GateCount } from './GateFrame'
 
 export function PlanGate({ request, count }: { request: PendingPermission; count: GateCount }): JSX.Element {
   const respond = useSession((s) => s.respondPermission)
+  const answering = useAnswering(request)
 
   const input = (request.input ?? {}) as { plan?: unknown }
   const plan = typeof input.plan === 'string' ? input.plan.trim() : ''
@@ -37,16 +37,17 @@ export function PlanGate({ request, count }: { request: PendingPermission; count
       kicker="Plan ready"
       title={plan ? 'Review the plan' : 'No plan to review'}
       count={count}
+      answering={answering}
       footer={
         // The safe action comes first in DOM order and Enter isn't bound to the primary, so a
         // reflexive keypress can't start building.
         <div className="ml-auto flex gap-2">
-          <Button data-ui="gate-secondary" variant="control" size="md" onClick={keepPlanning}>
+          <AnswerButton answering={answering} name="plan" data-ui="gate-secondary" variant="control" size="md" onClick={keepPlanning}>
             Keep planning
-          </Button>
-          <Button data-ui="gate-primary" variant={plan ? 'primary' : 'control'} size="md" onClick={startBuilding}>
+          </AnswerButton>
+          <AnswerButton answering={answering} name="build" data-ui="gate-primary" variant={plan ? 'primary' : 'control'} size="md" onClick={startBuilding}>
             {plan ? 'Start building' : 'Build without a plan'}
-          </Button>
+          </AnswerButton>
         </div>
       }
     >

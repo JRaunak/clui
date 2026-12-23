@@ -1,5 +1,5 @@
 import { useContext, useId, useMemo, useState, type ReactNode } from 'react'
-import { SliceScope, useActive, useSession, type PendingPermission } from '../../store'
+import { SliceScope, useActive, useScopedHandle, useSession, type PendingPermission } from '../../store'
 import { Button } from '../Button'
 import { IconCheck, IconOpenPane, IconShield } from '../Icon'
 import { subagentType } from '../../lib/agents'
@@ -11,7 +11,7 @@ import { askedBecause } from '../../lib/denialNotice'
 import { PERMISSION_MODE_LABELS, PERMISSION_MODE_DESCRIPTIONS } from '../../../../shared/settings'
 import type { PermissionModeChoice } from '../../../../shared/ipc'
 import type { PermissionSuggestion } from '../../../../shared/events'
-import { GateFrame, type GateCount } from './GateFrame'
+import { AnswerButton, GateFrame, useAnswering, type GateCount } from './GateFrame'
 import { HunkView, type GateEdit } from '../surfaces/HunkView'
 
 /** Allow/Deny Gate for a generic gated tool. Keyed per request so consent state is per-request. */
@@ -23,13 +23,15 @@ export function PermissionGate({
   request: PendingPermission
   count: GateCount
   /** For a request Clui raises itself: its own wording, and no tool input or mode switch to offer. */
-  copy?: { title: ReactNode; description: ReactNode; allowLabel: string; note?: string }
+  copy?: { title: ReactNode; description: ReactNode; allowLabel: string; note?: string; error?: string }
 }): JSX.Element {
   const respond = useSession((s) => s.respondPermission)
   const side = useContext(SliceScope) ?? undefined
   const setPermissionMode = useSession((s) => s.setPermissionMode)
   // Arms the "also switch mode" quick action; plain Allow stays a one-off.
   const [armed, setArmed] = useState(false)
+  const answering = useAnswering(request)
+  const handleId = useScopedHandle()
 
   const allow = (): void => {
     void respond({ requestId: request.requestId, behavior: 'allow', updatedInput: request.input }, side)
@@ -44,9 +46,10 @@ export function PermissionGate({
   // Session-scoped mode switch. setPermissionMode is per-session, so a project- or
   // user-scoped suggestion would under-apply.
   const suggestion = copy || request.suppressAlwaysAllow || request.decisionReasonCode === 'org_ask_ceiling' ? null : pickModeSuggestion(request.permissionSuggestions)
-  const allowAndSwitch = (): void => {
-    void respond({ requestId: request.requestId, behavior: 'allow', updatedInput: request.input }, side)
-    if (suggestion) void setPermissionMode(suggestion.mode)
+  // A failed allow leaves the mode alone, so a retry still offers the switch.
+  const allowAndSwitch = async (): Promise<void> => {
+    const outcome = await respond({ requestId: request.requestId, behavior: 'allow', updatedInput: request.input }, side)
+    if (outcome === 'accepted' && suggestion && handleId) void setPermissionMode(suggestion.mode, handleId)
   }
   // Label tracks the armed effect so the click's consequence is legible before pressing.
   // A side gate offers no other grant, so its label says this one ends with the call.
@@ -71,6 +74,8 @@ export function PermissionGate({
       source={fromSubagent && <SubagentSource id={sourceId} request={request} />}
       count={count}
       describedBy={[fromSubagent && sourceId, (reason || coded) && 'permission-reason'].filter(Boolean).join(' ') || undefined}
+      answering={answering}
+      error={copy?.error}
       footer={
         <>
           {suggestion && (
@@ -85,19 +90,21 @@ export function PermissionGate({
           {/* Deny is equal-size and nothing is autofocused, so a reflexive Enter
               can't grant a write or exec. The quick action only arms; plain Allow stays a one-off. */}
           <div className="ml-auto flex flex-none gap-2">
-            <Button data-ui="gate-secondary" variant="control" size="md" onClick={deny} className="hover:border-err">
+            <AnswerButton answering={answering} name="deny" data-ui="gate-secondary" variant="control" size="md" onClick={deny} className="hover:border-err">
               Deny
-            </Button>
-            <Button
+            </AnswerButton>
+            <AnswerButton
+              answering={answering}
+              name="allow"
               data-ui="gate-primary"
               variant="primary"
               size="md"
               className="flex-none whitespace-nowrap"
               aria-description={side ? 'Allows this call only. Side chat never saves a permission rule.' : undefined}
-              onClick={armed && suggestion ? allowAndSwitch : allow}
+              onClick={armed && suggestion ? () => void allowAndSwitch() : allow}
             >
               {allowLabel}
-            </Button>
+            </AnswerButton>
           </div>
         </>
       }

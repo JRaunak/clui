@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { normalizeSlashCommands, schedulesOf, type DomainEvent, type EffortWait, type ElicitationResponse } from '../../shared/events'
-import { API_PROVIDERS, type DispatchResult, type McpSignInResult, type ModeChangeResult, type ModelSwitchResult, type ModelUsage, type SessionUsage, type UsageResult } from '../../shared/ipc'
+import { API_PROVIDERS, type AttentionOutcome, type DispatchResult, type McpSignInResult, type ModeChangeResult, type ModelSwitchResult, type ModelUsage, type SessionUsage, type UsageResult } from '../../shared/ipc'
 import { HOOKS_TOKEN, clampEffort, deriveModelInfo, effortsFromCatalog, isEffortChoice, setLiveEfforts } from '../../shared/settings'
 import { NdjsonParser } from './ndjson'
 import { EventMapper, liveMcp } from './event-mapper'
@@ -26,6 +26,7 @@ import { recordTurnUsage } from '../sessions/usage'
 
 /** `onWritten` runs right after this exact envelope is written, never for a preparation that isn't. */
 type Prepared = { ok: true; content: string | unknown[]; text: string; onWritten?: () => void } | Extract<DispatchResult, { ok: false }>
+type Outcome = AttentionOutcome['outcome']
 
 const GONE = 'This session is no longer running.'
 
@@ -301,6 +302,8 @@ export class ClaudeSession extends EventEmitter {
   private scheduleCalls = new Set<string>()
   /** request_ids of elicitations the user hasn't answered yet. */
   private elicitations = new Set<string>()
+  /** request_ids of can_use_tool asks the current child holds, so a stale or repeated answer sends nothing. */
+  private permissions = new Set<string>()
   /**
    * In-flight control_requests awaiting their control_response, keyed by request_id
    * (general control-protocol client). Resolves `{ok, payload}` on the response, or
@@ -568,6 +571,7 @@ export class ClaudeSession extends EventEmitter {
     this.dropSpawnDir()
     this.dropMcpWaits()
     this.cancelElicitations()
+    this.permissions.clear()
     if (this.stderrBuf.trim()) this.classifyStderrLine(this.stderrBuf)
     this.stderrBuf = ''
     for (const raw of this.parser.flush()) {
@@ -609,7 +613,11 @@ export class ClaudeSession extends EventEmitter {
         if (ev.type === 'session-init' && ev.sessionId) this.sessionId = ev.sessionId
         if (ev.type === 'session-init') this.dropSpawnDir()
         if (ev.type === 'elicitation-request') this.elicitations.add(ev.requestId)
-        if (ev.type === 'permission-cancel') this.elicitations.delete(ev.requestId)
+        if (ev.type === 'permission-request') this.permissions.add(ev.requestId)
+        if (ev.type === 'permission-cancel') {
+          this.elicitations.delete(ev.requestId)
+          this.permissions.delete(ev.requestId)
+        }
         this.emitEvent(ev)
       }
       if (this.effortWait) this.settleEffort(this.effortWait.effort)
@@ -807,13 +815,15 @@ export class ClaudeSession extends EventEmitter {
     this.emit('event', e)
   }
 
-  private writeLine(obj: unknown): void {
+  private writeLine(obj: unknown): boolean {
     const child = this.child
-    if (!child || !child.stdin.writable) return
+    if (!child || !child.stdin.writable) return false
     try {
       child.stdin.write(JSON.stringify(obj) + '\n')
+      return true
     } catch {
       // stdin ended/broke between the check and the write; 'error'/'close' own teardown.
+      return false
     }
   }
 
@@ -1043,6 +1053,7 @@ export class ClaudeSession extends EventEmitter {
     this.respawned = true
     this.initAcked = false
     this.cancelElicitations()
+    this.permissions.clear()
     // Once init has confirmed an id, resume that id without --fork-session, since forking it
     // again would branch a second time. A fork that never reported its id resumes the source
     // and forks again, so the user's turns never land in the original conversation. Keep
@@ -1183,20 +1194,24 @@ export class ClaudeSession extends EventEmitter {
   respondPermission(
     requestId: string,
     verdict: { behavior: 'allow'; updatedInput: unknown } | { behavior: 'deny'; message: string }
-  ): void {
-    this.writeLine({
-      type: 'control_response',
-      response: {
-        subtype: 'success',
-        request_id: requestId,
-        response: verdict
-      }
-    })
+  ): Outcome {
+    return this.answer(this.permissions, requestId, verdict)
   }
 
-  respondElicitation(requestId: string, response: ElicitationResponse): void {
-    this.elicitations.delete(requestId)
-    this.writeLine({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } })
+  respondElicitation(requestId: string, response: ElicitationResponse): Outcome {
+    return this.answer(this.elicitations, requestId, response)
+  }
+
+  /** A failed write leaves the request pending so the user can answer it again. */
+  private answer(pending: Set<string>, requestId: string, response: unknown): Outcome {
+    if (!pending.has(requestId)) return 'gone'
+    if (!this.child?.stdin.writable) {
+      pending.delete(requestId)
+      return 'gone'
+    }
+    if (!this.writeLine({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } })) return 'failed'
+    pending.delete(requestId)
+    return 'accepted'
   }
 
   /** A stopped turn or session must not leave an MCP server blocked on an unanswered card, and
@@ -1218,6 +1233,7 @@ export class ClaudeSession extends EventEmitter {
     this.dropSpawnDir()
     this.dropMcpWaits()
     this.cancelElicitations()
+    this.permissions.clear()
     // Resolve any awaited control_requests as failed + clear their timers.
     for (const [, p] of this.pendingControl) {
       clearTimeout(p.timer)

@@ -566,6 +566,8 @@ reset()
   m.start('h', { cliPath: 'claude', cwd: '/tmp', gated: true })
   const c = spawns()[0]
   const last = (): any => W(c).at(-1).response.response
+  for (const id of ['r1', 'r2'])
+    c.stdout.emit('data', JSON.stringify({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: {} } }) + '\n')
   m.respondPermission('h', { requestId: 'r1', behavior: 'allow', updatedInput: { a: 1 }, updatedPermissions: [{ type: 'setMode' }] } as any)
   equal(JSON.stringify(last()), '{"behavior":"allow","updatedInput":{"a":1}}', 'verdict: an allow carries only its input')
   m.respondPermission('h', { requestId: 'r2', behavior: 'deny', message: 'no', interrupt: true } as any)

@@ -189,6 +189,10 @@ export type PermissionVerdict =
   | { requestId: string; behavior: 'allow'; updatedInput: unknown }
   | { requestId: string; behavior: 'deny'; message: string }
 
+/** Whether an attention answer reached its owner. `accepted` means the CLI's stdin or the browser took it, not that
+ *  the CLI acted on it. `gone`: the owner or the request no longer exists. `failed`: still answerable, so retry. */
+export type AttentionOutcome = { requestId: string; outcome: 'accepted' | 'failed' | 'gone' }
+
 /** A domain event tagged with the session handle it belongs to. */
 export interface TaggedEvent {
   handleId: string
@@ -314,9 +318,9 @@ export interface CluiApi {
   /** Stop and clean up a session's process. */
   stopSession: (handleId: string) => Promise<void>
   /** Answer a pending interactive permission request. */
-  respondPermission: (handleId: string, verdict: PermissionVerdict) => Promise<void>
+  respondPermission: (handleId: string, verdict: PermissionVerdict) => Promise<AttentionOutcome>
   /** Answer an MCP server's elicitation (the card's Done/Decline/Cancel or form submit). */
-  respondElicitation: (handleId: string, requestId: string, response: ElicitationResponse) => Promise<void>
+  respondElicitation: (handleId: string, requestId: string, response: ElicitationResponse) => Promise<AttentionOutcome>
   /** List past sessions grouped by project. */
   listSessions: () => Promise<ProjectGroup[]>
   /** Delete a past session's transcript. */
@@ -539,7 +543,7 @@ export interface CluiApi {
   /** Starts or stops pointing on a browser tab or an HTML page Preview; main answers with annotate events. */
   annotate: (handleId: string, at: PointAt, on: boolean) => Promise<void>
   onAnnotateEvent: (cb: (handleId: string, e: AnnotateEvent) => void) => () => void
-  browserSiteVerdict: (handleId: string, requestId: string, allow: boolean) => Promise<void>
+  browserSiteVerdict: (handleId: string, requestId: string, allow: boolean) => Promise<AttentionOutcome>
   /** choose: `loginId`; save: the user's fields (the password crosses IPC only here); decline: neither. */
   browserLoginVerdict: (
     handleId: string,
@@ -549,7 +553,7 @@ export interface CluiApi {
       | { action: 'save'; username: string; password: string; totpSeed?: string }
       | { action: 'decline' }
       | { action: 'self' }
-  ) => Promise<void>
+  ) => Promise<AttentionOutcome>
   browserListSites: () => Promise<ApprovedSite[]>
   browserRemoveSite: (site: string) => Promise<void>
   /** Answers a tab's local network ask for `site`; ignored when no tab is asking. Allow reloads the site's pages. */

@@ -1,10 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useSession, type PendingPermission } from '../../store'
 import type { LoginRequest } from '../../../../shared/browser'
-import { Button } from '../Button'
 import { IconCheck, IconLock } from '../Icon'
 import { FieldError, LOGIN_INPUT, RevealButton } from '../LoginFields'
-import { GateFrame, type GateCount } from './GateFrame'
+import { AnswerButton, GateFrame, useAnswering, type Answering, type GateCount } from './GateFrame'
 
 function requestOf(input: unknown): LoginRequest | null {
   const r = input as Partial<LoginRequest> | null
@@ -17,10 +16,19 @@ function requestOf(input: unknown): LoginRequest | null {
 /** Claude asked Clui to sign in. The user picks or saves the login; the model never sees it. */
 export function LoginGate({ request, count }: { request: PendingPermission; count: GateCount }): JSX.Element {
   const respond = useSession((s) => s.respondBrowserLogin)
+  const answering = useAnswering(request)
   const req = requestOf(request.input)
   const decline = (): void => void respond(request.requestId, { action: 'decline' })
-  if (req?.kind === 'choose') return <ChooseLogin req={req} requestId={request.requestId} count={count} onDecline={decline} />
-  return <SaveLogin site={req?.site ?? request.displayName ?? ''} requestId={request.requestId} count={count} onDecline={decline} />
+  const props = { requestId: request.requestId, count, onDecline: decline, answering }
+  if (req?.kind === 'choose') return <ChooseLogin req={req} {...props} />
+  return <SaveLogin site={req?.site ?? request.displayName ?? ''} {...props} />
+}
+
+/** The failed line names what didn't happen, by the button that sent it. */
+function errorOf(a: Answering): string {
+  if (a.sentBy === 'save') return "Couldn't save the login. Your entries are still here. Try again, or sign in yourself."
+  if (a.sentBy === 'fill') return "Couldn't fill the login. Try again."
+  return "Clui couldn't pass your choice to Claude. Try again."
 }
 
 const KICKER = 'Sign-in needed'
@@ -30,12 +38,14 @@ function ChooseLogin({
   req,
   requestId,
   count,
-  onDecline
+  onDecline,
+  answering
 }: {
   req: Extract<LoginRequest, { kind: 'choose' }>
   requestId: string
   count: GateCount
   onDecline: () => void
+  answering: Answering
 }): JSX.Element {
   const respond = useSession((s) => s.respondBrowserLogin)
   const [picked, setPicked] = useState(0)
@@ -68,12 +78,16 @@ function ChooseLogin({
       kicker={KICKER}
       title={`Which login for ${req.site}?`}
       count={count}
+      answering={answering}
+      error={errorOf(answering)}
       footer={
         <div className="ml-auto flex flex-none gap-2">
-          <Button data-ui="gate-secondary" variant="control" size="md" onClick={onDecline}>
+          <AnswerButton answering={answering} name="decline" data-ui="gate-secondary" variant="control" size="md" onClick={onDecline}>
             Not now
-          </Button>
-          <Button
+          </AnswerButton>
+          <AnswerButton
+            answering={answering}
+            name="fill"
             data-ui="gate-primary"
             variant="primary"
             size="md"
@@ -81,7 +95,7 @@ function ChooseLogin({
             onClick={() => loginId && void respond(requestId, { action: 'fill', loginId })}
           >
             Fill
-          </Button>
+          </AnswerButton>
         </div>
       }
     >
@@ -114,12 +128,14 @@ function SaveLogin({
   site,
   requestId,
   count,
-  onDecline
+  onDecline,
+  answering
 }: {
   site: string
   requestId: string
   count: GateCount
   onDecline: () => void
+  answering: Answering
 }): JSX.Element {
   const respond = useSession((s) => s.respondBrowserLogin)
   const [available, setAvailable] = useState<boolean | null>(null)
@@ -148,6 +164,7 @@ function SaveLogin({
   const submit = (): void => {
     setTouched({ username: true, password: true })
     if (!username.trim() || !password) return
+    answering.send('save')
     const s = seed.trim()
     void respond(requestId, { action: 'save', username: username.trim(), password, ...(s ? { totpSeed: s } : {}) })
   }
@@ -172,14 +189,16 @@ function SaveLogin({
         kicker={KICKER}
         title={title}
         count={count}
+        answering={answering}
+        error={errorOf(answering)}
         footer={
           <div className="ml-auto flex flex-none gap-2">
-            <Button data-ui="gate-secondary" variant="control" size="md" onClick={onDecline}>
+            <AnswerButton answering={answering} name="decline" data-ui="gate-secondary" variant="control" size="md" onClick={onDecline}>
               Not now
-            </Button>
-            <Button variant="control" size="md" onClick={self}>
+            </AnswerButton>
+            <AnswerButton answering={answering} name="self" variant="control" size="md" onClick={self}>
               Sign in myself
-            </Button>
+            </AnswerButton>
           </div>
         }
       >
@@ -195,17 +214,19 @@ function SaveLogin({
       title={title}
       count={count}
       describedBy={descId}
+      answering={answering}
+      error={errorOf(answering)}
       footer={
         <div className="ml-auto flex flex-none gap-2">
-          <Button data-ui="gate-secondary" variant="control" size="md" onClick={onDecline}>
+          <AnswerButton answering={answering} name="decline" data-ui="gate-secondary" variant="control" size="md" onClick={onDecline}>
             Not now
-          </Button>
-          <Button variant="control" size="md" onClick={self}>
+          </AnswerButton>
+          <AnswerButton answering={answering} name="self" variant="control" size="md" onClick={self}>
             Sign in myself
-          </Button>
-          <Button data-ui="gate-primary" variant="primary" size="md" onClick={submit} disabled={available === null}>
+          </AnswerButton>
+          <AnswerButton answering={answering} name="save" busyLabel="Saving…" data-ui="gate-primary" variant="primary" size="md" onClick={submit} disabled={available === null}>
             Save and fill
-          </Button>
+          </AnswerButton>
         </div>
       }
     >

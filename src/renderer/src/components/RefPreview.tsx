@@ -20,7 +20,7 @@ export type Peek =
 
 export const STALE_TEXT = 'Source changed. Select it again.'
 const LOST_TEXT = 'Not available. Clui no longer has this change.'
-const SLOW_MS = 400
+export const SLOW_MS = 400
 const lines = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'line' : 'lines'}`
 const spokenLines = ({ start, end }: LineRange): string => (end > start ? `Lines ${start} to ${end}` : `Line ${start}`)
 

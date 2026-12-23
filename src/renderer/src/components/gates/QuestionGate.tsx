@@ -4,9 +4,8 @@
  *  is answered. Wire format: allow + updatedInput = { questions, answers }. */
 import { useCallback, useRef, useState } from 'react'
 import { useSession, type PendingPermission } from '../../store'
-import { Button } from '../Button'
 import { IconCheck, IconMessage } from '../Icon'
-import { GateFrame, type GateCount } from './GateFrame'
+import { AnswerButton, GateFrame, useAnswering, type Answering, type GateCount } from './GateFrame'
 
 interface QOption {
   label: string
@@ -60,6 +59,7 @@ function parseQuestions(input: unknown): Question[] {
 
 export function QuestionGate({ request, count }: { request: PendingPermission; count: GateCount }): JSX.Element {
   const respond = useSession((s) => s.respondPermission)
+  const answering = useAnswering(request)
   const questions = parseQuestions(request.input)
   const [tab, setTab] = useState(0) // active question index
   // Per-question chosen option labels or the FREE_TEXT sentinel.
@@ -197,8 +197,9 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
         kicker="Question"
         title="Claude is asking"
         count={count}
+        answering={answering}
         footer={
-          <QuestionFooter onCancel={cancel} onChat={chatInstead} submitDisabled onSubmit={submit} answeredCount={0} total={0} />
+          <QuestionFooter answering={answering} onCancel={cancel} onChat={chatInstead} submitDisabled onSubmit={submit} answeredCount={0} total={0} />
         }
       >
         <p className="pb-1 text-ui text-dim">Claude asked a question, but it couldn’t be parsed.</p>
@@ -279,6 +280,7 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
       kicker="Question"
       title={q.question}
       count={count}
+      answering={answering}
       onKeyDown={onKeyDown}
       tabs={
         showTabs ? (
@@ -310,6 +312,7 @@ export function QuestionGate({ request, count }: { request: PendingPermission; c
       }
       footer={
         <QuestionFooter
+          answering={answering}
           onCancel={cancel}
           onChat={chatInstead}
           submitDisabled={!allAnswered}
@@ -415,6 +418,7 @@ function PreviewPane({ text, selectedLabel }: { text: string; selectedLabel: str
 }
 
 function QuestionFooter({
+  answering,
   onCancel,
   onChat,
   submitDisabled,
@@ -423,6 +427,7 @@ function QuestionFooter({
   answeredCount,
   total
 }: {
+  answering: Answering
   onCancel: () => void
   onChat: () => void
   submitDisabled: boolean
@@ -433,9 +438,9 @@ function QuestionFooter({
 }): JSX.Element {
   return (
     <div className="flex w-full items-center gap-2">
-      <Button data-ui="gate-secondary" variant="ghost" size="md" onClick={onChat} title="Skip the question and chat freely instead">
+      <AnswerButton answering={answering} name="chat" data-ui="gate-secondary" variant="ghost" size="md" onClick={onChat} title="Skip the question and chat freely instead">
         Chat about this
-      </Button>
+      </AnswerButton>
       <div className="ml-auto flex items-center gap-3">
         {/* Doubles as a submit-scope cue and announces progress so the disabled Submit isn't a dead end for AT. */}
         {total > 0 && (
@@ -444,12 +449,12 @@ function QuestionFooter({
           </span>
         )}
         <div className="flex gap-2">
-          <Button data-ui="gate-secondary" variant="control" size="md" onClick={onCancel}>
+          <AnswerButton answering={answering} name="cancel" data-ui="gate-secondary" variant="control" size="md" onClick={onCancel}>
             Cancel
-          </Button>
-          <Button ref={submitRef} data-ui="gate-primary" variant="primary" size="md" onClick={onSubmit} disabled={submitDisabled}>
+          </AnswerButton>
+          <AnswerButton answering={answering} name="send" ref={submitRef} data-ui="gate-primary" variant="primary" size="md" onClick={onSubmit} disabled={submitDisabled}>
             {total > 1 ? 'Send answers' : 'Send answer'}
-          </Button>
+          </AnswerButton>
         </div>
       </div>
     </div>

@@ -18,8 +18,8 @@ export const safeStorage = {
 }
 // Always rejects, so a test takes the no-Trash fallback and never fills the real Trash.
 export const shell = { trashItem: async () => { throw new Error('no Trash in tests') } }
-// Loaded by the browser manager's module graph; no test constructs them.
-export const session = {}
+// The attention suite constructs a BrowserManager, which installs handlers on its partition.
+export const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {} }) }
 export const protocol = {}
 export class WebContentsView {}
 // The context menu module imports it; tests check only its payload parsing.

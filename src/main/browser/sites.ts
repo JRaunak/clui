@@ -68,8 +68,15 @@ export function isApprovedCached(site: string): boolean {
 export async function approve(site: string): Promise<void> {
   const map = await load()
   if (map.has(site)) return
+  // persist() writes the cache as it stands, so the site goes in first and comes back out if the write fails;
+  // a retry then writes again instead of finding it approved.
   map.set(site, Date.now())
-  await persist()
+  try {
+    await persist()
+  } catch (err) {
+    map.delete(site)
+    throw err
+  }
 }
 
 export async function removeSite(site: string): Promise<void> {

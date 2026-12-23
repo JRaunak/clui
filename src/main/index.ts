@@ -1067,12 +1067,7 @@ function registerIpc(): void {
     browser.clearData({ cookies: what?.cookies === true, cache: what?.cache === true, history: what?.history === true })
   )
 
-  handle(
-    IpcChannels.respondPermission,
-    async (_e, handleId: string, verdict: PermissionVerdict) => {
-      manager.respondPermission(handleId, verdict)
-    }
-  )
+  handle(IpcChannels.respondPermission, (_e, handleId: string, verdict: PermissionVerdict) => manager.respondPermission(handleId, verdict))
 
   handle(IpcChannels.respondElicitation, (_e, handleId: string, requestId: string, response: ElicitationResponse) =>
     manager.respondElicitation(handleId, requestId, response)

@@ -24,7 +24,7 @@ import { agentInfo, agentRunState, agentToolOf, findAgentTool, isAgentTool, isLi
 import { recordOf, workflowSummary } from './lib/workflow'
 import type { CurrentTurn } from './lib/instrument'
 import { compactPoint, suggestAt } from './lib/compaction'
-import type { ApiProvider, StartSideOptions, CluiApi, DispatchResult, McpSignInResult, EffortCaps, ModelUsage, PermissionModeChoice, PermissionVerdict, SessionRuns, SessionUsage, WireAttachment } from '../../shared/ipc'
+import type { ApiProvider, AttentionOutcome, StartSideOptions, CluiApi, DispatchResult, McpSignInResult, EffortCaps, ModelUsage, PermissionModeChoice, PermissionVerdict, SessionRuns, SessionUsage, WireAttachment } from '../../shared/ipc'
 import { formatCost } from './lib/formatCost'
 import { fmtTokens } from './lib/formatTokens'
 import { loadFailureOf, siteKeyOf, type BrowserEvent, type BrowserPaneState, type BrowserState, type TabState } from '../../shared/browser'
@@ -91,6 +91,10 @@ export interface PendingPermission {
   /** The asking workflow agent; it has no Agent tool call to name. */
   agentId?: string
   autoModeUnchecked?: true
+  /** The answer is on its way to main; another answer is dropped until the outcome. */
+  submitting?: true
+  /** How many answers main reported as not landed, so each failure is announced again. Kept through a retry. */
+  failed?: number
 }
 
 /**
@@ -833,6 +837,8 @@ interface SessionStore {
   notice: Notice | null
   /** Polite announcement from the browser (a login Clui filled), read by the browser pane's live region. */
   browserAnnounce: string
+  /** Polite line about an answered Gate, read by GateAnnouncer, which stays mounted with the pane closed. */
+  gateNotice: string
   /** `defaultMode` from ~/.claude/settings.json, null when it sets none; undefined until first read. */
   systemPermissionMode: string | null | undefined
   /** Re-read it (read-only), at app start and when the window regains focus. */
@@ -1007,14 +1013,15 @@ interface SessionStore {
   /** Re-read Git decoration for a session's changed files. A reply older than the handle's latest request is dropped. */
   refreshGitStatus: (handleId: string) => Promise<void>
   /** Change the active session's permission mode mid-session (per-session only). */
-  setPermissionMode: (mode: PermissionModeChoice) => Promise<void>
+  /** The active session's unless `handleId` names one: a Gate's switch lands after its answer, when another may be active. */
+  setPermissionMode: (mode: PermissionModeChoice, handleId?: string) => Promise<void>
   /** Change the active session's model live (per-session only). */
   setModel: (model: ModelChoice) => Promise<void>
   /** Change the active session's effort live (per-session only). */
   setEffort: (effort: EffortChoice) => Promise<void>
   /** Toggle ultracode live for the active session (per-session only). */
   setUltracode: (on: boolean) => Promise<void>
-  respondPermission: (verdict: PermissionVerdict, handleId?: string) => Promise<void>
+  respondPermission: (verdict: PermissionVerdict, handleId?: string) => Promise<Outcome | null>
   /** Dismiss the in-chat compact suggestion for the active session at the current
    *  runway (it re-arms once near auto-compact; resets when context drops). */
   dismissCompactSuggestion: () => void
@@ -1063,14 +1070,14 @@ interface SessionStore {
   /** The transcript's polite region, which stays mounted while the pane is closed. */
   announceStatus: (handleId: string, text: string) => void
   /** Answer a sign-in Gate. The verdict goes straight to main. */
-  respondBrowserLogin: (requestId: string, verdict: BrowserLoginVerdict) => Promise<void>
+  respondBrowserLogin: (requestId: string, verdict: BrowserLoginVerdict) => Promise<Outcome | null>
   /** Answers a page's local network ask; the strip goes once main clears the tab's netAsk. */
   /** False when the choice couldn't be saved: the strip stays up and says so. */
   decideLocalNet: (site: string, allow: boolean) => Promise<boolean>
   /** Repeats in the browser pane's live region even when `text` matches the last announcement. */
   announceBrowser: (text: string) => void
   /** Answer an MCP elicitation Gate. */
-  respondElicitation: (requestId: string, response: ElicitationResponse, handleId?: string) => Promise<void>
+  respondElicitation: (requestId: string, response: ElicitationResponse, handleId?: string) => Promise<Outcome | null>
   /** Set the active session's pane. Opening it replaces a subagent view and needs a cwd; with no tabs it
    *  shows the picker. Half or full is an explicit size choice, kept for that session. */
   setPane: (next: BrowserPaneState) => void
@@ -2332,6 +2339,40 @@ const CONFIG_FIX = 'Move the file aside or repair it, then start a new session.'
 const unrestored = (where: string): Notice => ({ message: `Restoring from the backup didn't fix ${where}, so sessions still can't start. ${CONFIG_FIX}`, tone: 'error', config: true })
 
 /** Launches a failed launch again the way it first went, restoring the config from the CLI's backup this once. */
+type Outcome = AttentionOutcome['outcome']
+
+/**
+ * The request stays mounted while main delivers its answer, so a failure brings back the same Gate with what the
+ * user entered. Null when there's nothing to answer: the request is gone or already submitting.
+ */
+async function answerRequest(
+  get: () => SessionStore,
+  set: (fn: (s: SessionStore) => Partial<SessionStore>) => void,
+  handleId: string,
+  requestId: string,
+  send: () => Promise<AttentionOutcome>
+): Promise<Outcome | null> {
+  const req = sliceOf(get(), handleId)?.pendingPermissions.find((p) => p.requestId === requestId)
+  if (!req || req.submitting) return null
+  const patch = (fn: (p: PendingPermission) => PendingPermission | null) =>
+    set((s) => {
+      const cur = sliceOf(s, handleId)
+      if (!cur) return {}
+      return patchSlice(s, handleId, {
+        pendingPermissions: cur.pendingPermissions.flatMap((p) => (p.requestId === requestId ? (fn(p) ?? []) : [p]))
+      })
+    })
+  patch((p) => ({ ...p, submitting: true }))
+  // A rejected invoke never reached main's owner either; the user can try again.
+  const outcome = await send().then((r) => r.outcome, (): Outcome => 'failed')
+  if (outcome === 'failed') patch((p) => ({ ...p, submitting: undefined, failed: (p.failed ?? 0) + 1 }))
+  else patch(() => null)
+  // A dead process's Gates already left with its ended handling; a live owner that dropped the ask says so.
+  const browser = req.toolName === 'BrowserSite' || req.toolName === 'BrowserLogin'
+  if (outcome === 'gone' && browser && !sliceOf(get(), handleId)?.exited) set(() => ({ gateNotice: toggled('That request was withdrawn.') }))
+  return outcome
+}
+
 function relaunchRestoring(get: () => SessionStore, set: (fn: (s: SessionStore) => Partial<SessionStore>) => void, launch: LaunchOpts, where: string): void {
   set(() => ({ notice: { message: `Restoring ${where} from its backup…`, tone: 'info', untilInit: true, config: true } }))
   const again =
@@ -3046,6 +3087,7 @@ export const useSession = create<SessionStore>((set, get) => ({
   activeHandleId: null,
   notice: null,
   browserAnnounce: '',
+  gateNotice: '',
   systemPermissionMode: undefined,
   refreshSystemPermissionMode: async () => {
     const mode = await window.clui.getSystemPermissionMode().catch(() => null)
@@ -3355,8 +3397,8 @@ export const useSession = create<SessionStore>((set, get) => ({
     get().activateSession(live[nextIdx].handleId)
   },
 
-  setPermissionMode: async (mode) => {
-    const active = activeSlice(get())
+  setPermissionMode: async (mode, handleId) => {
+    const active = handleId ? (get().sessions[handleId] ?? null) : activeSlice(get())
     if (!active) return
     // Optimistically reflect both the choice AND the resolved "active" mode. The
     // CLI applies the change live but does not re-emit a session-init event, so
@@ -3808,29 +3850,17 @@ export const useSession = create<SessionStore>((set, get) => ({
 
   respondPermission: async (verdict, handleId) => {
     const active = handleId ? (sliceOf(get(), handleId) ?? null) : activeSlice(get())
-    if (!active) return
+    if (!active) return null
+    const h = active.handleId
     // Browser Gates are raised by Clui's own MCP server, not the CLI, so their answer goes to main.
-    const req = active.pendingPermissions.find((p) => p.requestId === verdict.requestId)
-    // A second click or Enter on an answered gate must not send the CLI a second answer.
-    if (!req) return
-    if (req.toolName === 'BrowserSite' || req.toolName === 'BrowserLogin') {
-      set((s) =>
-        patchSlice(s, active.handleId, {
-          pendingPermissions: active.pendingPermissions.filter((p) => p.requestId !== verdict.requestId)
-        })
-      )
-      if (req.toolName === 'BrowserSite')
-        await window.clui.browserSiteVerdict(active.handleId, verdict.requestId, verdict.behavior === 'allow')
-      else await window.clui.browserLoginVerdict(active.handleId, verdict.requestId, { action: 'decline' })
-      return
-    }
-    // Optimistically dequeue the request being answered.
-    set((s) =>
-      patchSlice(s, active.handleId, {
-        pendingPermissions: active.pendingPermissions.filter((p) => p.requestId !== verdict.requestId)
-      })
+    const tool = active.pendingPermissions.find((p) => p.requestId === verdict.requestId)?.toolName
+    return answerRequest(get, set, h, verdict.requestId, () =>
+      tool === 'BrowserSite'
+        ? window.clui.browserSiteVerdict(h, verdict.requestId, verdict.behavior === 'allow')
+        : tool === 'BrowserLogin'
+          ? window.clui.browserLoginVerdict(h, verdict.requestId, { action: 'decline' })
+          : window.clui.respondPermission(h, verdict)
     )
-    await window.clui.respondPermission(active.handleId, verdict)
   },
 
   applyEvent: (handleId, e) => {
@@ -5051,13 +5081,8 @@ export const useSession = create<SessionStore>((set, get) => ({
 
   respondBrowserLogin: async (requestId, verdict) => {
     const active = activeSlice(get())
-    if (!active) return
-    set((s) =>
-      patchSlice(s, active.handleId, {
-        pendingPermissions: active.pendingPermissions.filter((p) => p.requestId !== requestId)
-      })
-    )
-    await window.clui.browserLoginVerdict(active.handleId, requestId, verdict)
+    if (!active) return null
+    return answerRequest(get, set, active.handleId, requestId, () => window.clui.browserLoginVerdict(active.handleId, requestId, verdict))
   },
 
   decideLocalNet: async (site, allow) => {
@@ -5077,13 +5102,8 @@ export const useSession = create<SessionStore>((set, get) => ({
 
   respondElicitation: async (requestId, response, handleId) => {
     const active = handleId ? (sliceOf(get(), handleId) ?? null) : activeSlice(get())
-    if (!active) return
-    set((s) =>
-      patchSlice(s, active.handleId, {
-        pendingPermissions: active.pendingPermissions.filter((p) => p.requestId !== requestId)
-      })
-    )
-    await window.clui.respondElicitation(active.handleId, requestId, response)
+    if (!active) return null
+    return answerRequest(get, set, active.handleId, requestId, () => window.clui.respondElicitation(active.handleId, requestId, response))
   },
 
   setPane: (next) => {

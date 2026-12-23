@@ -18,7 +18,14 @@ import { parseTokens } from '../src/renderer/src/lib/formatTokens.ts'
 
 // The store's IPC is stubbed: each call is recorded and resolves true unless `replies` overrides it.
 const calls: { name: string; args: unknown[] }[] = []
-const replies: Record<string, (...args: any[]) => unknown> = { setModel: () => ({ ok: true }) }
+const landed = (requestId: string): unknown => ({ requestId, outcome: 'accepted' })
+const replies: Record<string, (...args: any[]) => unknown> = {
+  setModel: () => ({ ok: true }),
+  respondPermission: (_h, v) => landed(v.requestId),
+  respondElicitation: (_h, id) => landed(id),
+  browserSiteVerdict: (_h, id) => landed(id),
+  browserLoginVerdict: (_h, id) => landed(id)
+}
 ;(globalThis as any).window = {
   clui: new Proxy({}, { get: (_t, name: string) => async (...args: unknown[]) => (calls.push({ name, args }), replies[name] ? replies[name](...args) : true) })
 }
@@ -2770,3 +2777,99 @@ for (const end of [{ type: 'process-exit', code: 1 }, { type: 'process-replaced'
   ok(!!side.fallback && !side.messages.length, 'fallback: a side chat follows the state and adds no row')
   useSession.setState({ sideSessions: {} })
 }
+
+// Attention outcome: the request stays mounted while main delivers it, and only main's outcome takes it down.
+{
+  const KINDS = {
+    permission: { channel: 'respondPermission', ev: { type: 'permission-request', requestId: 'q', toolName: 'Bash', input: {} }, send: () => st().respondPermission({ requestId: 'q', behavior: 'allow', updatedInput: {} }) },
+    elicitation: { channel: 'respondElicitation', ev: { type: 'elicitation-request', requestId: 'q', request: { serverName: 's', message: 'm', mode: 'url', url: 'https://example.com' } }, send: () => st().respondElicitation('q', { action: 'accept' }) },
+    site: { channel: 'browserSiteVerdict', ev: { type: 'browser-event', event: { type: 'site-request', requestId: 'q', site: 'a.example', cause: 'agent', from: null, tab: 1 } }, send: () => st().respondPermission({ requestId: 'q', behavior: 'allow', updatedInput: {} }) },
+    login: { channel: 'browserLoginVerdict', ev: { type: 'browser-event', event: { type: 'login-request', requestId: 'q', request: { kind: 'save', site: 'a.example' }, tab: 1 } }, send: () => st().respondBrowserLogin('q', { action: 'save', username: 'u', password: 'p' }) }
+  } as const
+  const raise = (k: keyof typeof KINDS): void => {
+    const e = KINDS[k].ev as any
+    if (e.type === 'browser-event') st().applyBrowserEvent('h1', e.event)
+    else st().applyEvent('h1', e)
+  }
+  const pending = (): any[] => cur().pendingPermissions
+  const sent = (channel: string): number => calls.filter((c) => c.name === channel).length
+  for (const k of Object.keys(KINDS) as (keyof typeof KINDS)[]) {
+    const { channel, send } = KINDS[k]
+    const saved = replies[channel]
+    for (const outcome of ['accepted', 'gone', 'failed'] as const) {
+      reset({ exited: false })
+      raise(k)
+      let land!: () => void
+      replies[channel] = () => new Promise((r) => (land = () => r({ requestId: 'q', outcome })))
+      const first = send()
+      await new Promise((r) => setTimeout(r, 0))
+      ok(pending()[0]?.submitting === true, `outcome ${k}: the request stays mounted as submitting`)
+      equal(await send(), null, `outcome ${k}: a second answer while submitting is dropped`)
+      equal(sent(channel), 1, `outcome ${k}: the dropped answer reaches no IPC`)
+      land()
+      equal(await first, outcome, `outcome ${k}: the store returns main's ${outcome}`)
+      if (outcome === 'failed') {
+        const p = pending()[0]
+        ok(p?.requestId === 'q' && !p.submitting && p.failed === 1 && pending().length === 1, `outcome ${k}: failed keeps the same request, answerable, once`)
+        replies[channel] = () => ({ requestId: 'q', outcome: 'failed' })
+        await send()
+        equal(pending()[0]?.failed, 2, `outcome ${k}: a second failure counts again`)
+      } else equal(pending().length, 0, `outcome ${k}: ${outcome} takes the request down`)
+    }
+    replies[channel] = saved
+  }
+
+  // A rejected invoke never reached the owner, so it reads as failed and the Gate stays.
+  reset()
+  raise('permission')
+  replies.respondPermission = () => Promise.reject(new Error('ipc'))
+  equal(await KINDS.permission.send(), 'failed', 'outcome: a rejected invoke is failed')
+  equal(pending()[0]?.failed, 1, 'outcome: a rejected invoke keeps the request')
+  replies.respondPermission = (_h, v) => landed(v.requestId)
+
+  // The process exits mid-answer: ended handling clears the Gate, and the late gone puts nothing back or says anything.
+  for (const k of ['permission', 'site'] as const) {
+    reset({ exited: false })
+    useSession.setState({ gateNotice: '', browserAnnounce: '' })
+    raise(k)
+    let land!: () => void
+    const { channel } = KINDS[k]
+    replies[channel] = () => new Promise((r) => (land = () => r({ requestId: 'q', outcome: 'gone' })))
+    const answer = KINDS[k].send()
+    await new Promise((r) => setTimeout(r, 0))
+    st().applyEvent('h1', { type: 'process-exit', code: 0 } as any)
+    equal(pending().length, 0, `exit ${k}: the ended session's Gate is gone`)
+    land()
+    equal(await answer, 'gone', `exit ${k}: the late outcome is gone`)
+    ok(pending().length === 0 && st().gateNotice === '', `exit ${k}: nothing comes back and nothing new is said`)
+    replies[channel] = channel === 'respondPermission' ? (_h, v) => landed(v.requestId) : (_h, id) => landed(id)
+  }
+
+  // A browser ask that vanished while its CLI runs says so once, in the Gate's own region; a CLI gone says nothing.
+  for (const [k, said] of [['site', true], ['login', true], ['permission', false]] as const) {
+    reset({ exited: false })
+    useSession.setState({ gateNotice: '', browserAnnounce: '' })
+    raise(k)
+    const { channel } = KINDS[k]
+    const saved = replies[channel]
+    replies[channel] = () => ({ requestId: 'q', outcome: 'gone' })
+    await KINDS[k].send()
+    equal(st().gateNotice.replace(/\u200b/g, ''), said ? 'That request was withdrawn.' : '', `vanished ${k}: ${said ? 'one polite line' : 'no line'}`)
+    equal(st().browserAnnounce, '', `vanished ${k}: the browser pane doesn't say it too`)
+    if (said) {
+      const first = st().gateNotice
+      raise(k)
+      await KINDS[k].send()
+      ok(st().gateNotice !== first && st().gateNotice.replace(/\u200b/g, '') === 'That request was withdrawn.', `vanished ${k}: a repeat still changes the region, so it speaks`)
+    }
+    replies[channel] = saved
+  }
+}
+
+// A Gate's "Allow & switch" lands after its answer, so it names its session instead of whichever is active by then.
+reset()
+useSession.setState((s) => ({ sessions: { ...s.sessions, h2: { ...s.sessions.h1, handleId: 'h2' } }, activeHandleId: 'h2' }))
+replies.setPermissionMode = () => ({ ok: true })
+await st().setPermissionMode('acceptEdits', 'h1')
+ok(calls.some((c) => c.name === 'setPermissionMode' && c.args[0] === 'h1') && cur().modeChoice === 'acceptEdits' && st().sessions.h2.modeChoice !== 'acceptEdits', 'mode: a named session switches, not the active one')
+delete replies.setPermissionMode
