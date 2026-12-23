@@ -29,3 +29,6 @@ id_rsa*
 .claude/
 .codex/
 design-images/
+
+# Pets bundle installed by scripts/pets-assets.mjs from the locked release
+resources/pets/

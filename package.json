@@ -11,14 +11,14 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "dev": "node scripts/pets-assets.mjs && electron-vite dev",
+    "build": "node scripts/pets-assets.mjs && electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "node --import ./test/support/register.mjs test/run.mjs",
     "verify": "npm run typecheck && npm test && npm run build",
-    "package": "electron-vite build && electron-builder --dir",
-    "dist": "electron-vite build && electron-builder"
+    "package": "node scripts/pets-assets.mjs --required && electron-vite build && electron-builder --dir",
+    "dist": "node scripts/pets-assets.mjs --required && electron-vite build && electron-builder"
   },
   "dependencies": {
     "diff": "^9.0.0",
@@ -76,6 +76,12 @@
     "files": [
       "out/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/pets",
+        "to": "pets"
+      }
     ],
     "mac": {
       "category": "public.app-category.developer-tools",
