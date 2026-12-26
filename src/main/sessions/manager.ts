@@ -10,6 +10,7 @@ import type { FileChangeSummary } from '../../shared/changes'
 import { ChangeLedger, type PublishFn, type SegmentView } from '../surfaces/ledger'
 import { readTasks } from './tasks'
 import { fact } from '../stream'
+import { closeShadow, openShadow } from '../pet/shadow'
 
 /** Stamps `event` where it sends it, so the stamp keeps the order of what main sends. */
 export type EventSink = (handleId: string, event: DomainEvent, generation: number) => void
@@ -73,6 +74,8 @@ export class SessionManager {
       this.close(handleId, session)
     })
     this.sessions.set(handleId, session)
+    // Quick can't be pinned.
+    if (!opts.ephemeral) openShadow(handleId)
     // A spawn can fail synchronously, and the side's exit must come after its membership.
     if (parent) {
       this.parents.set(handleId, parent)
@@ -85,6 +88,7 @@ export class SessionManager {
   private close(handleId: string, s: ClaudeSession): void {
     this.sessions.delete(handleId)
     fact({ type: 'handle-closed', handle: handleId, generation: s.getGeneration() })
+    closeShadow(handleId)
     this.cleanupHandle(handleId)
   }
 

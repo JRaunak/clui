@@ -88,7 +88,7 @@ type Op = { op: 'state' } | { op: 'open'; args: SurfaceTarget & { focus: boolean
 /** Main's half of the presentation bridge: one pending reply per reqId, settled once. */
 export function surfaceBridge(send: (cmd: SurfaceCommand) => boolean, ttl = REPLY_MS, now = Date.now) {
   let generation = 0
-  const pending = new Map<string, { handleId: string; generation: number; sessionGen: number; done: (d: Delivery) => void }>()
+  const pending = new Map<string, { handleId: string; generation: number; sessionGen: number; op: Op; done: (d: Delivery) => void }>()
   const settle = (reqId: string, d: Delivery): void => {
     const p = pending.get(reqId)
     if (!p) return
@@ -104,16 +104,16 @@ export function surfaceBridge(send: (cmd: SurfaceCommand) => boolean, ttl = REPL
       const reqId = randomBytes(16).toString('hex')
       return new Promise((done) => {
         const timer = setTimeout(() => settle(reqId, { ok: false, why: 'unknown' }), ttl)
-        pending.set(reqId, { handleId, generation, sessionGen, done: (d) => (clearTimeout(timer), done(d)) })
+        pending.set(reqId, { handleId, generation, sessionGen, op, done: (d) => (clearTimeout(timer), done(d)) })
         if (!send({ reqId, handleId, generation, expiresAt: now() + ttl, ...op })) settle(reqId, { ok: false, why: 'closed' })
       })
     },
     /** The request this settled, or null when it settled none. */
-    reply(reqId: unknown, value: unknown): { handleId: string; sessionGen: number } | null {
+    reply(reqId: unknown, value: unknown): { handleId: string; sessionGen: number; op: Op } | null {
       const p = typeof reqId === 'string' ? pending.get(reqId) : undefined
       if (!p || p.generation !== generation) return null
       settle(reqId as string, { ok: true, value })
-      return { handleId: p.handleId, sessionGen: p.sessionGen }
+      return { handleId: p.handleId, sessionGen: p.sessionGen, op: p.op }
     },
     /** The handle stopped or exited; whatever it sent may already have applied. */
     retire: (handleId: string) => retire((h) => h !== handleId, 'unknown'),

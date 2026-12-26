@@ -54,6 +54,8 @@ export interface PaneFacts {
 }
 /** `pane-closed`: the tab is active, but the user closed the pane and nothing reopens it on its own. */
 export type OpenOutcome = 'shown' | 'prepared' | 'deferred' | 'pane-closed' | 'unavailable'
+export const OPEN_OUTCOMES: Record<OpenOutcome, true> = { shown: true, prepared: true, deferred: true, 'pane-closed': true, unavailable: true }
+export const isOpenOutcome = (v: unknown): v is OpenOutcome => typeof v === 'string' && Object.hasOwn(OPEN_OUTCOMES, v)
 /** `preview`: Claude's lines landed on a tab showing an HTML or SVG Preview, which marks them only in Source, or a
  *  CSV's grid, which marks the rows holding them. `found`: whether the shown tab found Claude's `text`, absent when it
  *  didn't search in time. `missing`: Claude's diagram parts the drawing doesn't have, absent when it didn't draw in

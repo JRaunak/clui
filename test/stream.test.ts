@@ -4,7 +4,8 @@
 import { SessionManager } from '../src/main/sessions/manager.ts'
 import { BrowserManager } from '../src/main/browser/manager.ts'
 import { surfaceBridge } from '../src/main/surfaces/mcp-surface.ts'
-import { stamp, tap, type Entry } from '../src/main/stream.ts'
+import { stamp, tap } from '../src/main/stream.ts'
+import type { Entry } from '../src/shared/pet.ts'
 import { equal, ok } from './support/harness.mjs'
 
 const spawns = (): any[] => (globalThis as any).__spawns__ || []
@@ -286,7 +287,7 @@ function live(opts: Record<string, unknown> = {}) {
   ;(s.m as any).sessions.get(s.h).respawnWith()
   s.c.emit('close', 0)
   equal(s.m.generationOf(s.h), 2, 'surface: the handle respawned inside the reply window')
-  equal(JSON.stringify(bridge.reply(cmds[0].reqId, {})), JSON.stringify({ handleId: s.h, sessionGen: 1 }), 'surface: the reply carries the generation it was asked in')
+  equal(JSON.stringify(bridge.reply(cmds[0].reqId, {})), JSON.stringify({ handleId: s.h, sessionGen: 1, op: { op: 'state' } }), 'surface: the reply carries the generation it was asked in')
   await asked
   s.m.stopAll()
 }

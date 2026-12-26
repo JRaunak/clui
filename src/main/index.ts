@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { imageMime, MAX_IMAGE_BYTES } from '../shared/attachments'
 import { fact, stamp } from './stream'
+import { seedGates } from './pet/shadow'
+import { artifactOf } from '../shared/pet'
 import { open, readFile, writeFile, mkdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -69,7 +71,7 @@ import { sheetNames, surfaceBridge, surfaceServer } from './surfaces/mcp-surface
 import { converted, converts, glimpses, preflight, wordXml } from './surfaces/office'
 import { pdfPages, soffices } from './surfaces/soffice'
 import { isConvertedText, isOds, isOffice, isPresentation, isWord, laysOut, WORD_XML_MAX, type Flight, type LoOutcome } from '../shared/office'
-import { SURFACE_OPEN_TOOL, SURFACE_STATE_TOOL } from '../shared/surface-tools'
+import { isOpenOutcome, SURFACE_OPEN_TOOL, SURFACE_STATE_TOOL } from '../shared/surface-tools'
 import { systemAppend } from '../shared/native-awareness'
 import {
   getResolvedSettings,
@@ -514,6 +516,7 @@ function registerIpc(): void {
   browser.onDocumentGone = (handleId, tab, reason) => annotator.gone(handleId, tab, reason)
   browser.holdsPins = (handleId, tab) => annotator.holds(handleId, tab)
   browserManager = browser
+  seedGates((h) => browser.gates(h))
   /** Handles whose MEMORY.md was checked. Keyed by handle, so a respawn's init doesn't check again; reopening the
    *  session later is a new process and checks once more. */
   const memoryChecked = new Set<string>()
@@ -998,7 +1001,17 @@ function registerIpc(): void {
   handle(IpcChannels.surfaceReply, (e, reqId: unknown, reply: unknown) => {
     if (!mainWindow || mainWindow.isDestroyed() || e.sender !== mainWindow.webContents) return
     const asked = bridge.reply(reqId, reply)
-    if (asked) fact({ type: 'surface-reply', handle: asked.handleId, generation: asked.sessionGen, requestId: reqId as string })
+    const r = (reply ?? {}) as { outcome?: unknown; preview?: unknown }
+    if (asked?.op.op !== 'open' || !isOpenOutcome(r.outcome)) return
+    fact({
+      type: 'surface-reply',
+      handle: asked.handleId,
+      generation: asked.sessionGen,
+      requestId: reqId as string,
+      outcome: r.outcome,
+      kind: asked.op.args.kind,
+      artifact: artifactOf(asked.op.args, r.preview === true)
+    })
   })
 
   handle(IpcChannels.stopSession, async (_e, handleId: string) => {

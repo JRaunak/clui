@@ -1,0 +1,13 @@
+{
+  "domainEvents": {
+    "mcp-servers": {"policy": "MCP sign-in status for the composer; no pet action. ingest rejects it.", "classification": "explicit-no-op"},
+    "mcp-auth-expired": {"policy": "A sign-in Clui waited on lapsed; the composer shows it, no pet action. ingest rejects it.", "classification": "explicit-no-op"},
+    "model-fallback": {"policy": "Which model answers; the turn's own events drive the pet. ingest rejects it.", "classification": "explicit-no-op"},
+    "model-replied": {"policy": "Model attribution metadata only. ingest rejects it.", "classification": "explicit-no-op"},
+    "memory-over": {"policy": "Main's memory-size warning, not session activity. ingest rejects it.", "classification": "explicit-no-op"},
+    "config-corrupt": {"policy": "The process exit that follows carries the outcome. ingest rejects it.", "classification": "explicit-no-op"},
+    "process-replaced": {"policy": "A respawn is a new generation: the host opens the session again, which drops the old child's work. ingest rejects it.", "classification": "explicit-no-op"},
+    "effort-deferred": {"policy": "Effort-change bookkeeping for the composer; no pet action. ingest rejects it.", "classification": "explicit-no-op"},
+    "schedules": {"policy": "Schedule list metadata; the Cron tools themselves show schedule. ingest rejects it.", "classification": "explicit-no-op"}
+  }
+}

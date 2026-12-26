@@ -26,6 +26,7 @@ import { approve, decideLocalNet, forgetLocalNet, isApproved, isApprovedCached, 
 import { IpcChannels, type AttentionOutcome, type CluiApi } from '../../shared/ipc'
 import { saveLogin } from './vault'
 import { fact, stamp } from '../stream'
+import type { PetBrowserEvent } from '../../shared/pet'
 import { NativeViewSlot, stillOf } from '../surfaces/native-slot'
 
 type LoginVerdict = Parameters<CluiApi['browserLoginVerdict']>[2]
@@ -68,6 +69,7 @@ interface Ask<T> {
   resolve: (v: T) => void
   /** An answer is landing or has landed; another answer to it is `gone`. */
   taken?: boolean
+  seq: number
 }
 
 interface Tab {
@@ -174,17 +176,18 @@ export class BrowserManager {
     void listSites()
   }
 
-  private emit(handleId: string, e: BrowserEvent): void {
+  private emit(handleId: string, e: BrowserEvent): number {
     const generation = this.generation(handleId)
     const seq = stamp({ source: 'browser', handleId, generation, event: e })
     try {
       const win = this.window()
-      if (!win || win.isDestroyed()) return
+      if (!win || win.isDestroyed()) return seq
       const wc = win.webContents
       if (!wc.isDestroyed()) wc.send(IpcChannels.browserEvent, handleId, e, seq, generation)
     } catch {
       /* window torn down mid-send */
     }
+    return seq
   }
 
   private patch(handleId: string, t: Tab, patch: Partial<BrowserState>): void {
@@ -501,6 +504,7 @@ export class BrowserManager {
       if (a.handleId !== handleId || a.tab !== t.id || key.includes('\nsite\n')) continue
       this.asks.delete(key)
       a.resolve({ action: 'decline' })
+      this.answered(handleId, a.requestId, 'gone')
     }
     if (t.view) {
       e.slot.place(t.view, null)
@@ -637,10 +641,18 @@ export class BrowserManager {
     if (existing) return existing as Ask<T>
     let resolve!: (v: T) => void
     const promise = new Promise<T>((r) => (resolve = r))
-    const a: Ask<T> = { handleId, tab, requestId: `br-${++this.seq}`, key, site, promise, resolve }
+    const requestId = `br-${++this.seq}`
+    const a: Ask<T> = { handleId, tab, requestId, key, site, promise, resolve, seq: this.emit(handleId, event(requestId)) }
     this.asks.set(key, a as Ask<unknown>)
-    this.emit(handleId, event(a.requestId))
     return a
+  }
+
+  /** The handle's Gates still up, as their requests were stamped. They outlive the process, so a new generation's pet
+   *  shadow starts from these. */
+  gates(handleId: string): { seq: number; event: PetBrowserEvent }[] {
+    return [...this.asks.values()].flatMap((a) =>
+      a.handleId === handleId ? [{ seq: a.seq, event: { type: a.key.includes('\nsite\n') ? 'site-request' : 'login-request', requestId: a.requestId, tab: a.tab } as const }] : []
+    )
   }
 
   private findAsk(handleId: string, requestId: string): Ask<unknown> | undefined {

@@ -3,7 +3,8 @@
 //
 // Runs the upstream pets suites against the vendored helpers. The suites import their modules
 // by ./ path and read the registry and packages relative to cwd, so every file in LOCK.json is
-// staged at its upstream path in a temp dir and nothing vendored is edited.
+// staged at its upstream path in a temp dir and nothing vendored is edited. The adapter fork's
+// suites import from the repo and run in the same cwd.
 //
 // Offline (test:pets): cwd is that staged tree, so only test/fixtures/pets/ data is read and
 // resources/pets/ never is. --selection swaps the fixture avatars (paths relative to the tree).
@@ -59,7 +60,7 @@ const stage = mkdtempSync(join(tmpdir(), 'clui-pets-test-'))
 let status
 try {
   for (const [file, { path }] of Object.entries(json('src/pet/vendor/upstream/LOCK.json').files)) cpSync(join(repo, file), join(stage, path))
-  const files = suites.map(n => join(stage, 'integration', `${n}.test.mjs`))
+  const files = [...suites.map(n => join(stage, 'integration', `${n}.test.mjs`)), join(repo, 'test/pets/activity.test.mjs'), join(repo, 'test/pets/activity-fork.test.mjs')]
   if (assets) files.push(join(repo, 'test/pets/bundle-match.test.mjs'))
   status = node(['--test', ...files], cwd ?? stage)
 } finally {

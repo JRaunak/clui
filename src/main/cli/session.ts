@@ -23,7 +23,7 @@ import { NdjsonParser } from './ndjson'
 import { EventMapper, liveMcp } from './event-mapper'
 import { stripRuntimeMarkers } from './shell-env'
 import { recordTurnUsage } from '../sessions/usage'
-import type { DispatchFact } from '../stream'
+import type { DispatchFact } from '../../shared/pet'
 
 /** `onWritten` runs right after this exact envelope is written, never for a preparation that isn't. */
 type Prepared = { ok: true; content: string | unknown[]; text: string; onWritten?: () => void } | Extract<DispatchResult, { ok: false }>

@@ -8,7 +8,7 @@
 import { contextUsageOf, needsAuthOf, normalizeSlashCommands, resultPartsOf, notRunOf, parseCliMessage, type DenialSource, type DomainEvent, type PermissionDenial, type PermissionSuggestion, type RateLimit, type TurnEnd, type TurnUsage, type UncheckedKind, workflowProgressOf } from '../../shared/events'
 import { contextWindowForModel, deriveModelInfo, modelKey } from '../../shared/settings'
 import { isAbsolute } from 'node:path'
-import type { DispatchFact } from '../stream'
+import type { DispatchFact } from '../../shared/pet'
 
 type ModelUsage = Record<
   string,

@@ -3,30 +3,7 @@
  * or decides them, so any two entries are ordered whichever handle or channel they came from. Host facts reach taps
  * only, never the main renderer.
  */
-import type { BrowserEvent } from '../shared/browser'
-import type { DomainEvent } from '../shared/events'
-import type { AttentionOutcome } from '../shared/ipc'
-
-/** A process generation's dispatches, as its mapper sees them. A re-`queued` uuid is accepted again. */
-export type DispatchFact = { type: 'dispatch-accepted'; uuid: string } | { type: 'dispatch-retired'; uuids: string[] }
-
-type Scoped = { handle: string; generation: number }
-
-export type HostFact =
-  | (DispatchFact & Scoped)
-  | ({ type: 'attention-outcome' } & AttentionOutcome & Scoped)
-  | ({ type: 'handle-closed' } & Scoped)
-  | ({ type: 'stop-intent' | 'stop-revoked'; taskId: string } & Scoped)
-  | ({ type: 'surface-reply'; requestId: string } & Scoped)
-  | { type: 'side-added' | 'side-removed'; parent: string; side: string }
-  | { type: 'suspend' | 'resume' }
-
-export type Source =
-  | { source: 'session'; handleId: string; generation: number; event: DomainEvent }
-  | { source: 'browser'; handleId: string; generation: number; event: BrowserEvent }
-  | { source: 'host'; fact: HostFact }
-
-export type Entry = Source & { seq: number }
+import type { Entry, HostFact, Source } from '../shared/pet'
 
 let last = 0
 const taps = new Set<(e: Entry) => void>()
