@@ -101,6 +101,23 @@ export interface CluiSettings {
   /** Over-limit MEMORY.md advisories the user closed, as path to the `size:mtimeMs` it had then. Any change to the
    *  file re-arms its advisory. */
   memoryDismissed: Record<string, string>
+  /** The desktop pet. `avatar` is a registry id; only the installed bundle knows the roster, so an id it lacks passes
+   *  here and the consumer falls back. */
+  companion: Companion
+}
+
+export type CompanionSize = 's' | 'm' | 'l'
+export const COMPANION_SIZES: CompanionSize[] = ['s', 'm', 'l']
+export interface Companion {
+  enabled: boolean
+  avatar: string
+  size: CompanionSize
+}
+
+export function isCompanion(v: unknown): v is Companion {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false
+  const { enabled, avatar, size } = v as Record<string, unknown>
+  return Object.keys(v).length === 3 && typeof enabled === 'boolean' && typeof avatar === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(avatar) && (COMPANION_SIZES as unknown[]).includes(size)
 }
 
 /** The slider's range: 200K to 1M in 100K steps. The floor is the smallest model window, so those models always
@@ -695,7 +712,8 @@ export const DEFAULT_SETTINGS: CluiSettings = {
   // The CLI caps it at each model's own window, so a 200K model runs with all of its window.
   autoCompactWindow: 1_000_000,
   fallbackModel: true,
-  memoryDismissed: {}
+  memoryDismissed: {},
+  companion: { enabled: false, avatar: 'clud', size: 'm' }
 }
 
 // Ordered by the risk ramp (safest concrete mode → riskiest), with System Default

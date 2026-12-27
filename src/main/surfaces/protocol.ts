@@ -9,17 +9,22 @@ import { protocol } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { basename, extname, join, relative, sep } from 'node:path'
 import type { HtmlPolicy } from '../../shared/html-view'
+import { PET_SCHEME } from '../../shared/pet'
 import { IMAGE_PATHS_MAX, type FileStat, type ImageCap, type ImageOpen } from '../../shared/files'
 import { imageInfo, readBytes, statFile, within, type FileResource, type Refusal } from './files'
 
 export const SCHEME = 'clui-file'
 const CHUNK = 1024 * 1024
 
-/** Before app ready. Same-origin fetch() needs supportFetchAPI; connect-src still decides per page whether it may.
- *  corsEnabled lets the renderer read an image cap's pixels, which only image caps allow; a page's caps send no
- *  CORS header, so another origin still can't read them. */
+/** Before app ready, both schemes in the one call Electron allows. Same-origin fetch() needs supportFetchAPI;
+ *  connect-src still decides per page whether it may. corsEnabled lets the renderer read an image cap's pixels, which
+ *  only image caps allow; a page's caps send no CORS header, so another origin still can't read them. */
 export function registerScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
+  const privileges = { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+  protocol.registerSchemesAsPrivileged([
+    { scheme: SCHEME, privileges },
+    { scheme: PET_SCHEME, privileges }
+  ])
 }
 
 const LOCAL = 'http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*'

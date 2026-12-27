@@ -12,7 +12,14 @@ import { basename, dirname, isAbsolute } from 'node:path'
 import { imageMime, MAX_IMAGE_BYTES } from '../shared/attachments'
 import { fact, stamp } from './stream'
 import { seedGates } from './pet/shadow'
-import { artifactOf } from '../shared/pet'
+import { ack } from './pet/relay'
+import { destroyPet, onReload, petReady, petState, pinPet, startPet } from './pet/controller'
+import { petAssets } from './pet/assets'
+import { petIpc } from './pet/ipc'
+import { petAssetServer } from './pet/protocol'
+import { petContents } from './pet/window'
+import { fromContents } from './trust'
+import { artifactOf, PET_SCHEME } from '../shared/pet'
 import { open, readFile, writeFile, mkdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -385,11 +392,17 @@ function createWindow(): void {
 
   // Commands sent to an earlier window or renderer can't be answered by this one.
   presentation?.renew()
+  const win = mainWindow
   mainWindow.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
     presentation?.renew()
     imageCaps?.clear()
+    // Here, not only in window-all-closed: the pet is a window too, and would hold that event off.
+    windowGone()
+    destroyPet()
   })
   mainWindow.webContents.on('render-process-gone', () => {
+    destroyPet()
     presentation?.renew()
     htmlViews?.disposeAll()
     imageCaps?.clear()
@@ -403,6 +416,7 @@ function createWindow(): void {
     sheets?.disposeAll()
     libre.stopAll()
   })
+  onReload(mainWindow.webContents, destroyPet)
 
   // Probe runs set CLUI_TEST_INACTIVE so the window opens behind whatever the user is working in.
   mainWindow.on('ready-to-show', () => (process.env.CLUI_TEST_INACTIVE === '1' ? mainWindow?.showInactive() : mainWindow?.show()))
@@ -591,6 +605,7 @@ function registerIpc(): void {
         },
         available: (handleId: string) => changeRefs.available(handleId)
       },
+      __cluiPet: { pin: pinPet, destroy: destroyPet, state: petState },
       __cluiSessions: {
         // The real send's own preparation, with a fresh uuid, and never written: the exact outgoing envelope at zero tokens.
         prepare: (handleId: string, raw: unknown) => {
@@ -681,6 +696,7 @@ function registerIpc(): void {
   imageCaps = images
   // The window's own session; HTML views handle the scheme on their partitions with caps of their own.
   session.defaultSession.protocol.handle(SCHEME, (req) => images.serve(req))
+  session.defaultSession.protocol.handle(PET_SCHEME, petAssetServer(() => petAssets().then((a) => (a.state === 'valid' ? a.root : null))))
   const diffSource: DiffSource = {
     segments: (h, p) => manager.segments(h, p),
     current: async (h, p) => {
@@ -742,18 +758,18 @@ function registerIpc(): void {
     push: (e) => push(IpcChannels.refSourceChanged, e)
   })
 
-  // Reject IPC that doesn't come from the top frame of a real app window: an injected
-  // sub-frame or webview must not reach the privileged bridge. Defense in depth
-  // alongside the CSP + navigation guards; the legit renderer is always the top frame.
-  const fromTrustedFrame = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean =>
-    !e.senderFrame?.parent && BrowserWindow.fromWebContents(e.sender) !== null
+  // The app's bridge answers only the main window's top frame, and the pet's channels only the pet's (E5).
+  const fromMainWindow = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean =>
+    !!mainWindow && !mainWindow.isDestroyed() && fromContents(e, mainWindow.webContents)
+  const fromPetWindow = (e: Electron.IpcMainEvent): boolean => fromContents(e, petContents())
+  petIpc(ipcMain, fromPetWindow, { ready: petReady, ack })
   const handle = (
     channel: string,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors ipcMain.handle's own arg typing
     fn: (e: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown
   ): void => {
     ipcMain.handle(channel, (e, ...args) => {
-      if (!fromTrustedFrame(e)) throw new Error('ipc: untrusted sender')
+      if (!fromMainWindow(e)) throw new Error('ipc: untrusted sender')
       return fn(e, ...args)
     })
   }
@@ -1024,18 +1040,18 @@ function registerIpc(): void {
   })
 
   ipcMain.on(IpcChannels.menuState, (e, next: MenuState) => {
-    if (!fromTrustedFrame(e)) return
+    if (!fromMainWindow(e)) return
     if (JSON.stringify(next) === JSON.stringify(menuState)) return
     menuState = next
     buildMenu()
   })
   ipcMain.on(IpcChannels.browserSetBounds, (e, handleId: string, b: PaneBounds | null) => {
-    if (fromTrustedFrame(e)) browser.setBounds(handleId, b)
+    if (fromMainWindow(e)) browser.setBounds(handleId, b)
   })
   handle(IpcChannels.browserSetVisible, (_e, handleId: string, visible: boolean) => browser.setVisible(handleId, visible))
   handle(IpcChannels.htmlOpen, (_e, handleId: string, tabId: string, path: string, start: unknown) => html.open(handleId, tabId, path, start))
   ipcMain.on(IpcChannels.htmlSetBounds, (e, viewId: string, b: PaneBounds | null) => {
-    if (fromTrustedFrame(e)) html.setBounds(viewId, b)
+    if (fromMainWindow(e)) html.setBounds(viewId, b)
   })
   handle(IpcChannels.htmlSetVisible, (_e, viewId: string, visible: boolean) => html.setVisible(viewId, visible === true))
   handle(IpcChannels.htmlReload, (_e, viewId: string) => html.reload(viewId))
@@ -1202,7 +1218,7 @@ function registerIpc(): void {
     typeof handleId === 'string' ? saveSession(handleId, save, browser.records(handleId) ?? undefined) : Promise.resolve()
   handle(IpcChannels.saveSurfaces, (_e, handleId: string, save: unknown) => saveFor(handleId, save))
   ipcMain.on(IpcChannels.saveSurfacesSync, (e, handleId: unknown, save: unknown) => {
-    if (fromTrustedFrame(e)) void saveFor(handleId, save)
+    if (fromMainWindow(e)) void saveFor(handleId, save)
     e.returnValue = null
   })
   // The grant covers only the path the dialog returned, for the asking session. The renderer's defaultPath only picks where the dialog starts.
@@ -1566,12 +1582,12 @@ function registerIpc(): void {
   // Synchronous: the preload calls this before first paint to set <html data-theme>
   // with no flash. Returns the concrete resolved theme ('dark' | 'light').
   ipcMain.on(IpcChannels.getHomeDirSync, (e) => {
-    e.returnValue = fromTrustedFrame(e) ? homedir() : ''
+    e.returnValue = fromMainWindow(e) ? homedir() : ''
   })
   ipcMain.on(IpcChannels.getResolvedThemeSync, (e) => {
     // Same trusted-frame gate as the async handlers; an untrusted frame just gets the
     // default theme rather than a live read.
-    e.returnValue = fromTrustedFrame(e) ? resolveTheme() : 'dark'
+    e.returnValue = fromMainWindow(e) ? resolveTheme() : 'dark'
   })
 
   // When following the OS theme, repaint the window chrome background on OS change
@@ -1635,6 +1651,7 @@ if (!gotSingleInstanceLock) {
     // Native menus, dialogs and every webContents' prefers-color-scheme follow Clui's theme, not the OS's.
     nativeTheme.themeSource = getSettingsSync().theme
     registerIpc()
+    startPet()
     // The renderer's clock stops while the Mac sleeps, so main says when it did.
     powerMonitor.on('suspend', () => fact({ type: 'suspend' }))
     powerMonitor.on('resume', () => fact({ type: 'resume' }))
@@ -1642,22 +1659,27 @@ if (!gotSingleInstanceLock) {
     createWindow()
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      if (!mainWindow) createWindow()
     })
   })
 }
 
-app.on('window-all-closed', () => {
+function windowGone(): void {
   sessionManager?.stopAll()
   sheets?.disposeAll()
   libre?.stopAll()
   // Stopped sessions emit no exit event, so their pages would outlive the window.
   browserManager?.disposeAll()
   htmlViews?.disposeAll()
+}
+
+app.on('window-all-closed', () => {
+  windowGone()
   if (process.platform !== 'darwin') app.quit()
 })
 
 app.on('before-quit', () => {
+  destroyPet()
   sessionManager?.stopAll()
   diffs?.clear()
 })

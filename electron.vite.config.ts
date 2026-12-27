@@ -28,6 +28,18 @@ function pdfAssets(): Plugin {
   }
 }
 
+// A sandboxed preload can require only electron, so a chunk the two preloads share would fail to load in both.
+// (electron-vite 5.0.0's isolatedEntries would split them, but its progress line crashes the build off a TTY.)
+function standalonePreloads(): Plugin {
+  return {
+    name: 'standalone-preloads',
+    generateBundle(_, bundle) {
+      const shared = Object.values(bundle).filter((c) => c.type === 'chunk' && !c.isEntry)
+      if (shared.length) this.error(`preloads share ${shared.map((c) => c.fileName).join(', ')}; move what both import out of one of them`)
+    }
+  }
+}
+
 export default defineConfig({
   main: {
     build: {
@@ -39,10 +51,11 @@ export default defineConfig({
   preload: {
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts') },
+        input: { index: resolve(__dirname, 'src/preload/index.ts'), pet: resolve(__dirname, 'src/preload/pet.ts') },
         output: { format: 'cjs', entryFileNames: '[name].cjs' }
       }
-    }
+    },
+    plugins: [standalonePreloads()]
   },
   renderer: {
     root: 'src/renderer',
@@ -54,7 +67,7 @@ export default defineConfig({
     },
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/renderer/index.html') }
+        input: { index: resolve(__dirname, 'src/renderer/index.html'), pet: resolve(__dirname, 'src/renderer/pet.html') }
       }
     },
     plugins: [react(), tailwindcss(), pdfAssets()],

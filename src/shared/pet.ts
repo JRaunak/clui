@@ -3,6 +3,7 @@
  * one by one, so text, tool input, paths, URLs and results can't reach the pet by riding along on an object. The
  * adapter's side of it: `docs/pets/activity-adapter.md`.
  */
+import type { ExportedState } from '../pet/lib/activity.mjs'
 import type { BrowserEvent } from './browser'
 import type { DomainEvent, NotRun, RateLimit, SessionTask, TurnEnd } from './events'
 import type { AttentionOutcome } from './ipc'
@@ -359,3 +360,17 @@ const SOURCES: Record<PetEvent['source'], Check> = {
 }
 
 export const isPetEvent = (v: unknown): v is PetEvent => tagged('source', SOURCES)(v)
+
+/** Serves the installed pets tree: `clui-pet://bundle/<path>` (manifests, strips) and `clui-pet://thumbs/<id>.png`. */
+export const PET_SCHEME = 'clui-pet'
+
+export type Restore = { handle: string; state: ExportedState }
+
+/**
+ * `sync`: close each of `close`, restore each of `restore` in order (the parent first) with `mode`, then
+ * `select(parent, sides)`. Entries follow with a higher `seq`. The pet acks a sync or entry by `seq` under its `pinId`.
+ */
+export type RelayMessage =
+  | { type: 'sync'; pinId: string; seq: number; mode: 'init' | 'resync'; close: string[]; restore: Restore[]; parent: string; sides: string[] }
+  | { type: 'entry'; pinId: string; event: PetEvent }
+  | { type: 'unpin'; pinId: string }

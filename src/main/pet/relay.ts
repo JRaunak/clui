@@ -1,25 +1,13 @@
 /**
  * The pin and its transport to the pet (ARCHITECTURE "Snapshot and cursor", "Transport"): membership from the side
  * facts, snapshot-then-forward in one synchronous step, presence coalescing, the queue bound with resync, and the ack
- * watchdog. The pet window is M7's; until then nothing connects a transport.
+ * watchdog. The pet window's controller (controller.ts) connects the transport.
  */
 import { randomUUID } from 'node:crypto'
-import type { ExportedState } from '../../pet/lib/activity.mjs'
-import { project, type PetEvent } from '../../shared/pet'
+import { project, type PetEvent, type RelayMessage } from '../../shared/pet'
 import { tap } from '../stream'
 // Evaluated first, so the shadow's tap is registered before this module's and an export taken in it at `seq` S holds S.
 import { exportState, has } from './shadow'
-
-export type Restore = { handle: string; state: ExportedState }
-
-/**
- * `sync`: close each of `close`, restore each of `restore` in order (the parent first) with `mode`, then
- * `select(parent, sides)`. Entries follow with a higher `seq`. The pet acks a sync or entry by `seq` under its `pinId`.
- */
-export type RelayMessage =
-  | { type: 'sync'; pinId: string; seq: number; mode: 'init' | 'resync'; close: string[]; restore: Restore[]; parent: string; sides: string[] }
-  | { type: 'entry'; pinId: string; event: PetEvent }
-  | { type: 'unpin'; pinId: string }
 
 export type Transport = {
   send: (m: RelayMessage) => void
@@ -160,6 +148,9 @@ export function pin(handle: string): string | null {
   if (up) seed(pin)
   return pin.id
 }
+
+/** The current `pinId`, which a resync replaces. */
+export const pinned = (): string | null => p?.id ?? null
 
 /** The pet is dismissed: it closes what it holds, and the next pin waits for its `ready`. */
 export function unpin(): void {

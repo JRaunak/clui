@@ -64,7 +64,7 @@ const CONSUMERS = new Set<unknown>(['file', 'tree', 'diff', 'editor', 'web'])
 
 // Node doesn't expose the macOS flag; the SDK's fcntl.h defines it as 0x20000000. Anywhere it's
 // unknown, reads fail closed rather than fall back to O_NOFOLLOW, which guards only the last component.
-const NOFOLLOW_ANY = (constants as Record<string, number | undefined>).O_NOFOLLOW_ANY ?? (process.platform === 'darwin' ? 0x20000000 : undefined)
+export const NOFOLLOW_ANY = (constants as Record<string, number | undefined>).O_NOFOLLOW_ANY ?? (process.platform === 'darwin' ? 0x20000000 : undefined)
 // NONBLOCK so a FIFO swapped in after authorization opens at once and fstat can refuse it.
 const READ = constants.O_RDONLY | constants.O_NONBLOCK | (NOFOLLOW_ANY ?? 0)
 

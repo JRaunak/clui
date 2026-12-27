@@ -12,14 +12,14 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { createWriteStream, rmSync } from 'node:fs'
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, posix, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { availability, bundleProblem, checkThumbs, exists, Fail, fail, NOTHING, pngSize, restStrips, sha256, THUMB, verifyBundle } from './pets-check.mjs'
 
 const run = promisify(execFile)
-const THUMB = 96
 const STALL_MS = 60_000
 
 const usage = `usage: node scripts/pets-assets.mjs [--required | --check] [--lock FILE] [--dest DIR]
@@ -73,11 +73,6 @@ function parseArgs(argv) {
   return opts
 }
 
-class Fail extends Error {}
-const fail = msg => {
-  throw new Fail(msg)
-}
-
 async function readLock(file) {
   let lock
   try {
@@ -101,78 +96,17 @@ async function readLock(file) {
 }
 
 const tool = (cmd, args) => run(cmd, args, { maxBuffer: 1 << 24 }).catch(e => fail(`${cmd} failed: ${(e.stderr || e.message).trim()}`))
-const exists = async p => !!(await lstat(p).catch(() => null))
-const isDir = async p => !!(await lstat(p).catch(() => null))?.isDirectory()
+const verifier = file =>
+  run(process.execPath, [file], { cwd: dirname(dirname(file)), maxBuffer: 1 << 20 }).then(
+    r => r.stdout,
+    e => {
+      throw new Error(e.stderr || e.message)
+    }
+  )
 const show = p => {
   const near = relative(process.cwd(), p)
   return near && !near.startsWith('..') ? near : p
 }
-const sha256 = data => createHash('sha256').update(data).digest('hex')
-
-function pngSize(buf) {
-  const sig = '89504e470d0a1a0a'
-  if (buf.length < 24 || buf.subarray(0, 8).toString('hex') !== sig || buf.toString('ascii', 12, 16) !== 'IHDR') return null
-  return [buf.readUInt32BE(16), buf.readUInt32BE(20)]
-}
-
-// Runs the bundle's own verifier from outside the bundle. Returns null on pass, else why not.
-async function verifyBundle(bundle, lock) {
-  if (!(await isDir(bundle))) return 'bundle/ is missing'
-  if (!(await exists(join(bundle, 'verify-bundle.mjs')))) return 'bundle/verify-bundle.mjs is missing'
-  let out
-  try {
-    ;({ stdout: out } = await run(process.execPath, [join(bundle, 'verify-bundle.mjs')], { cwd: dirname(bundle), maxBuffer: 1 << 20 }))
-  } catch (e) {
-    return (e.stderr || e.message).trim()
-  }
-  let result
-  try {
-    result = JSON.parse(out)
-  } catch {
-    return 'verify-bundle.mjs printed no result'
-  }
-  if (result.status !== 'pass') return `verify-bundle.mjs status ${result.status}`
-  if (result.registryVersion !== lock.registryId) return `bundle registry id is ${result.registryVersion}, lock wants ${lock.registryId}`
-  return null
-}
-
-// The registry's avatars with each one's rest strip, read from a verified bundle.
-async function restStrips(bundle) {
-  const json = async rel => JSON.parse(await readFile(join(bundle, ...rel.split('/')), 'utf8'))
-  const registry = await json((await json('bundle-lock.json')).registry)
-  const avatars = []
-  for (const a of registry.avatars) {
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(a.id)) fail(`avatar id ${JSON.stringify(a.id)} is not a safe file name`)
-    const manifest = await json(a.manifest)
-    const source = manifest.sources[manifest.rest.source]
-    const strip = posix.join(posix.dirname(a.manifest), source.src)
-    avatars.push({ id: a.id, strip, stripSha256: a.files[strip], cell: source.cell, index: manifest.rest.index })
-  }
-  return avatars
-}
-
-async function checkThumbs(thumbs, avatars) {
-  if (!(await isDir(thumbs))) return 'thumbs/ is missing'
-  let manifest
-  try {
-    manifest = JSON.parse(await readFile(join(thumbs, 'manifest.json'), 'utf8'))
-  } catch {
-    return 'thumbs/manifest.json is missing or unreadable'
-  }
-  const want = new Set(['manifest.json', ...avatars.map(a => `${a.id}.png`)])
-  const have = await readdir(thumbs)
-  if (have.length !== want.size || !have.every(n => want.has(n))) return 'thumbs/ has missing or extra files'
-  for (const a of avatars) {
-    const m = manifest.avatars?.[a.id]
-    if (!m || m.source !== a.strip || m.sourceSha256 !== a.stripSha256) return `thumbs/${a.id}.png is stale for its source strip`
-    const png = await readFile(join(thumbs, `${a.id}.png`))
-    const size = pngSize(png)
-    if (png.length !== m.bytes || sha256(png) !== m.sha256 || !size || size[0] !== m.width || size[1] !== m.height || Math.max(...size) !== THUMB)
-      return `thumbs/${a.id}.png does not match thumbs/manifest.json`
-  }
-  return null
-}
-
 // sips ignores --cropOffset 0 0 (it centre-crops) and resamples before it crops, so the cell
 // is cut from a sips-decoded BMP here and sips only decodes and scales.
 async function makeThumbs(bundle, out, avatars) {
@@ -307,16 +241,9 @@ async function install(opts, lock) {
   }
   const shown = show(target)
 
-  let bundleWhy = 'nothing installed'
-  if (await exists(target)) {
-    const stamp = await readFile(join(target, 'source.json'), 'utf8').then(JSON.parse, () => null)
-    bundleWhy = stamp?.sha256 && stamp.sha256 === lock.sha256 ? await verifyBundle(join(target, 'bundle'), lock) : 'install is not from the locked zip'
-  }
-  const before = bundleWhy === 'nothing installed' ? 'absent' : 'invalid'
-  if (opts.check) {
-    const why = bundleWhy ?? (await checkThumbs(join(target, 'thumbs'), await restStrips(join(target, 'bundle'))))
-    return why ? { state: bundleWhy ? before : 'invalid', where: shown, why } : { state: 'valid', where: shown }
-  }
+  if (opts.check) return { ...(await availability(target, lock, verifier)), where: shown }
+  const bundleWhy = await bundleProblem(target, lock, verifier)
+  const before = bundleWhy === NOTHING ? 'absent' : 'invalid'
 
   try {
     if (!bundleWhy) {
@@ -345,7 +272,7 @@ async function install(opts, lock) {
     await tool('unzip', ['-q', '-n', zip, '-d', bundle])
     await drop(dl)
     say('verifying')
-    const why = await verifyBundle(bundle, lock)
+    const why = await verifyBundle(bundle, lock, verifier)
     if (why) fail(`downloaded bundle failed verification: ${why}`)
     const avatars = await restStrips(bundle)
     say(`generating ${avatars.length} thumbnails`)

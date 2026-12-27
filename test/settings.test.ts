@@ -20,6 +20,7 @@ import {
   effectiveDisabled,
   toggleDisabled,
   isDisabledConfig,
+  isCompanion,
   fallbackModelFor,
   DEFAULT_SETTINGS
 } from '../src/shared/settings.ts'
@@ -252,6 +253,20 @@ ok(!supportsUltracodeToggle('claude-haiku-4-5'), 'supportsUltracodeToggle: haiku
   equal(onDisk().memoryDismissed?.['/m/MEMORY.md'], '30000:1', 'memory: a dismissal saves its sig')
   writeFileSync(SP, JSON.stringify({ schemaVersion: 1, memoryDismissed: { '/m/MEMORY.md': 3 } }))
   equal(JSON.stringify((await (await fresh()).getResolvedSettings()).values.memoryDismissed), '{}', 'memory: a malformed stored map is dropped')
+}
+// companion: off by default, and a stored value that isn't exactly the shape is dropped whole.
+{
+  equal(JSON.stringify(DEFAULT_SETTINGS.companion), '{"enabled":false,"avatar":"clud","size":"m"}', 'companion: the default is off, clud, medium')
+  ok(
+    ![null, [], { enabled: 1, avatar: 'clud', size: 'm' }, { enabled: true, avatar: '../x', size: 'm' }, { enabled: true, avatar: 'Clud', size: 'm' }, { enabled: true, avatar: 'clud', size: 'xl' }, { enabled: true, avatar: 'clud' }, { enabled: true, avatar: 'clud', size: 's', extra: 1 }].some(isCompanion),
+    'companion: malformed values are rejected'
+  )
+  writeFileSync(SP, JSON.stringify({ schemaVersion: 1, companion: { enabled: true, avatar: 'cinder', size: 'xl' } }))
+  equal(JSON.stringify((await (await fresh()).getResolvedSettings()).values.companion), JSON.stringify(DEFAULT_SETTINGS.companion), 'companion: a malformed stored value is dropped')
+  writeFileSync(SP, JSON.stringify({ schemaVersion: 1 }))
+  const m = await fresh()
+  await m.updateSettings({ companion: { enabled: true, avatar: 'cinder', size: 'l' } })
+  equal(JSON.stringify(onDisk().companion), '{"enabled":true,"avatar":"cinder","size":"l"}', 'companion: a change saves')
 }
 // The appended prompt. The hashes pin its exact text, so a change to it is deliberate.
 {
