@@ -1,7 +1,6 @@
 /**
  * Main's stamped stream, and what the pet may see of it. Every field of the pet's view is one the pet's adapter fork or wrapper reads, copied
- * one by one, so text, tool input, paths, URLs and results can't reach the pet by riding along on an object. The
- * adapter's side of it: `docs/pets/activity-adapter.md`.
+ * one by one, so text, tool input, paths, URLs and results can't reach the pet by riding along on an object.
  */
 import type { ExportedState } from '../pet/lib/activity.mjs'
 import type { BrowserEvent } from './browser'
