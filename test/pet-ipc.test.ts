@@ -4,6 +4,7 @@ import type { IpcMainEvent, WebContents } from 'electron'
 import { petIpc } from '../src/main/pet/ipc.ts'
 import { petContents, setPetContents } from '../src/main/pet/window.ts'
 import { fromContents } from '../src/main/trust.ts'
+import { relay } from '../src/renderer/pet/relay.ts'
 import { PetChannels, type PetApi } from '../src/shared/pet-ipc.ts'
 import type { PetEvent, RelayMessage } from '../src/shared/pet.ts'
 import { equal, ok } from './support/harness.mjs'
@@ -80,12 +81,12 @@ setPetContents(null)
     ready: (id) => void out.push(`ready ${id}`),
     ack: (id, seq) => void out.push(`ack ${id} ${seq}`)
   }
-  ;(globalThis as { window?: unknown }).window = { pet: api }
-  await import('../src/renderer/pet/main.ts')
+  relay(api, Promise.resolve(true))
   const OTHER = '1c8e7d2f-4e3b-4d6c-8f9a-2b3c4d5e6f70'
   const sync = (pinId: string, seq: number): RelayMessage => ({ type: 'sync', pinId, seq, mode: 'resync', close: [], restore: [], parent: 'p', sides: [] })
   const entry = (pinId: string, seq: number): RelayMessage => ({ type: 'entry', pinId, event: { seq } as PetEvent })
   on.pin!(PIN)
+  await Promise.resolve()
   on.activity!(sync(PIN, 1))
   on.activity!(sync(OTHER, 5))
   on.activity!(entry(OTHER, 6))
@@ -97,5 +98,10 @@ setPetContents(null)
   on.activity!({ type: 'unpin', pinId: OTHER })
   on.activity!(entry(OTHER, 9))
   equal(out.join(), `ack ${OTHER} 8`, "page: an unpin for another pin is ignored, and after its own nothing's acked")
-  delete (globalThis as { window?: unknown }).window
+
+  out.length = 0
+  relay(api, Promise.resolve(false))
+  on.pin!(PIN)
+  await Promise.resolve()
+  equal(out.join(), '', 'page: no ready for a pin while nothing is drawn')
 }

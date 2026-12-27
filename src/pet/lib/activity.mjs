@@ -11,6 +11,8 @@
 // - ingest prunes the session's expired pulses, which upstream does only in snapshot().
 // - revokeMonitorStop undoes monitorStoppedByUser when the stop didn't happen.
 // - browserEvent takes eventId.
+// - suspend() and resume(at) apply main's sleep facts to pulse leases, which a renderer's clock can't: it stops
+//   across sleep. No lease runs out in between.
 // - Clui DomainEvent types upstream doesn't list are ignored in ./feature-routing-clui.json.
 import {TransitionPlayer} from '../vendor/upstream/transition-player-v2.mjs';
 
@@ -103,7 +105,7 @@ export function acceptedDropReceipt({handleId,dropId,inputs=[],results=[],attemp
 export class PetActivityAdapter {
   constructor({now=()=>performance.now(),outcomeMs=1400}={}) {
     if(!Number.isFinite(outcomeMs)||outcomeMs<100)throw new RangeError('outcomeMs must be at least 100');
-    this.now=now;this.outcomeMs=outcomeMs;this.sessions=new Map();this.selected=null;this.related=new Set();this.serial=0;this.endings=new Map();
+    this.now=now;this.outcomeMs=outcomeMs;this.sessions=new Map();this.selected=null;this.related=new Set();this.serial=0;this.endings=new Map();this.asleep=null;
   }
   openSession(handleId,{generation=0}={}) {
     if(!id(handleId)||!Number.isInteger(generation))throw new TypeError('Session id and integer generation required');
@@ -152,7 +154,7 @@ export class PetActivityAdapter {
   cue(s,key,action,semantic,{ms=this.outcomeMs,priority=50}={}) {
     if(!this.remember(s,key))return;
     s.pulses.set(key,{action,semantic,episode:`${s.handleId}/${s.generation}/cue/${++this.serial}`,owner:'notice',
-      handleId:s.handleId,priority,expiresAt:this.now()+ms,order:this.serial});
+      handleId:s.handleId,priority,ms,expiresAt:this.now()+ms,order:this.serial});
   }
   attention(s,requestId,source) {
     if(!id(requestId)||s.attention.has(requestId))return;
@@ -172,6 +174,7 @@ export class PetActivityAdapter {
     this.serial=Math.max(this.serial,eventId*SUB);return true;
   }
   prune(s,at) {
+    if(this.asleep!==null)return;
     for(const [key,p] of s.pulses)if(p.expiresAt<=at){this.end(p.episode);s.pulses.delete(key);}
   }
   ingest({handleId,generation=0,turnId,event,eventId}) {
@@ -291,6 +294,17 @@ export class PetActivityAdapter {
   revokeMonitorStop(handleId,taskId,{generation=0}={}) {
     const s=this.sessions.get(handleId),t=s?.background.get(taskId);
     if(!t||s.generation!==generation)return false;t.byUser=false;return true;
+  }
+  // Fed in stream order, so every pulse an entry before the suspend fact cued has an order at or below the mark.
+  // Those were showing when the machine slept and end; the rest came in while asleep and get their whole lease,
+  // which is why prune waits for resume.
+  suspend(){this.asleep??=this.serial;}
+  resume(at=this.now()) {
+    if(this.asleep===null)return;
+    for(const s of this.sessions.values())for(const [key,p] of s.pulses){
+      if(p.order<=this.asleep){this.end(p.episode);s.pulses.delete(key);}else p.expiresAt=at+p.ms;
+    }
+    this.asleep=null;
   }
   exportState(handleId) {
     const s=this.sessions.get(handleId);if(!s)throw new Error('Unknown session');

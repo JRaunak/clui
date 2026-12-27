@@ -2,19 +2,30 @@
  * The pet window's lifecycle (ARCHITECTURE "Windows and input", "Teardown"; E7): creation behind a token, the relay's
  * transport, and teardown on every path that would leave the pet showing state nothing feeds any more.
  */
-import { BrowserWindow, screen, type WebContents } from 'electron'
+import { BrowserWindow, screen, type Rectangle, type WebContents } from 'electron'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { stageOriginForGround } from '../../pet/vendor/upstream/roster-renderer-v1.mjs'
+import type { Frame } from '../../pet/vendor/upstream/transition-player-v2.mjs'
+import type { CompanionSize } from '../../shared/settings'
 import { PetChannels } from '../../shared/pet-ipc'
 import { getSettingsSync } from '../settings/store'
 import { petAssets } from './assets'
 import { connect, pin, pinned, ready, unpin } from './relay'
 import { petContents, setPetContents } from './window'
 
-// D14's S/M/L nominal sizes; the window is the 512-unit stage at that scale.
+// D14's S/M/L nominal sizes; the stage is 512 units at nominal/256 CSS px per unit.
 const NOMINAL = { s: 84, m: 112, l: 140 } as const
 const MARGIN = 24
 
+type Ground = { centerX: number; floorY: number }
+
 let win: BrowserWindow | null = null
+/** What the window shows and where its feet stand, held for the window's life so every pose shares one floor. */
+let scene: { avatar: string; size: CompanionSize; ground: Ground } | null = null
+/** Each avatar's idle sole line in stage units, from the verified bundle's registry. */
+let soles = new Map<string, number>()
+let hooks = false
 let loaded = false
 /** Bumped by every teardown, so a creation that started before one never shows a window. */
 let token = 0
@@ -44,6 +55,7 @@ export function destroyPet(): void {
   token++
   const w = win
   win = null
+  scene = null
   loaded = false
   setPetContents(null)
   unpin()
@@ -61,18 +73,38 @@ function keepOnScreen(): void {
   if (x !== b.x || y !== b.y) win.setPosition(x, y)
 }
 
+/**
+ * The window is the stage's rows 64 to 448, which every frame of every avatar draws inside (specs/M8-look.md), placed
+ * so the avatar's idle sole lands on `floorY`. At all three sizes 64 units is a whole number of px.
+ */
+function bounds(avatar: string, size: CompanionSize, ground: Ground): Rectangle {
+  const n = NOMINAL[size]
+  const o = stageOriginForGround(ground, soles.get(avatar)!, n)
+  return { x: Math.round(o.x), y: Math.round(o.y) + n / 4, width: 2 * n, height: (3 * n) / 2 }
+}
+
+async function readSoles(root: string): Promise<Map<string, number>> {
+  const read = async <T>(p: string): Promise<T> => JSON.parse(await readFile(join(root, 'bundle', p), 'utf8'))
+  const lock = await read<{ registry: string }>('bundle-lock.json')
+  const registry = await read<{ avatars: { id: string; idleSoleY: number }[] }>(lock.registry)
+  return new Map(registry.avatars.map((a) => [a.id, a.idleSoleY]))
+}
+
 async function create(t: number): Promise<void> {
   const assets = await petAssets()
   if (t !== token) return
   if (assets.state !== 'valid') return destroyPet()
-  const size = (512 * NOMINAL[getSettingsSync().companion.size]) / 256
-  // ponytail: bottom-right of the cursor's display; M11 places it where the drag-out drops.
+  soles = await readSoles(assets.root).catch(() => new Map())
+  if (t !== token) return
+  const { avatar: id, size } = getSettingsSync().companion
+  const avatar = soles.has(id) ? id : 'clud'
+  if (!soles.has(avatar)) return destroyPet()
+  const n = NOMINAL[size]
+  // ponytail: feet at the bottom right of the cursor's display; M11 sets the ground where the drag-out drops (D5).
   const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const ground = { centerX: a.x + a.width - MARGIN - n, floorY: a.y + a.height - Math.round((96 * n) / 256) }
   const w = new BrowserWindow({
-    x: a.x + a.width - size - MARGIN,
-    y: a.y + a.height - size - MARGIN,
-    width: size,
-    height: size,
+    ...bounds(avatar, size, ground),
     type: 'panel',
     transparent: true,
     backgroundColor: '#00000000',
@@ -95,6 +127,7 @@ async function create(t: number): Promise<void> {
   // Without skipTransformProcessType, Clui loses its Dock icon and Cmd-Tab entry for the rest of the run (M1.1).
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   win = w
+  scene = { avatar, size, ground }
   const wc = w.webContents
   setPetContents(wc)
   // The page never navigates and opens nothing. A reload fires neither handler, so onReload tears it down.
@@ -110,8 +143,10 @@ async function create(t: number): Promise<void> {
     loaded = true
     wc.send(PetChannels.pin, id)
   })
+  // The page draws this avatar at this size; `hooks` installs the probe's driver in it (petTestHooks).
+  const query: Record<string, string> = { avatar, n: String(n), ...(hooks ? { hooks: '1' } : {}) }
   const dev = process.env['ELECTRON_RENDERER_URL']
-  const load = dev ? wc.loadURL(`${dev}/pet.html`) : wc.loadFile(join(__dirname, '../renderer/pet.html'))
+  const load = dev ? wc.loadURL(`${dev}/pet.html?${new URLSearchParams(query)}`) : wc.loadFile(join(__dirname, '../renderer/pet.html'), { query })
   load.catch(() => w === win && destroyPet())
 }
 
@@ -147,8 +182,37 @@ export function startPet(): void {
 }
 
 /** For the driver's probe. */
-export const petState = (): { window: number | null; pinId: string | null; shown: boolean } => ({
-  window: win && !win.isDestroyed() ? win.id : null,
-  pinId: pinned(),
-  shown: !!win && !win.isDestroyed() && win.isVisible()
-})
+export function petState() {
+  const w = win && !win.isDestroyed() ? win : null
+  return {
+    window: w?.id ?? null,
+    pinId: pinned(),
+    shown: !!w?.isVisible(),
+    hasShadow: w?.hasShadow() ?? null,
+    bounds: w?.getBounds() ?? null,
+    scene: scene && { ...scene, idleSoleY: soles.get(scene.avatar) ?? null }
+  }
+}
+
+/** Under CLUI_TEST_HOOKS only, before any pet opens: the page then installs `__cluiPetTest`. */
+export function petTestHooks(): void {
+  hooks = true
+}
+
+/**
+ * The probe's driver: has the page play `action` on `avatar` at `size`, or draw one `frame` as authored, then moves
+ * the window to that avatar and size on the same ground. The page sizes its canvas itself, so it goes first: a
+ * failed admission leaves the window and scene as they were. Resolves to the page's draw state, or null with no pet
+ * or an unknown avatar.
+ */
+export async function petPlay(o: { avatar: string; size: CompanionSize; action?: string; frame?: Frame }): Promise<unknown> {
+  const w = win
+  if (!hooks || !w || w.isDestroyed() || !scene || !soles.has(o.avatar) || !Object.hasOwn(NOMINAL, o.size)) return null
+  const play = { avatar: o.avatar, n: NOMINAL[o.size], action: o.action ?? 'idle', frame: o.frame }
+  const r: { ok: boolean } = await w.webContents.executeJavaScript(`__cluiPetTest.play(${JSON.stringify(play)})`)
+  if (r.ok && w === win && scene) {
+    scene = { ...scene, avatar: o.avatar, size: o.size }
+    w.setBounds(bounds(o.avatar, o.size, scene.ground))
+  }
+  return r
+}

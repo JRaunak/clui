@@ -1,5 +1,6 @@
 import type { PetBrowserEvent, PetSessionEvent, SurfaceArtifact } from '../../shared/pet'
 import type { OpenOutcome, SurfaceTarget } from '../../shared/surface-tools'
+import type { Frame, Manifest, TransitionPlayer } from '../vendor/upstream/transition-player-v2.mjs'
 
 /** Main's global sequence number, a positive integer. Any other value throws a TypeError. */
 export type Seq = number
@@ -71,6 +72,7 @@ interface Scoped {
 
 export class PetActivityAdapter {
   constructor(options?: { now?: () => number; outcomeMs?: number })
+  readonly now: () => number
   readonly endings: ReadonlyMap<string, 'complete' | 'cancel'>
   /** Only the current turn is read, to pass back as `turnId`: Clui's events carry none. */
   readonly sessions: ReadonlyMap<string, { readonly turnId: string | null }>
@@ -95,4 +97,15 @@ export class PetActivityAdapter {
   exportState(handleId: string): ExportedState
   restore(handleId: string, state: ExportedState, options?: { mode?: 'init' | 'resync' }): void
   snapshot(at?: number): Snapshot
+  /** Main's sleep fact: no lease runs out until `resume`. Repeats before a resume are no-ops. */
+  suspend(): void
+  /** Ends the pulses showing at `suspend` and gives those cued since a whole lease from `at`. */
+  resume(at?: number): void
+}
+
+/** Drives the vendored player from the adapter's primary candidate. */
+export class PetActivityPlayer {
+  constructor(manifest: Manifest, adapter: Pick<PetActivityAdapter, 'now' | 'snapshot' | 'endings'>)
+  readonly player: TransitionPlayer
+  update(deltaMs?: number, at?: number): Snapshot & { frame: Frame; dismissed: boolean }
 }

@@ -1,0 +1,15 @@
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* Sized and offset from main.ts: the stage at the pet's size, its rows 64 to 448 inside the window. Pixelated keeps a
+   compositor rescale nearest-neighbour too. */
+canvas {
+  display: block;
+  position: fixed;
+  left: 0;
+  image-rendering: pixelated;
+}

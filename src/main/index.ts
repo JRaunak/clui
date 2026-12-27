@@ -13,7 +13,7 @@ import { imageMime, MAX_IMAGE_BYTES } from '../shared/attachments'
 import { fact, stamp } from './stream'
 import { seedGates } from './pet/shadow'
 import { ack } from './pet/relay'
-import { destroyPet, onReload, petReady, petState, pinPet, startPet } from './pet/controller'
+import { destroyPet, onReload, petPlay, petReady, petState, petTestHooks, pinPet, startPet } from './pet/controller'
 import { petAssets } from './pet/assets'
 import { petIpc } from './pet/ipc'
 import { petAssetServer } from './pet/protocol'
@@ -555,6 +555,8 @@ function registerIpc(): void {
   }
   if (process.env.CLUI_TEST_HOOKS === '1') {
     // For the harness only, from Playwright's app.evaluate; the shipped app never sets this variable.
+    petTestHooks()
+    let backdrop: BrowserWindow | null = null
     Object.assign(globalThis, {
       __cluiBrowser: {
         endpoint: (handleId: string) => mcp.endpoint(handleId),
@@ -605,7 +607,31 @@ function registerIpc(): void {
         },
         available: (handleId: string) => changeRefs.available(handleId)
       },
-      __cluiPet: { pin: pinPet, destroy: destroyPet, state: petState },
+      __cluiPet: {
+        pin: pinPet,
+        destroy: destroyPet,
+        state: petState,
+        play: petPlay,
+        // An opaque window under the pet, for compositor checks against a known colour. One level below the
+        // pet's, since the inactive harness app can't order a normal-level window above the frontmost app's. Kept
+        // and moved between captures: a new window takes most of a second to first paint. A panel, like the pet:
+        // only that type joins a full-screen Space, or the capture reads whatever app owns that Space.
+        backdrop: (color: string | null, r?: Electron.Rectangle) => {
+          if (!color) {
+            if (backdrop && !backdrop.isDestroyed()) backdrop.destroy()
+            backdrop = null
+            return
+          }
+          if (!backdrop || backdrop.isDestroyed()) {
+            backdrop = new BrowserWindow({ type: 'panel', frame: false, hasShadow: false, focusable: false, resizable: false, skipTaskbar: true, show: false })
+            backdrop.setAlwaysOnTop(true, 'floating', -1)
+            backdrop.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+          }
+          backdrop.setBackgroundColor(color)
+          if (r) backdrop.setBounds(r)
+          backdrop.showInactive()
+        }
+      },
       __cluiSessions: {
         // The real send's own preparation, with a fresh uuid, and never written: the exact outgoing envelope at zero tokens.
         prepare: (handleId: string, raw: unknown) => {
