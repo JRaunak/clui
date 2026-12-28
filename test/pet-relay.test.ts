@@ -1,9 +1,10 @@
 // Boundary: main's pet relay. A fork instance stands in for the pet: it applies the relay's messages as the pet will
-// (close, restore in order, select, then entries) and acks by seq. Clock and timers are fake, so the 100 ms coalescing
-// window and the 10 s ack watchdog run on `now`.
+// (close, restore in order, select, then entries) and acks by seq. The transport stands in for the window, logging
+// what it's asked to open and close. Clock and timers are fake, so the 100 ms coalescing window, the 10 s ack
+// watchdog and the 10 s dismiss bound run on `now`.
 import { SessionManager } from '../src/main/sessions/manager.ts'
 import { closeShadow, exportState, openShadow } from '../src/main/pet/shadow.ts'
-import { ack, connect, pin, ready, unpin } from '../src/main/pet/relay.ts'
+import { ack, connect, dismissed, pin, pinned, ready, reset, unpin, type Ground } from '../src/main/pet/relay.ts'
 import { fact, stamp, tap } from '../src/main/stream.ts'
 import { apply, project, type Entry, type HostFact, type PetEvent, type RelayMessage } from '../src/shared/pet.ts'
 import { PetActivityAdapter } from '../src/pet/lib/activity.mjs'
@@ -73,13 +74,16 @@ class Pet {
 
 const all: RelayMessage[] = []
 let pet = new Pet()
-let lost = 0
+let closes = 0
+/** Each window the relay opened, by pinId and ground. */
+const opened: { pinId: string; ground: Ground | null }[] = []
 connect({
   send: (m) => {
     all.push(m)
     pet.receive(m)
   },
-  lost: () => void lost++,
+  open: (pinId, ground) => void opened.push({ pinId, ground }),
+  close: () => void closes++,
   timer: (ms, fn) => {
     const t = { at: now + ms, fn }
     timers.push(t)
@@ -87,17 +91,23 @@ connect({
   }
 })
 
+/** Pins `h` with no pet up, returning the pinId its window opened for. */
+function pinNow(h: string): string {
+  ok(pin(h), `pin ${h}`)
+  return pinned()!
+}
+
 /** A pin on a fresh pet; `up` reports ready at once. */
 function start(parent: string, up = true): string {
   pet = new Pet()
   openShadow(parent)
-  const id = pin(parent)!
+  const id = pinNow(parent)
   if (up) ready(id)
   return id
 }
 
 function close(...hs: string[]): void {
-  unpin()
+  reset()
   for (const h of hs) {
     f({ type: 'handle-closed', handle: h, generation: 1 })
     closeShadow(h)
@@ -239,7 +249,7 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   }
   equal(splits.join('; '), '', `continuation: pet matches the reference after the lease at every cut (${cuts} cuts, ${compares} compares)`)
   ok(compares > cuts * 10, 'continuation: enough compares to mean something')
-  equal(lost, 0, 'continuation: an acking pet never loses its transport')
+  equal(closes, 0, 'continuation: an acking pet never loses its transport')
 }
 
 // The shadow's tap runs before the relay's: a member's new generation is exported at the entry that raised it, and
@@ -257,6 +267,8 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   s(P, { type: 'message-start' }, 1)
   ok(!pet.entries().some((e) => e.seq > raised), "generation: the old process's late output stays out")
   equal(pet.a.snapshot().attentionCount, 1, 'generation: the pet shows the ask once')
+  ok(sync.pinId === pet.pinId && pinned() === sync.pinId && sync.mode === 'init', 'generation: an internal respawn keeps the pin, restoring that member with init')
+  ok(!pet.got.some((m) => m.type === 'unpin') && closes === 0, 'generation: and nothing dismisses')
   close(P)
 }
 
@@ -271,7 +283,7 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   const init = c.stdin.writes.map((w: string) => JSON.parse(w)).find((o: any) => o.request?.subtype === 'initialize')?.request_id
   c.stdout.emit('data', JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: init, response: {} } }) + '\n')
   pet = new Pet()
-  const id = pin(h)
+  const id = pinNow(h)
   ready(id)
   await m.send(h, false, async () => ({ ok: true as const, content: 'x', text: 'x' }))
   equal(pet.a.snapshot().primary.owner, 'turn', 'stop: the pinned session is busy on the pet')
@@ -279,12 +291,43 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   equal(pet.got.at(-1)?.type, 'unpin', 'stop: the pet is told to dismiss')
   equal(pet.a.sessions.size, 0, 'stop: and holds nothing')
   equal(exportState(h), null, 'stop: the shadow is freed')
+  equal(closes, 0, 'stop: the window stays while the dismiss plays')
   const sent = all.length
   ready(id)
   s(h, { type: 'message-start' })
   equal(all.length, sent, 'stop: the old pin answers nothing and forwards nothing')
+  dismissed(id)
+  equal(closes, 1, 'stop: dismissed with nothing next, the window closes')
   advance(20_000)
-  equal(lost, 0, 'stop: no watchdog outlives the pin')
+  equal(closes, 1, 'stop: no watchdog outlives the pin')
+  closes = 0
+  m.stopAll()
+}
+
+// Terminal exit (D8): the CLI process dies, the pet dismisses and unpins. The handle a Resume brings is never pinned.
+{
+  ;(globalThis as any).__spawns__ = []
+  const m = new SessionManager((h, e, g) => void stamp({ source: 'session', handleId: h, generation: g, event: e }), () => {})
+  const h = 'rexit'
+  m.start(h, { cliPath: 'claude', cwd: '/tmp', gated: true } as any)
+  const c = (globalThis as any).__spawns__[0]
+  pet = new Pet()
+  const id = pinNow(h)
+  ready(id)
+  c.emit('close', 1)
+  const last = pet.got.at(-1)
+  ok(last?.type === 'unpin' && last.pinId === id, 'exit: the pet is told to dismiss')
+  ok(exportState(h) === null && pinned() === null, 'exit: the shadow and the pin are gone')
+  dismissed(id)
+  equal(closes, 1, 'exit: the window closes after the dismiss')
+  const sent = all.length
+  const windows = opened.length
+  const resumed = 'rexit-resumed'
+  m.start(resumed, { cliPath: 'claude', cwd: '/tmp', gated: true, resumeSessionId: 's' } as any)
+  s(resumed, { type: 'message-start' })
+  f({ type: 'dispatch-accepted', handle: resumed, generation: 1, uuid: 'u1' })
+  ok(all.length === sent && opened.length === windows && pinned() === null, 'resume: the new handle brings no pet')
+  closes = 0
   m.stopAll()
 }
 
@@ -321,7 +364,7 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   openShadow(S)
   f({ type: 'side-added', parent: P, side: S })
   s(S, { type: 'permission-request', requestId: 'o1', toolName: 'Bash', input: {} })
-  const id = pin(P)
+  const id = pinNow(P)
   ready(id)
   const sync = pet.syncs()[0]!
   equal(sync.restore.map((r) => r.handle).join(), `${P},${S}`, 'order: the parent is restored before its side')
@@ -397,32 +440,102 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   close(P, S)
 }
 
-// Re-pin closes the old members; a ready or ack for a pin that's been replaced is dropped.
+// Re-pin (D4): a pet not up yet is retargeted; one that's up dismisses, and the next pin opens only once it has. A
+// ready, dismissed or ack for a pin that's been replaced is dropped.
 {
   const A = 'rpa'
   const B = 'rpb'
   const C = 'rpc'
+  const G: Ground = { centerX: 400, floorY: 700 }
   const first = start(A, false)
   openShadow(B)
-  const second = pin(B)
+  const second = pinNow(B)
+  ok(second !== first && opened.at(-1)?.pinId === second && !pet.got.length, 're-pin: a pet not up yet is retargeted, with no dismiss')
   ready(first)
   equal(pet.got.length, 0, 're-pin: a ready for the replaced pin seeds nothing')
   ready(second)
   equal(pet.syncs()[0]?.pinId, second, 're-pin: the current pin is seeded at its ready')
   openShadow(C)
-  const third = pin(C)
-  const sync = pet.syncs().at(-1)!
-  ok(sync.pinId === third && sync.close.join() === B && sync.restore.map((r) => r.handle).join() === C, 're-pin: with the pet up, old members close and the new pin seeds at once')
-  equal([...pet.a.sessions.keys()].join(), C, 're-pin: the pet holds only the new member')
+  const windows = opened.length
+  ok(pin(C, G), 're-pin: accepted')
+  const asked = pet.got.at(-1)
+  ok(asked?.type === 'unpin' && asked.pinId === second, 're-pin: the pet up is told to dismiss where it stands')
+  ok(pinned() === null && opened.length === windows, 're-pin: nothing pins until it has')
   const sent = pet.got.length
   s(B, { type: 'message-start' })
   equal(pet.got.length, sent, "re-pin: the old member's events no longer reach the pet")
+  dismissed(first)
+  equal(opened.length, windows, 're-pin: a dismissed for an older pin is ignored')
+  dismissed(second)
+  const next = opened.at(-1)!
+  ok(opened.length === windows + 1 && next.ground === G && next.pinId !== second, 're-pin: dismissed, the window opens at the new ground under a new pinId')
+  equal(pinned(), next.pinId, 're-pin: which is the pin now')
+  equal(pet.got.length, sent, 're-pin: and nothing is sent before its ready')
+  ready(next.pinId)
+  const sync = pet.syncs().at(-1)!
+  ok(sync.pinId === next.pinId && sync.mode === 'init' && !sync.close.length && sync.restore.map((r) => r.handle).join() === C, 're-pin: its ready restores the new member, init')
+  equal([...pet.a.sessions.keys()].join(), C, 're-pin: the pet holds only the new member')
+  dismissed(second)
+  ok(opened.length === windows + 1 && pinned() === next.pinId, 're-pin: a late dismissed for the old pin changes nothing')
   s(C, { type: 'message-start' })
   ack(second, Number.MAX_SAFE_INTEGER)
   advance(10_000)
-  equal(lost, 1, "re-pin: an ack for the old pin doesn't satisfy the new one's watchdog")
-  lost = 0
+  equal(closes, 1, "re-pin: an ack for the old pin doesn't satisfy the new one's watchdog")
+  closes = 0
   close(A, B, C)
+}
+
+// Pins while a dismiss plays: the latest wins. Hide or turning the companion off meanwhile leaves nothing next.
+{
+  const A = 'rla'
+  const B = 'rlb'
+  const C = 'rlc'
+  const id = start(A)
+  openShadow(B)
+  openShadow(C)
+  pin(B)
+  pin(C)
+  equal(pet.got.filter((m) => m.type === 'unpin').length, 1, 'latest: one dismiss for both pins')
+  const windows = opened.length
+  dismissed(id)
+  ok(opened.length === windows + 1 && pinned() !== null, 'latest: one window opens')
+  ready(pinned()!)
+  equal(pet.syncs().at(-1)?.parent, C, 'latest: for the last pin')
+  const now = pinned()!
+  pin(A)
+  unpin()
+  dismissed(now)
+  ok(opened.length === windows + 1 && closes === 1 && pinned() === null, 'hide: an unpin during the dismiss drops the pin that waited, and the window closes')
+  closes = 0
+  close(A, B, C)
+}
+
+// The dismiss bound: a page that never answers is taken as hung, and the window closes with no animation after 10 s.
+{
+  const P = 'rdb'
+  const id = start(P)
+  unpin()
+  const last = pet.got.at(-1)
+  ok(last?.type === 'unpin' && last.pinId === id, 'bound: the pet is told to dismiss')
+  advance(9_999)
+  equal(closes, 0, 'bound: not yet at 9.999 s')
+  advance(1)
+  equal(closes, 1, 'bound: closed at 10 s')
+  const windows = opened.length
+  dismissed(id)
+  ok(closes === 1 && opened.length === windows, 'bound: a dismissed after it does nothing')
+  closes = 0
+  close(P)
+}
+
+// An unpin before the pet is up has nothing to dismiss: the window closes at once, and the page is told nothing.
+{
+  const P = 'run'
+  start(P, false)
+  unpin()
+  ok(closes === 1 && !pet.got.length && pinned() === null, 'not up: closed at once, no dismiss')
+  closes = 0
+  close(P)
 }
 
 // Overflow: past 1,024 unacked, a resync with a new pinId that keeps tombstones, the drawn episode and the notices.
@@ -447,8 +560,8 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   equal(JSON.stringify(after.notices), JSON.stringify(before.notices), 'overflow: the showing notice survives')
   ack(first, Number.MAX_SAFE_INTEGER)
   advance(10_000)
-  equal(lost, 1, 'overflow: an ack under the old pinId is dropped')
-  lost = 0
+  equal(closes, 1, 'overflow: an ack under the old pinId is dropped')
+  closes = 0
   close(P)
 }
 
@@ -483,10 +596,10 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   for (let i = 0; i < 1100; i++) s(P, { type: 'message-start' })
   equal(pet.syncs().filter((x) => x.mode === 'resync').length, 1, 'stalled overflow: one resync, 9 s into the backlog')
   advance(9_999)
-  equal(lost, 0, 'stalled overflow: the old backlog no longer times the pet out')
+  equal(closes, 0, 'stalled overflow: the old backlog no longer times the pet out')
   advance(1)
-  equal(lost, 1, 'stalled overflow: 10 s after the resync without an ack does')
-  lost = 0
+  equal(closes, 1, 'stalled overflow: 10 s after the resync without an ack does')
+  closes = 0
   close(P)
 }
 
@@ -495,22 +608,22 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   const A = 'rna'
   const B = 'rnb'
   const id = start(A)
-  equal(pin(B), null, 'no shadow: the pin is refused')
+  ok(!pin(B), 'no shadow: the pin is refused')
   const sent = pet.got.length
   const e = s(A, { type: 'message-start' })
   ok(pet.got.length === sent + 1 && pet.entries().at(-1)?.seq === e && pet.pinId === id, "no shadow: the pet still gets A's entries under A's pin")
   close(A)
 }
 
-// The parent closed before the pet came up: the seed finds nothing, and the waiting pet is told to dismiss.
+// The parent closed before the pet came up: the seed finds nothing, and the window it would feed closes.
 {
   const P = 'rgo'
   const id = start(P, false)
   f({ type: 'handle-closed', handle: P, generation: 1 })
   closeShadow(P)
   ready(id)
-  const m = all.at(-1)
-  ok(m?.type === 'unpin' && m.pinId === id, 'gone at ready: the pet gets an unpin for its pin')
+  ok(closes === 1 && !pet.got.length && pinned() === null, 'gone at ready: the window closes, with nothing sent')
+  closes = 0
   close()
 }
 
@@ -522,20 +635,21 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   advance(9_000)
   pet.ack()
   advance(20_000)
-  equal(lost, 0, 'timeout: nothing pending after the ack, so no watchdog')
+  equal(closes, 0, 'timeout: nothing pending after the ack, so no watchdog')
   s(P, { type: 'message-start' })
   advance(5_000)
   s(P, { type: 'message-start' })
   advance(4_999)
-  equal(lost, 0, 'timeout: not yet at 9.999 s')
+  equal(closes, 0, 'timeout: not yet at 9.999 s')
   advance(1)
-  equal(lost, 1, 'timeout: transport lost at 10 s')
+  equal(closes, 1, 'timeout: transport lost at 10 s')
+  ok(!pet.got.some((m) => m.type === 'unpin'), 'timeout: the window goes with no dismiss (E7)')
   const sent = all.length
   s(P, { type: 'message-start' })
   ready(id)
   ack(id, Number.MAX_SAFE_INTEGER)
   equal(all.length, sent, 'timeout: the relay unpinned and sends nothing more')
-  lost = 0
+  closes = 0
   close(P)
 }
 

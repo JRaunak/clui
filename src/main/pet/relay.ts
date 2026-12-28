@@ -1,7 +1,8 @@
 /**
  * The pin and its transport to the pet (ARCHITECTURE "Snapshot and cursor", "Transport"): membership from the side
- * facts, snapshot-then-forward in one synchronous step, presence coalescing, the queue bound with resync, and the ack
- * watchdog. The pet window's controller (controller.ts) connects the transport.
+ * facts, snapshot-then-forward in one synchronous step, presence coalescing, the queue bound with resync, the ack
+ * watchdog, and the pin model (D4, D8): a pet that's up dismisses before anything else pins. The pet window's
+ * controller (controller.ts) is the transport.
  */
 import { randomUUID } from 'node:crypto'
 import { project, type PetEvent, type RelayMessage } from '../../shared/pet'
@@ -9,10 +10,16 @@ import { tap } from '../stream'
 // Evaluated first, so the shadow's tap is registered before this module's and an export taken in it at `seq` S holds S.
 import { exportState, has } from './shadow'
 
+/** Where the pet's feet go, in screen points. */
+export type Ground = { centerX: number; floorY: number }
+
 export type Transport = {
   send: (m: RelayMessage) => void
-  /** No ack came for 10 s while messages were pending, and the relay has unpinned: destroy the window. */
-  lost: () => void
+  /** A window for `pinId` with its feet at `ground`, or where it stands: a new one, or this one hidden and moved for
+   *  the next hatch. Its page answers `ready`. */
+  open: (pinId: string, ground: Ground | null) => void
+  /** Nothing will feed the window: a dismiss ended with no pin next, or the transport is lost (E7). Destroy it. */
+  close: () => void
   /** A monotonic one-shot timer, returning its cancel. */
   timer?: (ms: number, fn: () => void) => () => void
 }
@@ -34,6 +41,11 @@ const PRESENCE = new Set(['text-delta', 'thinking-delta', 'tool-use-input-delta'
 const COALESCE_MS = 100
 const QUEUE = 1024
 const ACK_MS = 10_000
+/**
+ * The longest dismiss on the roster is 6.04 s (Conan's file-search exit cleanup, 3.6 s, then the dismiss, 2.44 s).
+ * Past this the page is taken as hung and the window goes with no animation, like a lost ack.
+ */
+const DISMISS_MS = 10_000
 
 const timeout = (ms: number, fn: () => void): (() => void) => {
   const t = setTimeout(fn, ms)
@@ -46,8 +58,11 @@ const sides = new Map<string, string>()
 const gens = new Map<string, number>()
 let last = 0
 let transport: Transport | null = null
-let up = false
 let p: Pin | null = null
+/** The pin the pet is dismissing, and the cancel of the bound on hearing it has. */
+let leaving: { id: string; cancel: () => void } | null = null
+/** What pins once the dismiss ends. */
+let next: { handle: string; ground: Ground | null } | null = null
 
 export function connect(t: Transport): void {
   transport = t
@@ -58,7 +73,7 @@ const timer = (ms: number, fn: () => void): (() => void) => (transport?.timer ??
 function send(pin: Pin, m: RelayMessage, seq: number): void {
   transport?.send(m)
   pin.pending.push(seq)
-  pin.watchdog ??= timer(ACK_MS, lost)
+  pin.watchdog ??= timer(ACK_MS, close)
 }
 
 function flush(pin: Pin): void {
@@ -114,59 +129,87 @@ function forward(pin: Pin, event: PetEvent): void {
   pin.held.set(event.handleId, event)
 }
 
-function release(): Pin | null {
-  const pin = p
-  pin?.window?.()
-  pin?.watchdog?.()
-  p = null
-  up = false
+/** Forgets the pin, the dismiss and what was next: the window is gone. */
+export function reset(): void {
+  p?.window?.()
+  p?.watchdog?.()
+  leaving?.cancel()
+  p = leaving = next = null
   gens.clear()
-  return pin
 }
 
-function lost(): void {
-  release()
-  transport?.lost()
+function close(): void {
+  reset()
+  transport?.close()
 }
 
 function seed(pin: Pin): void {
-  if (!exportState(pin.parent)) return unpin()
+  if (!exportState(pin.parent)) return close()
   const members = [...sides].flatMap(([side, parent]) => (parent === pin.parent ? [side] : []))
-  sync(pin, 'init', [pin.parent, ...members], [...gens.keys()])
+  sync(pin, 'init', [pin.parent, ...members], [])
+}
+
+/** A fresh pin, exported and forwarded from the page's `ready`. */
+function open(handle: string, ground: Ground | null): void {
+  p?.window?.()
+  p?.watchdog?.()
+  p = { id: randomUUID(), parent: handle, cursor: null, pending: [], held: new Map(), window: null, watchdog: null }
+  transport?.open(p.id, ground)
+}
+
+/** The pet up drops its members and plays `dismiss` where it stands; `dismissed` or the bound ends that. */
+function dismiss(pin: Pin): void {
+  pin.window?.()
+  pin.watchdog?.()
+  p = null
+  gens.clear()
+  // Set before the send: a transport may answer inside it.
+  leaving = { id: pin.id, cancel: timer(DISMISS_MS, close) }
+  transport?.send({ type: 'unpin', pinId: pin.id })
 }
 
 /**
- * Pins `handle`, returning its `pinId`. With the pet already up, the old members close and the new ones restore now;
- * else at `ready`. Null for a handle with no shadow (Quick, or closed), and the current pin stays.
+ * Pins `handle` with its feet at `ground`, or where the pet stands. A pet that's up dismisses first and this pin waits
+ * for it (D4), the latest pin winning; one still being created is retargeted. False for a handle with no shadow
+ * (Quick, or closed), and the pet stays as it is.
  */
-export function pin(handle: string): string | null {
-  if (!has(handle)) return null
-  p?.window?.()
-  p?.watchdog?.()
-  const pin: Pin = { id: randomUUID(), parent: handle, cursor: null, pending: [], held: new Map(), window: null, watchdog: null }
-  p = pin
-  if (up) seed(pin)
-  return pin.id
+export function pin(handle: string, ground: Ground | null = null): boolean {
+  if (!has(handle)) return false
+  if (p && p.cursor !== null) {
+    next = { handle, ground }
+    dismiss(p)
+  } else if (leaving) next = { handle, ground }
+  else open(handle, ground)
+  return true
 }
 
-/** The current `pinId`, which a resync replaces. */
+/** The current `pinId`, which a resync replaces; null while the pet dismisses. */
 export const pinned = (): string | null => p?.id ?? null
 
 /** The session the pet is pinned to. */
 export const pinnedHandle = (): string | null => p?.parent ?? null
 
-/** The pet is dismissed: it closes what it holds, and the next pin waits for its `ready`. */
+/** Terminal exit, session close, Hide, companion off: the pet dismisses, then closes. One not up yet closes now. */
 export function unpin(): void {
-  // Once the pet is up it holds the pin or waits on it, even when the seed found the parent already gone.
-  const wasUp = up
-  const pin = release()
-  if (pin && wasUp) transport?.send({ type: 'unpin', pinId: pin.id })
+  next = null
+  if (leaving) return
+  if (p && p.cursor !== null) return dismiss(p)
+  close()
+}
+
+/** The page finished the dismiss for `pinId`. */
+export function dismissed(pinId: string): void {
+  if (leaving?.id !== pinId) return
+  const to = next
+  leaving.cancel()
+  leaving = next = null
+  if (!to || !has(to.handle)) return close()
+  open(to.handle, to.ground)
 }
 
 /** The pet is up for `pinId`: export its members at this moment and forward from here. */
 export function ready(pinId: string): void {
   if (!transport || !p || p.id !== pinId || p.cursor !== null) return
-  up = true
   seed(p)
 }
 
@@ -176,7 +219,7 @@ export function ack(pinId: string, seq: number): void {
   const pin = p
   while (pin.pending.length && pin.pending[0] <= seq) pin.pending.shift()
   pin.watchdog?.()
-  pin.watchdog = pin.pending.length ? timer(ACK_MS, lost) : null
+  pin.watchdog = pin.pending.length ? timer(ACK_MS, close) : null
 }
 
 tap((e) => {

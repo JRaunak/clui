@@ -1,6 +1,6 @@
 // Boundary: the pet renderer's clock (src/renderer/pet/clock.ts) and host arbiter (arbiter.ts) driving the adapter
 // fork and the vendored player on real manifests. Time and timers are fake; `draws` is everything the clock asked the
-// canvas to draw. M1.6's arbiter checks for the rows that exist (hatch, swap) live here.
+// canvas to draw. M1.6's arbiter checks for the rows that exist (hatch, swap, dismiss) live here.
 import { readFileSync } from 'node:fs'
 import { PetActivityAdapter, PetActivityPlayer } from '../src/pet/lib/activity.mjs'
 import { arbiter, type Arbiter } from '../src/renderer/pet/arbiter.ts'
@@ -50,6 +50,7 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   let player: PetActivityPlayer
   const src: Arbiter | null = arbiter ? arbiterOf(a, () => player.player) : null
   const draws: { source: string; index: number; label: string; action: string }[] = []
+  let gone = 0
   const start = (m: any): Clock => {
     player = new PetActivityPlayer(m, src ?? a)
     return startClock({
@@ -59,7 +60,8 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
       timer,
       stills: reduced ? stills : null,
       label: (s) => label(s, 3),
-      draw: (f, label) => draws.push({ source: f.source, index: f.index, label, action: player.player.id })
+      draw: (f, label) => draws.push({ source: f.source, index: f.index, label, action: player.player.id }),
+      dismissed: () => void gone++
     })
   }
   const t = {
@@ -71,6 +73,10 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
     clock: start(manifest),
     get player() {
       return player
+    },
+    /** How many times the clock reported a finished dismiss. */
+    get gone() {
+      return gone
     },
     /** What the player would be given now; the arbiter's own check, as the next update makes it. */
     presented: () => src!.snapshot(now).primary,
@@ -206,6 +212,55 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   for (let i = 0; i < 400 && t.player.player.id === 'hatch'; i++) advance(20)
   equal(t.player.player.id, 'bash', 'swap: then bash resumes')
   ok(!t.draws.slice(from).some((d) => d.action === 'idle'), 'swap: with no idle frame between')
+  t.clock.stop()
+}
+
+// Dismiss outranks every other row and cuts in over work; done, it holds the terminal frame and is reported once, and
+// only the next pin's hatch ends it.
+{
+  const t = pet({ arbiter: true })
+  const terminal = manifest.reviewTransitionPolicy.dismiss.terminalFrame
+  t.turn()
+  t.emit({ type: 'tool-use-start', id: 'b1', name: 'Bash' })
+  t.clock.poke()
+  advance(500)
+  equal(t.player.player.id, 'bash', 'dismiss: bash before')
+  t.src!.request('dismiss')
+  t.clock.poke()
+  t.src!.request('hatch')
+  t.src!.request('swap')
+  equal(t.presented().action, 'dismiss', 'dismiss: a hatch or swap asked meanwhile is refused')
+  for (let i = 0; i < 400 && !t.gone; i++) advance(20)
+  equal(t.gone, 1, 'dismiss: reported done')
+  ok(t.draws.some((d) => d.action === 'dismiss'), 'dismiss: it played')
+  equal(`${t.draws.at(-1)?.source}/${t.draws.at(-1)?.index}`, `${terminal.source}/${terminal.index}`, 'dismiss: and the terminal frame shows')
+  const n = t.draws.length
+  advance(10_000)
+  equal(t.gone, 1, 'dismiss: reported once')
+  ok(t.presented().action === 'dismiss' && t.draws.length === n, 'dismiss: never done on its own, nothing else drawn')
+  t.src!.request('hatch')
+  t.clock.poke()
+  equal(t.player.player.id, 'hatch', 'dismiss: the next pin hatches over it')
+  t.clock.stop()
+}
+
+// Reduced motion: dismiss completes on its sample end with no event, poke or frame wake, and shows the terminal frame.
+{
+  const t = pet({ reduced: true, arbiter: true })
+  const d = manifest.actions.dismiss.phases
+  const total = [...d.entry.durationsMs, ...d.sample.durationsMs].reduce((x: number, y: number) => x + y, 0)
+  const terminal = manifest.reviewTransitionPolicy.dismiss.terminalFrame
+  fired = 0
+  t.src!.request('dismiss')
+  t.clock.poke()
+  equal(t.player.player.id, 'dismiss', 'reduced dismiss: playing')
+  advance(total - 1)
+  equal(t.gone, 0, 'reduced dismiss: not done before its sample ends')
+  advance(1)
+  equal(t.gone, 1, 'reduced dismiss: done at its sample end')
+  equal(fired, 2, 'reduced dismiss: in two wakes, its entry end and its sample end')
+  equal(`${t.draws.at(-1)?.source}/${t.draws.at(-1)?.index}`, `${terminal.source}/${terminal.index}`, 'reduced dismiss: the terminal frame shows')
+  equal(timers.length, 0, 'reduced dismiss: no wake after')
   t.clock.stop()
 }
 

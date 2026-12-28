@@ -13,7 +13,9 @@ import type { Episode, TransitionPlayer } from '../../pet/vendor/upstream/transi
 const ROWS = {
   hatch: { rank: 1, action: 'hatch' },
   // The page replaces the player for a swap, and the new one hatches over the same session state.
-  swap: { rank: 2, action: 'hatch' }
+  swap: { rank: 2, action: 'hatch' },
+  // Never cancelled and never done: the player holds its terminal frame until the next pin's hatch.
+  dismiss: { rank: 4, action: 'dismiss' }
 } as const
 
 export type Host = keyof typeof ROWS
@@ -39,7 +41,7 @@ export function arbiter(a: PetActivityAdapter, player: () => TransitionPlayer | 
       return underlying
     },
     request(kind) {
-      if (want && ROWS[want.kind].rank > ROWS[kind].rank) return
+      if (want && ROWS[want.kind].rank > ROWS[kind].rank && !(kind === 'hatch' && player()?.dismissed)) return
       want = { kind, action: ROWS[kind].action, episode: `host/${kind}/${++n}` }
       seen = false
     },
@@ -48,7 +50,7 @@ export function arbiter(a: PetActivityAdapter, player: () => TransitionPlayer | 
       const p = player()
       // Done once the player has been on it and moved off. Its sample can start late behind a cleanup, so no duration
       // says when (M1.6).
-      if (want && p) {
+      if (want && p && want.kind !== 'dismiss') {
         if (on(p, want.episode)) seen = true
         else if (seen) want = null
       }

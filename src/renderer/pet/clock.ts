@@ -15,6 +15,7 @@
  *   that ran out before the suspend would otherwise wake it every 0 ms until resume.
  * - `reduce(stills)` switches reduced motion live; `reduce(null)` restores motion. Reduced motion draws one still per
  *   action and stops frame wakes, while phase ends and deadlines still wake so finite actions complete.
+ * - `dismissed()` runs once in the wake where the player finishes a dismiss, under reduced motion too.
  * - `stop()` cancels the pending wake; the clock does nothing after it.
  */
 import type { PetActivityAdapter, PetActivityPlayer } from '../../pet/lib/activity.mjs'
@@ -42,6 +43,7 @@ export function startClock(o: {
   now: () => number
   label: (s: Presented) => string
   draw: (frame: Frame, label: string) => void
+  dismissed?: () => void
   stills?: Stills | null
   asleep?: boolean
   timer?: Timer
@@ -54,6 +56,7 @@ export function startClock(o: {
   let dead = false
   let frame: Frame | null = null
   let label: string | null = null
+  let gone = false
 
   function wake(): void {
     if (dead) return
@@ -65,6 +68,8 @@ export function startClock(o: {
     let s = o.player.update(at - last, at)
     last = at
     if (p.episode !== before && p.id === 'idle' && s.primary.action !== 'idle') s = o.player.update(0, at)
+    if (s.dismissed && !gone) o.dismissed?.()
+    gone = s.dismissed
 
     const f = stills ? reducedMotionFrame(p, stills) : s.frame
     const l = o.label(s)

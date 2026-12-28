@@ -125,6 +125,8 @@ let draws = 0
 let shows = 0
 /** Between main's suspend and resume facts, so a clock started then starts asleep too. */
 let asleep = false
+/** Answers main's unpin once the dismiss has played. */
+let leave: (() => void) | null = null
 const hear = hearer()
 
 const waiting = new Map<string, ((ok: boolean) => void)[]>()
@@ -276,6 +278,11 @@ async function place(o: Play): Promise<boolean> {
       caption(l)
       present(f)
     },
+    dismissed: () => {
+      const done = leave
+      leave = null
+      done?.()
+    },
     stills: reduced.matches ? a.stills : null,
     asleep
   })
@@ -319,11 +326,15 @@ if (q.has('hooks')) {
   })
   // Every change of the underlying state, as the player read it, so a probe polling over IPC misses no short state.
   let trail: ReturnType<typeof brief>[] = []
+  // And every action the player went through, so a dismiss then a hatch can be told apart from a hatch alone.
+  let poses: string[] = []
   const read = arb.snapshot
   arb.snapshot = (at) => {
     const s = read(at)
     const b = brief(arb.underlying!)
     if (JSON.stringify(b) !== JSON.stringify(trail.at(-1))) trail = [...trail.slice(-499), b]
+    const id = player?.player.id
+    if (id && id !== poses.at(-1)) poses = [...poses.slice(-99), id]
     return s
   }
   Object.assign(window, {
@@ -334,8 +345,14 @@ if (q.has('hooks')) {
       live: () => ({
         underlying: arb.underlying && brief(arb.underlying),
         presented: player?.player.id ?? null,
-        sessions: [...adapter.sessions.keys()]
+        sessions: [...adapter.sessions.keys()],
+        generations: Object.fromEntries([...adapter.sessions].map(([h, x]) => [h, x.generation]))
       }),
+      poses: (clear = false) => {
+        const t = poses
+        if (clear) poses = []
+        return t
+      },
       /** Every state and attention phrase the label can draw, for the fit check at S. */
       phrases: () => [...new Set([...Object.values(STATES).flatMap((e) => (typeof e === 'string' ? [e] : Object.values(e))), NEEDS_YOU])].filter(Boolean),
       /** Draws `text` in the label when given, and reads the pill back. The widths are the phrase's, where the ellipsis falls. */
@@ -366,6 +383,10 @@ if (q.has('hooks')) {
 relay(window.pet, first, {
   adapter,
   repinned: () => arb.request('hatch'),
+  dismiss: (done) => {
+    leave = done
+    arb.request('dismiss')
+  },
   suspend: () => {
     asleep = true
     if (clock) clock.suspend()

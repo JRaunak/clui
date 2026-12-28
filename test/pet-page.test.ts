@@ -1,7 +1,7 @@
 // Boundary: the pet page's side of the relay (src/renderer/pet/relay.ts) fed by main's real relay and shadows, through
 // a stand-in for the preload bridge. The page restores and applies into its own adapter and acks only what it applied.
 import { closeShadow, openShadow } from '../src/main/pet/shadow.ts'
-import { ack, connect, pin, ready, unpin } from '../src/main/pet/relay.ts'
+import { ack, connect, dismissed, pin, pinned, ready, reset, unpin } from '../src/main/pet/relay.ts'
 import { fact, stamp, tap } from '../src/main/stream.ts'
 import { apply, project, type Entry, type HostFact, type RelayMessage } from '../src/shared/pet.ts'
 import type { PetApi } from '../src/shared/pet-ipc.ts'
@@ -15,6 +15,9 @@ const f = (x: HostFact): number => fact(x)
 const norm = (x: unknown): string => JSON.stringify(x).replace(/\/background\/([^/"]+)\/\d+/g, '/background/$1')
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
+/** Main's side and the page's, in the order they happened, for the re-pin order. */
+const order: string[] = []
+
 /** The preload bridge: main's messages in, `ready` and `ack` out to main's relay, each ack with what the page held then. */
 function bridge(page: Page) {
   let pinCb: (id: string) => void = () => {}
@@ -23,31 +26,64 @@ function bridge(page: Page) {
   const api: PetApi = {
     onPin: (cb) => ((pinCb = cb), () => {}),
     onActivity: (cb) => ((activityCb = cb), () => {}),
-    ready,
+    ready: (id) => {
+      order.push('ready')
+      ready(id)
+    },
     ack: (pinId, seq) => {
       acks.push({ pinId, seq, primary: page.adapter.snapshot(now).primary.action })
       ack(pinId, seq)
-    }
+    },
+    dismissed: (id) => {
+      order.push('dismissed')
+      dismissed(id)
+    },
+    announce: () => {}
   }
   relay(api, Promise.resolve(true), page)
-  return { acks, pin: (id: string) => pinCb(id), send: (m: RelayMessage) => activityCb(m) }
+  return {
+    acks,
+    pin: (id: string) => pinCb(id),
+    send: (m: RelayMessage) => {
+      order.push(m.type)
+      activityCb(m)
+    }
+  }
 }
 
+/** `held` keeps the dismiss playing until the test calls `finish`. */
 function page() {
   const calls: string[] = []
+  let held: (() => void) | null = null
   const p: Page = {
     adapter: new PetActivityAdapter({ now: () => now }),
-    repinned: () => void calls.push('repinned'),
+    repinned: () => {
+      calls.push('repinned')
+      order.push('hatch')
+    },
+    dismiss: (done) => {
+      calls.push('dismiss')
+      held = done
+    },
     suspend: () => void calls.push('suspend'),
     resume: () => void calls.push('resume'),
     applied: () => void calls.push('applied')
   }
-  return { p, calls }
+  return { p, calls, finish: () => held?.() }
 }
 
-unpin()
+reset()
 let to: ReturnType<typeof bridge> | null = null
-connect({ send: (m) => to?.send(m), lost: () => {}, timer: () => () => {} })
+let closes = 0
+connect({
+  send: (m) => to?.send(m),
+  open: (id) => {
+    order.push('open')
+    to?.pin(id)
+  },
+  close: () => void closes++,
+  timer: () => () => {}
+})
 
 // Restore then apply equals live: a pet pinned mid-turn, through the real shadow export, matches an adapter fed every
 // entry from the first, after each later step.
@@ -78,10 +114,10 @@ connect({ send: (m) => to?.send(m), lost: () => {}, timer: () => () => {} })
   s(P, { type: 'tool-use-start', id: 't2', name: 'Bash' })
   s(P, { type: 'permission-request', requestId: 'p1', toolName: 'Bash', input: {}, toolUseId: 't2' })
 
-  const { p, calls } = page()
+  const { p, calls, finish } = page()
   to = bridge(p)
-  const id = pin(P)!
-  to.pin(id)
+  pin(P)
+  const id = pinned()!
   await tick()
   equal(p.adapter.snapshot(now).primary.owner, 'attention', 'page: the restore shows the pending permission')
   equal(to.acks.at(-1)?.pinId, id, 'page: the sync is acked under its pin')
@@ -119,15 +155,25 @@ connect({ send: (m) => to?.send(m), lost: () => {}, timer: () => () => {} })
   ok(!calls.includes('repinned'), 'page: a member restored mid-pin is not a re-pin')
   equal(calls.filter((c) => c === 'suspend' || c === 'resume').join(), 'suspend,resume', 'page: sleep facts reach the clock, in order')
 
-  // A re-pin while up closes the old members and asks for a hatch, once.
+  // Re-pin while up (D4): dismiss where it stands, dismissed, the window opens under a new pinId, its ready restores,
+  // then the hatch, once.
   const Q = 'pg-q'
   openShadow(Q)
-  const next = pin(Q)!
-  equal(calls.filter((c) => c === 'repinned').length, 1, 'page: a re-pin asks for a hatch')
+  order.length = 0
+  pin(Q)
+  equal(p.adapter.sessions.size, 0, 'page: the unpin closes the old members')
+  ok(calls.slice(-2).join() === 'dismiss,applied' && pinned() === null, 'page: and plays the dismiss, with nothing pinned meanwhile')
+  finish()
+  await tick()
+  const next = pinned()!
+  equal(order.join(' > '), 'unpin > dismissed > open > ready > sync > hatch', 'page: re-pin order')
+  ok(!!next && next !== id, 'page: under a new pinId')
+  equal(calls.filter((c) => c === 'repinned').length, 1, 'page: one hatch')
   equal([...p.adapter.sessions.keys()].join(), Q, 'page: holding only the new pin')
   equal(to.acks.at(-1)?.pinId, next, 'page: acked under the new pin')
   unpin()
-  equal(p.adapter.sessions.size, 0, 'page: unpin closes the members')
+  finish()
+  ok(p.adapter.sessions.size === 0 && closes === 1, 'page: unpin closes the members, and the window once the dismiss ends')
   for (const h of [P, S, Q]) {
     f({ type: 'handle-closed', handle: h, generation: 1 })
     closeShadow(h)

@@ -12,7 +12,7 @@ import { PetChannels } from '../../shared/pet-ipc'
 import band from '../../pet/derived/alpha-band.json' with { type: 'json' }
 import { getSettingsSync } from '../settings/store'
 import { petAssets } from './assets'
-import { connect, pin, pinned, pinnedHandle, ready, unpin } from './relay'
+import { connect, pinned, pinnedHandle, ready, reset, type Ground } from './relay'
 import { petContents, setPetContents } from './window'
 
 const MARGIN = 24
@@ -23,8 +23,6 @@ const SOLE_MIN = 352
 
 /** The window's height at nominal `n`: the stage from row 64 to the art's lowest row, then the label band. */
 const height = (n: number): number => Math.ceil(((band.bottom - 64) * n) / 256) + LABEL_BAND
-
-type Ground = { centerX: number; floorY: number }
 
 let win: BrowserWindow | null = null
 /** What the window shows and where its feet stand, held for the window's life so every pose shares one floor. */
@@ -56,7 +54,7 @@ export function destroyToken(): void {
   if (w && !w.isDestroyed()) w.destroy()
 }
 
-/** Idempotent. Cancels a pending creation, unpins, and destroys the window and the drag token. */
+/** Idempotent. Cancels a pending creation, unpins with no dismiss, and destroys the window and the drag token. */
 export function destroyPet(): void {
   token++
   const w = win
@@ -64,7 +62,7 @@ export function destroyPet(): void {
   scene = null
   loaded = false
   setPetContents(null)
-  unpin()
+  reset()
   destroyToken()
   if (w && !w.isDestroyed()) w.destroy()
 }
@@ -97,7 +95,7 @@ async function readRoster(root: string): Promise<typeof roster> {
   return new Map(registry.avatars.map((a) => [a.id, { name: a.name, sole: a.idleSoleY }]))
 }
 
-async function create(t: number): Promise<void> {
+async function create(t: number, ground: Ground | null): Promise<void> {
   const assets = await petAssets()
   if (t !== token) return
   if (assets.state !== 'valid') return destroyPet()
@@ -107,13 +105,13 @@ async function create(t: number): Promise<void> {
   const avatar = roster.has(id) ? id : 'clud'
   if (!roster.has(avatar)) return destroyPet()
   const n = NOMINAL[size]
-  // ponytail: feet at the bottom right of the cursor's display; M11 sets the ground where the drag-out drops (D5).
+  // ponytail: with no ground given, the bottom right of the cursor's display; D5 says the display holding Clui (M12).
   const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   // As high as keeps the window's bottom inside the work area for the lowest-standing avatar.
   const floorY = a.y + a.height - Math.ceil(height(n) - ((SOLE_MIN - 64) * n) / 256)
-  const ground = { centerX: a.x + a.width - MARGIN - n, floorY }
+  const feet = ground ?? { centerX: a.x + a.width - MARGIN - n, floorY }
   const w = new BrowserWindow({
-    ...bounds(avatar, size, ground),
+    ...bounds(avatar, size, feet),
     type: 'panel',
     transparent: true,
     backgroundColor: '#00000000',
@@ -136,7 +134,8 @@ async function create(t: number): Promise<void> {
   // Without skipTransformProcessType, Clui loses its Dock icon and Cmd-Tab entry for the rest of the run (M1.1).
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   win = w
-  scene = { avatar, size, ground }
+  scene = { avatar, size, ground: feet }
+  keepOnScreen()
   const wc = w.webContents
   setPetContents(wc)
   // The page never navigates and opens nothing. A reload fires neither handler, so onReload tears it down.
@@ -160,24 +159,25 @@ async function create(t: number): Promise<void> {
 }
 
 /**
- * Pins `handle` and opens the pet for it, creating the window if there's none. Null for a handle with no shadow, and
- * the current pin stays. With the pet up, the relay re-pins in place (D4) and the page's `ready` is a no-op.
+ * The relay's window for `pinId`: a new one, or this one after its dismiss, hidden and moved to `ground` for the
+ * hatch (D4). It shows at the page's `ready`.
  */
-export function pinPet(handle: string): string | null {
-  const id = pin(handle)
-  if (!id) return null
-  if (!win) void create(++token)
-  else if (loaded) win.webContents.send(PetChannels.pin, id)
-  return id
+function openPet(pinId: string, ground: Ground | null): void {
+  if (!win) return void create(++token, ground)
+  win.hide()
+  if (ground && scene) {
+    scene = { ...scene, ground }
+    win.setBounds(bounds(scene.avatar, scene.size, ground))
+    keepOnScreen()
+  }
+  if (loaded) win.webContents.send(PetChannels.pin, pinId)
 }
 
 /** The page is up for `pinId`: the relay exports and forwards from here, and the pet shows once it has its pin. */
 export function petReady(pinId: string): void {
   ready(pinId)
-  const id = pinned()
-  // The seed found the parent gone and unpinned: nothing would ever feed this window.
-  if (!id) return destroyPet()
-  if (id === pinId) win?.showInactive()
+  // A seed that found the parent gone has closed the window; a stale pin's ready shows nothing.
+  if (pinned() === pinId) win?.showInactive()
 }
 
 /** Who's speaking: the avatar showing and the session it's pinned to; null with no pet. */
@@ -189,7 +189,7 @@ export function petVoice(): { name: string; handle: string } | null {
 
 /** At app ready. */
 export function startPet(): void {
-  connect({ send: (m) => petContents()?.send(PetChannels.activity, m), lost: destroyPet })
+  connect({ send: (m) => petContents()?.send(PetChannels.activity, m), open: openPet, close: destroyPet })
   screen.on('display-removed', () => {
     destroyToken()
     keepOnScreen()

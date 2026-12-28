@@ -2,12 +2,14 @@
 import type { RelayMessage } from './pet'
 
 /** The pet window's bridge, `window.pet` (src/preload/pet.ts). Main names the pin, the page answers `ready` for it,
- *  then acks each `sync` and `entry` by `seq` under that pin. */
+ *  then acks each `sync` and `entry` by `seq` under that pin, and answers an `unpin` with `dismissed` once it has
+ *  played the dismiss. */
 export interface PetApi {
   onPin: (cb: (pinId: string) => void) => () => void
   onActivity: (cb: (m: RelayMessage) => void) => () => void
   ready: (pinId: string) => void
   ack: (pinId: string, seq: number) => void
+  dismissed: (pinId: string) => void
   /** A phrase for main to speak (shared/pet-label.ts), never session text. */
   announce: (phrase: string, attention: boolean) => void
 }
@@ -18,6 +20,7 @@ export const PetChannels = {
   activity: 'pet:activity',
   ready: 'pet:ready',
   ack: 'pet:ack',
+  dismissed: 'pet:dismissed',
   announce: 'pet:announce'
 } as const
 

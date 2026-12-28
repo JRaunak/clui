@@ -75,7 +75,7 @@ export class PetActivityAdapter {
   readonly now: () => number
   readonly endings: ReadonlyMap<string, 'complete' | 'cancel'>
   /** Only the current turn is read, to pass back as `turnId`: Clui's events carry none. */
-  readonly sessions: ReadonlyMap<string, { readonly turnId: string | null }>
+  readonly sessions: ReadonlyMap<string, { readonly turnId: string | null; readonly generation: number }>
   openSession(handleId: string, options?: { generation?: number }): void
   closeSession(handleId: string): void
   select(handleId: string | null, relatedHandles?: string[]): void

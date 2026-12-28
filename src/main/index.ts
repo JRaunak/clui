@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { imageMime, MAX_IMAGE_BYTES } from '../shared/attachments'
 import { fact, stamp } from './stream'
-import { seedGates } from './pet/shadow'
-import { ack } from './pet/relay'
-import { destroyPet, onReload, petPlay, petReady, petState, petTestHooks, petVoice, pinPet, startPet } from './pet/controller'
+import { has as hasShadow, seedGates } from './pet/shadow'
+import { ack, dismissed, pin, unpin } from './pet/relay'
+import { destroyPet, onReload, petPlay, petReady, petState, petTestHooks, petVoice, startPet } from './pet/controller'
 import { petAssets } from './pet/assets'
 import { petIpc } from './pet/ipc'
 import { speech } from './pet/speech'
@@ -609,7 +609,9 @@ function registerIpc(): void {
         available: (handleId: string) => changeRefs.available(handleId)
       },
       __cluiPet: {
-        pin: pinPet,
+        pin,
+        unpin,
+        shadow: hasShadow,
         destroy: destroyPet,
         state: petState,
         play: petPlay,
@@ -796,6 +798,7 @@ function registerIpc(): void {
   petIpc(ipcMain, fromPetWindow, {
     ready: petReady,
     ack,
+    dismissed,
     announce: (phrase, attention) => {
       const v = petVoice()
       if (v) say({ text: `${v.name}: ${phrase}`, handle: v.handle, attention })
@@ -1608,6 +1611,8 @@ function registerIpc(): void {
         browser.repaint()
       }
       html.repolicy()
+      // D13: turning the companion off dismisses the pet.
+      if (('companion' in patch || clear?.includes('companion')) && !next.values.companion.enabled) unpin()
       mainWindow?.webContents.send(IpcChannels.settingsChanged, next)
       return next
     }

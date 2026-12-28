@@ -9,6 +9,8 @@ export type Page = {
   /** Main's sleep facts, which go through the clock. */
   suspend(): void
   resume(): void
+  /** Main unpinned: play the dismiss, then call `done`. */
+  dismiss(done: () => void): void
   /** After each message is applied, before it's acked. */
   applied(): void
 }
@@ -17,7 +19,8 @@ export type Page = {
  * The page's side of the relay (ARCHITECTURE "Snapshot and cursor"). It answers `ready` for a pin only once `drawn`
  * holds, so the window never shows empty. A sync closes, restores in order (the parent first) and selects; entries
  * follow in `seq` order, as main sends them. An ack names only what has been applied: a message that throws is never
- * acked, and main's watchdog tears the pet down.
+ * acked, and main's watchdog tears the pet down. An unpin closes everything and answers `dismissed` once the dismiss
+ * has played; the next pin's sync then hatches.
  */
 export function relay(api: PetApi, drawn: Promise<boolean>, page: Page): void {
   const a = page.adapter
@@ -45,7 +48,8 @@ export function relay(api: PetApi, drawn: Promise<boolean>, page: Page): void {
     if (m.pinId !== pin) return
     if (m.type === 'unpin') {
       for (const h of [...a.sessions.keys()]) a.closeSession(h)
-      pin = shown = null
+      pin = null
+      page.dismiss(() => api.dismissed(m.pinId))
       return page.applied()
     }
     const e = m.event

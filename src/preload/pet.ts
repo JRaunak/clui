@@ -19,6 +19,7 @@ const api: PetApi = {
   },
   ready: (pinId) => ipcRenderer.send(PetChannels.ready, pinId),
   ack: (pinId, seq) => ipcRenderer.send(PetChannels.ack, pinId, seq),
+  dismissed: (pinId) => ipcRenderer.send(PetChannels.dismissed, pinId),
   announce: (phrase, attention) => ipcRenderer.send(PetChannels.announce, phrase, attention)
 }
 
