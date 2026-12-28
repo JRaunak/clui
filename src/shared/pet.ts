@@ -2,7 +2,7 @@
  * Main's stamped stream, and what the pet may see of it. Every field of the pet's view is one the pet's adapter fork or wrapper reads, copied
  * one by one, so text, tool input, paths, URLs and results can't reach the pet by riding along on an object.
  */
-import type { ExportedState } from '../pet/lib/activity.mjs'
+import type { ExportedState, PetActivityAdapter } from '../pet/lib/activity.mjs'
 import type { BrowserEvent } from './browser'
 import type { DomainEvent, NotRun, RateLimit, SessionTask, TurnEnd } from './events'
 import type { AttentionOutcome } from './ipc'
@@ -265,6 +265,51 @@ export function project(e: Entry): PetEvent | null {
   }
   const event = session(e.event)
   return event && { source: e.source, seq: e.seq, handleId: e.handleId, generation: e.generation, event }
+}
+
+/** One entry into an adapter, the same in main's shadows and in the pet. */
+export function apply(a: PetActivityAdapter, handle: string, generation: number, p: PetEvent): void {
+  if (p.source === 'session') {
+    a.ingest({ handleId: handle, generation, turnId: a.sessions.get(handle)?.turnId ?? null, eventId: p.seq, event: p.event })
+    return
+  }
+  if (p.source === 'browser') {
+    a.browserEvent({ handleId: handle, generation, eventId: p.seq, event: p.event })
+    return
+  }
+  const f = p.fact
+  switch (f.type) {
+    case 'dispatch-accepted':
+      // The mapper accepts a uuid again when the CLI puts it back in its queue after it retired.
+      if (!a.reopenTurn(handle, f.uuid)) a.beginTurn(handle, f.uuid)
+      return
+    case 'dispatch-retired':
+      for (const u of f.uuids) a.retireTurn(handle, u)
+      return
+    case 'attention-outcome':
+      // A failed answer leaves the ask up for another try.
+      if (f.outcome !== 'failed') a.resolveAttention(handle, f.requestId, { generation, cancelled: f.outcome === 'gone' })
+      return
+    case 'stop-intent':
+      a.monitorStoppedByUser(handle, f.taskId, { generation })
+      return
+    case 'stop-revoked':
+      a.revokeMonitorStop(handle, f.taskId, { generation })
+      return
+    case 'surface-reply':
+      // ponytail: the reply is credited to the session's current turn, since the fact names no dispatch. Capture it at
+      // the request (M14.3) if a reply ever lands for a turn that's already been replaced.
+      a.surfaceReply({
+        handleId: handle,
+        generation,
+        turnId: a.sessions.get(handle)?.turnId ?? null,
+        requestId: f.requestId,
+        reply: { outcome: f.outcome },
+        kind: f.kind,
+        artifact: f.artifact
+      })
+      return
+  }
 }
 
 type Check = (v: unknown) => boolean

@@ -14,6 +14,8 @@
 // - suspend() and resume(at) apply main's sleep facts to pulse leases, which a renderer's clock can't: it stops
 //   across sleep. No lease runs out in between.
 // - Clui DomainEvent types upstream doesn't list are ignored in ./feature-routing-clui.json.
+// - A tool's own outcome cues `tool-failed`, `tool-stopped` or `tool-not-run`, with the pose upstream gives it, so
+//   the pet's words never read a failed step as the turn failing (specs/M9-phrases.md). Upstream reuses the turn's.
 import {TransitionPlayer} from '../vendor/upstream/transition-player-v2.mjs';
 
 export const DOMAIN_EVENTS = Object.freeze([
@@ -207,7 +209,7 @@ export class PetActivityAdapter {
         const t=s.tools.get(e.toolUseId);if(!t)break;
         const outcome=outcomeOf(e);
         s.tools.delete(e.toolUseId);s.checking.delete(e.toolUseId);this.end(t.episode,outcome==='success'?'complete':'cancel');
-        if(outcome!=='success')this.cue(s,key,outcomeAction(outcome),outcome);
+        if(outcome!=='success')this.cue(s,key,outcomeAction(outcome),`tool-${outcome}`);
         break;
       }
       case 'permission-check':e.checking?s.checking.add(e.toolUseId):s.checking.delete(e.toolUseId);break;

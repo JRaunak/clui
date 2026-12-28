@@ -8,6 +8,8 @@ export interface PetApi {
   onActivity: (cb: (m: RelayMessage) => void) => () => void
   ready: (pinId: string) => void
   ack: (pinId: string, seq: number) => void
+  /** A phrase for main to speak (shared/pet-label.ts), never session text. */
+  announce: (phrase: string, attention: boolean) => void
 }
 
 /** Accepted only from the pet window, and the app's channels never from it (E5). */
@@ -15,7 +17,8 @@ export const PetChannels = {
   pin: 'pet:pin',
   activity: 'pet:activity',
   ready: 'pet:ready',
-  ack: 'pet:ack'
+  ack: 'pet:ack',
+  announce: 'pet:announce'
 } as const
 
 /** The relay mints pin ids with randomUUID. */

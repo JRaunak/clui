@@ -11,6 +11,8 @@
  * - `suspend()` and `resume()` are main's facts, applied in stream order with the entries around them. While
  *   suspended, frame and deadline wakes stop and only phase ends wake. `resume()` ends the notices showing at suspend,
  *   gives those cued since a whole lease, and updates before it draws, so nothing that expired while asleep shows.
+ *   A clock started while the page is suspended starts with `asleep`: its adapter is asleep already, and leases
+ *   that ran out before the suspend would otherwise wake it every 0 ms until resume.
  * - `reduce(stills)` switches reduced motion live; `reduce(null)` restores motion. Reduced motion draws one still per
  *   action and stops frame wakes, while phase ends and deadlines still wake so finite actions complete.
  * - `stop()` cancels the pending wake; the clock does nothing after it.
@@ -41,13 +43,14 @@ export function startClock(o: {
   label: (s: Presented) => string
   draw: (frame: Frame, label: string) => void
   stills?: Stills | null
+  asleep?: boolean
   timer?: Timer
 }): Clock {
   const timer = o.timer ?? timeout
   let stills = o.stills ?? null
   let last = o.now()
   let cancel: (() => void) | null = null
-  let asleep = false
+  let asleep = !!o.asleep
   let dead = false
   let frame: Frame | null = null
   let label: string | null = null

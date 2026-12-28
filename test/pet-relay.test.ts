@@ -2,10 +2,10 @@
 // (close, restore in order, select, then entries) and acks by seq. Clock and timers are fake, so the 100 ms coalescing
 // window and the 10 s ack watchdog run on `now`.
 import { SessionManager } from '../src/main/sessions/manager.ts'
-import { apply, closeShadow, exportState, openShadow } from '../src/main/pet/shadow.ts'
+import { closeShadow, exportState, openShadow } from '../src/main/pet/shadow.ts'
 import { ack, connect, pin, ready, unpin } from '../src/main/pet/relay.ts'
 import { fact, stamp, tap } from '../src/main/stream.ts'
-import { project, type Entry, type HostFact, type PetEvent, type RelayMessage } from '../src/shared/pet.ts'
+import { apply, project, type Entry, type HostFact, type PetEvent, type RelayMessage } from '../src/shared/pet.ts'
 import { PetActivityAdapter } from '../src/pet/lib/activity.mjs'
 import { equal, ok } from './support/harness.mjs'
 

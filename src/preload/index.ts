@@ -201,6 +201,11 @@ const api: CluiApi = {
     ipcRenderer.on(IpcChannels.fullscreenChanged, listener)
     return () => ipcRenderer.removeListener(IpcChannels.fullscreenChanged, listener)
   },
+  onPetAnnounce: (cb) => {
+    const listener = (_e: unknown, a: { text: string; handle: string }): void => cb(a)
+    ipcRenderer.on(IpcChannels.petAnnounce, listener)
+    return () => ipcRenderer.removeListener(IpcChannels.petAnnounce, listener)
+  },
   onReducedTransparencyChanged: (cb: (on: boolean) => void) => {
     const listener = (_e: unknown, on: boolean): void => cb(on)
     ipcRenderer.on(IpcChannels.reducedTransparencyChanged, listener)

@@ -2,7 +2,8 @@
 // when a test says so, so completions land late and out of order; bitmaps record whether they were closed.
 import { readFileSync } from 'node:fs'
 import { decodedSourceBytes } from '../src/pet/vendor/upstream/roster-renderer-v1.mjs'
-import { CAP, reach, strips } from '../src/renderer/pet/decode.ts'
+import { TransitionPlayer } from '../src/pet/vendor/upstream/transition-player-v2.mjs'
+import { CAP, follower, reach, strips } from '../src/renderer/pet/decode.ts'
 import { equal, ok } from './support/harness.mjs'
 
 const manifest = JSON.parse(readFileSync(new URL('./fixtures/pets/packages/clud-runtime-q100-pets57-v2/manifest.json', import.meta.url), 'utf8'))
@@ -121,4 +122,39 @@ const strip = (url: string, bytes: number) => ({ url, bytes })
   const bytes = (id: string): number => reach(manifest, id).reduce((n, s) => n + decodedSourceBytes(manifest.sources[s]), 0)
   const worst = Math.max(...Object.keys(manifest.actions).map(bytes))
   ok(worst < CAP / 2, `reach: clud's largest action set (${(worst / 2 ** 20).toFixed(1)} MiB) fits twice under the cap`)
+}
+
+// The probe's state C: browser, idle, browser again, through the pinning the page does on every frame and show. Once
+// both are resident, a round decodes nothing; closing browser on reaching idle re-decoded it every round (+437 MB).
+{
+  const decoded: string[] = []
+  const s = strips<Bmp>({ decode: async ({ url }) => (decoded.push(url), { url, closed: false, close() {} }), done: () => {} })
+  const pin = (actions: string[]): boolean => s.want([...new Set(actions.flatMap((x) => reach(manifest, x)))].map((id) => strip(id, decodedSourceBytes(manifest.sources[id]))))
+  const pins = follower(pin)
+  const p = new TransitionPlayer(manifest)
+  pins.reset(['idle'])
+  const show = (action: string): void => {
+    pin([...pins.live(p), action, 'idle'])
+    p.start(action)
+    pins.follow(p, true)
+  }
+  const run = async (ms: number): Promise<void> => {
+    for (let t = 0; t < ms; t += 100) {
+      p.advance(100)
+      pins.follow(p)
+      await tick()
+    }
+  }
+  const round = async (): Promise<void> => {
+    show('browser')
+    await run(1500)
+    show('idle')
+    await run(3200)
+  }
+  await round()
+  equal(p.id, 'idle', 'churn: the round ends on idle')
+  const first = decoded.length
+  ok(decoded.includes('browser'), 'churn: the first round decodes browser')
+  for (let i = 0; i < 3; i++) await round()
+  equal(decoded.slice(first).join(), '', 'churn: later rounds decode nothing')
 }

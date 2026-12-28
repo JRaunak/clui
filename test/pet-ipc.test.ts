@@ -6,7 +6,8 @@ import { petContents, setPetContents } from '../src/main/pet/window.ts'
 import { fromContents } from '../src/main/trust.ts'
 import { relay } from '../src/renderer/pet/relay.ts'
 import { PetChannels, type PetApi } from '../src/shared/pet-ipc.ts'
-import type { PetEvent, RelayMessage } from '../src/shared/pet.ts'
+import type { RelayMessage } from '../src/shared/pet.ts'
+import { PetActivityAdapter } from '../src/pet/lib/activity.mjs'
 import { equal, ok } from './support/harness.mjs'
 
 type Fake = WebContents & { destroy: () => void }
@@ -24,7 +25,8 @@ const handlers = new Map<string, (e: IpcMainEvent, ...args: unknown[]) => void>(
 const got: string[] = []
 petIpc({ on: (ch: string, fn: (e: IpcMainEvent, ...args: unknown[]) => void) => handlers.set(ch, fn) } as never, (e) => fromContents(e, petContents()), {
   ready: (id) => got.push(`ready ${id}`),
-  ack: (id, seq) => got.push(`ack ${id} ${seq}`)
+  ack: (id, seq) => got.push(`ack ${id} ${seq}`),
+  announce: (phrase, attention) => got.push(`announce ${phrase} ${attention}`)
 })
 const send = (ch: string, e: IpcMainEvent, ...args: unknown[]): string[] => {
   got.length = 0
@@ -47,6 +49,8 @@ ok(!fromContents(from(main), null), 'trust: with no window, nothing passes')
 equal(send(PetChannels.ready, from(pet), PIN).join(), `ready ${PIN}`, 'pet: ready from the pet reaches the relay')
 equal(send(PetChannels.ack, from(pet), PIN, 0).join(), `ack ${PIN} 0`, 'pet: an ack at seq 0 reaches the relay')
 equal(send(PetChannels.ready, from(main), PIN).length, 0, 'pet: a pet channel from the main window is rejected')
+equal(send(PetChannels.announce, from(pet), 'Needs approval (2)', true).join(), 'announce Needs approval (2) true', 'pet: a phrase from the pet reaches main')
+equal(send(PetChannels.announce, from(main), 'Done', false).length, 0, 'pet: an announce from the main window is rejected')
 equal(send(PetChannels.ack, from(pet, {}), PIN, 3).length, 0, 'pet: a pet subframe is rejected')
 equal(send(PetChannels.ack, from(pet, null), PIN, 3).length, 0, 'pet: a pet event with no senderFrame is rejected')
 for (const [what, args] of [
@@ -56,7 +60,13 @@ for (const [what, args] of [
   ['ack, a negative seq', [PetChannels.ack, PIN, -1]],
   ['ack, a fractional seq', [PetChannels.ack, PIN, 1.5]],
   ['ack, a string seq', [PetChannels.ack, PIN, '3']],
-  ['ack, no seq', [PetChannels.ack, PIN]]
+  ['ack, no seq', [PetChannels.ack, PIN]],
+  ['announce, session text', [PetChannels.announce, 'cat ~/.ssh/id_rsa', false]],
+  ['announce, a phrase with a path', [PetChannels.announce, 'Added: notes.txt', false]],
+  ['announce, a count on a notice', [PetChannels.announce, 'Done (2)', false]],
+  ['announce, a number', [PetChannels.announce, 7, false]],
+  ['announce, no attention flag', [PetChannels.announce, 'Done']],
+  ['announce, a string flag', [PetChannels.announce, 'Done', 'true']]
 ] as const) {
   const [ch, ...rest] = args
   equal(send(ch, from(pet), ...rest).length, 0, `pet: malformed payload rejected (${what})`)
@@ -81,10 +91,13 @@ setPetContents(null)
     ready: (id) => void out.push(`ready ${id}`),
     ack: (id, seq) => void out.push(`ack ${id} ${seq}`)
   }
-  relay(api, Promise.resolve(true))
+  const adapter = new PetActivityAdapter()
+  adapter.openSession('p')
+  const page = { adapter, repinned() {}, suspend() {}, resume() {}, applied() {} }
+  relay(api, Promise.resolve(true), page)
   const OTHER = '1c8e7d2f-4e3b-4d6c-8f9a-2b3c4d5e6f70'
   const sync = (pinId: string, seq: number): RelayMessage => ({ type: 'sync', pinId, seq, mode: 'resync', close: [], restore: [], parent: 'p', sides: [] })
-  const entry = (pinId: string, seq: number): RelayMessage => ({ type: 'entry', pinId, event: { seq } as PetEvent })
+  const entry = (pinId: string, seq: number): RelayMessage => ({ type: 'entry', pinId, event: { source: 'host', seq, fact: { type: 'resume' } } })
   on.pin!(PIN)
   await Promise.resolve()
   on.activity!(sync(PIN, 1))
@@ -100,7 +113,7 @@ setPetContents(null)
   equal(out.join(), `ack ${OTHER} 8`, "page: an unpin for another pin is ignored, and after its own nothing's acked")
 
   out.length = 0
-  relay(api, Promise.resolve(false))
+  relay(api, Promise.resolve(false), page)
   on.pin!(PIN)
   await Promise.resolve()
   equal(out.join(), '', 'page: no ready for a pin while nothing is drawn')

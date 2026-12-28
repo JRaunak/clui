@@ -108,6 +108,8 @@ export interface CluiSettings {
 
 export type CompanionSize = 's' | 'm' | 'l'
 export const COMPANION_SIZES: CompanionSize[] = ['s', 'm', 'l']
+/** D14's nominal sizes in CSS px; the 512-unit stage draws at nominal/256 px per unit. */
+export const COMPANION_NOMINAL = { s: 84, m: 112, l: 140 } as const
 export interface Companion {
   enabled: boolean
   avatar: string

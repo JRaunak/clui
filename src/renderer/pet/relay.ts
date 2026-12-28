@@ -1,27 +1,59 @@
+import type { PetActivityAdapter } from '../../pet/lib/activity.mjs'
+import { apply } from '../../shared/pet'
 import type { PetApi } from '../../shared/pet-ipc'
 
-/** The page's side of the relay. It answers `ready` for a pin only once `drawn` holds, so the window never shows empty. */
-export function relay(api: PetApi, drawn: Promise<boolean>): void {
+export type Page = {
+  adapter: PetActivityAdapter
+  /** A new pin replaced the one the page was showing; a resync or a member restore isn't one. */
+  repinned(): void
+  /** Main's sleep facts, which go through the clock. */
+  suspend(): void
+  resume(): void
+  /** After each message is applied, before it's acked. */
+  applied(): void
+}
+
+/**
+ * The page's side of the relay (ARCHITECTURE "Snapshot and cursor"). It answers `ready` for a pin only once `drawn`
+ * holds, so the window never shows empty. A sync closes, restores in order (the parent first) and selects; entries
+ * follow in `seq` order, as main sends them. An ack names only what has been applied: a message that throws is never
+ * acked, and main's watchdog tears the pet down.
+ */
+export function relay(api: PetApi, drawn: Promise<boolean>, page: Page): void {
+  const a = page.adapter
   let pin: string | null = null
+  let shown: string | null = null
 
   api.onPin((id) => {
     pin = id
     void drawn.then((ok) => ok && api.ready(id))
   })
 
-  // ponytail: acks on receipt; once M9 restores and applies, ack only what has been applied.
   api.onActivity((m) => {
     // A sync starts its pin: a resync or a re-pin while up names a pinId that onPin hasn't delivered yet.
     if (m.type === 'sync') {
       pin = m.pinId
+      for (const h of m.close) a.closeSession(h)
+      for (const r of m.restore) a.restore(r.handle, r.state, { mode: m.mode })
+      a.select(m.parent, m.sides)
+      const repin = !!shown && shown !== m.pinId && m.mode === 'init'
+      shown = m.pinId
+      if (repin) page.repinned()
+      page.applied()
       return api.ack(m.pinId, m.seq)
     }
     if (m.pinId !== pin) return
-    switch (m.type) {
-      case 'entry':
-        return api.ack(m.pinId, m.event.seq)
-      case 'unpin':
-        pin = null
+    if (m.type === 'unpin') {
+      for (const h of [...a.sessions.keys()]) a.closeSession(h)
+      pin = shown = null
+      return page.applied()
     }
+    const e = m.event
+    if (e.source !== 'host') apply(a, e.handleId, e.generation, e)
+    else if (e.fact.type === 'suspend') page.suspend()
+    else if (e.fact.type === 'resume') page.resume()
+    else if ('handle' in e.fact) apply(a, e.fact.handle, e.fact.generation, e)
+    page.applied()
+    api.ack(m.pinId, e.seq)
   })
 }

@@ -1,12 +1,16 @@
-// Boundary: the pet renderer's clock (src/renderer/pet/clock.ts) driving the adapter fork and the vendored player on
-// clud's real manifest. Time and timers are fake; `draws` is everything the clock asked the canvas to draw.
+// Boundary: the pet renderer's clock (src/renderer/pet/clock.ts) and host arbiter (arbiter.ts) driving the adapter
+// fork and the vendored player on real manifests. Time and timers are fake; `draws` is everything the clock asked the
+// canvas to draw. M1.6's arbiter checks for the rows that exist (hatch, swap) live here.
 import { readFileSync } from 'node:fs'
 import { PetActivityAdapter, PetActivityPlayer } from '../src/pet/lib/activity.mjs'
-import { startClock, type Stills } from '../src/renderer/pet/clock.ts'
+import { arbiter, type Arbiter } from '../src/renderer/pet/arbiter.ts'
+import { startClock, type Clock, type Stills } from '../src/renderer/pet/clock.ts'
+import { label } from '../src/shared/pet-label.ts'
 import { equal, ok } from './support/harness.mjs'
 
 const json = (path: string): any => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
 const manifest = json('./fixtures/pets/packages/clud-runtime-q100-pets57-v2/manifest.json')
+const claudia = json('./fixtures/pets/packages/claudia-runtime-q100-pets57-v2/manifest.json')
 const stills: Stills = json('../src/pet/vendor/upstream/reduced-motion-map.json').avatars.clud
 
 let now = 0
@@ -32,32 +36,7 @@ function advance(ms: number): void {
   now = end
 }
 
-/** Stands in for M9's arbiter: one host candidate, done once the player has been on it and moved off. */
-function host(a: PetActivityAdapter) {
-  let want: { action: string; episode: string } | null = null
-  let seen = false
-  let n = 0
-  const src = {
-    tp: null as any,
-    now: () => now,
-    endings: a.endings,
-    request(action: string) {
-      want = { action, episode: `host/${action}/${++n}` }
-      seen = false
-    },
-    busy: () => !!want,
-    snapshot(at: number) {
-      const u = a.snapshot(at)
-      if (want) {
-        const on = src.tp.episode === want.episode || src.tp.pending?.episode === want.episode
-        if (on) seen = true
-        else if (seen) want = null
-      }
-      return want ? { ...u, primary: { ...u.primary, ...want, owner: 'notice' } } : u
-    }
-  }
-  return src
-}
+const arbiterOf = arbiter
 
 function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   now = 0
@@ -68,20 +47,41 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   let seq = 0
   const turn = (): void => a.beginTurn('main', 'u1')
   const emit = (event: any): boolean => a.ingest({ handleId: 'main', generation: 1, turnId: 'u1', eventId: ++seq, event })
-  const src = arbiter ? host(a) : null
-  const player = new PetActivityPlayer(manifest, src ?? a)
-  if (src) src.tp = player.player
+  let player: PetActivityPlayer
+  const src: Arbiter | null = arbiter ? arbiterOf(a, () => player.player) : null
   const draws: { source: string; index: number; label: string; action: string }[] = []
-  const clock = startClock({
-    player,
-    adapter: a,
-    now: () => now,
-    timer,
-    stills: reduced ? stills : null,
-    label: (s) => s.statusLabel,
-    draw: (f, label) => draws.push({ source: f.source, index: f.index, label, action: player.player.id })
-  })
-  return { a, turn, emit, src, player, draws, clock }
+  const start = (m: any): Clock => {
+    player = new PetActivityPlayer(m, src ?? a)
+    return startClock({
+      player,
+      adapter: a,
+      now: () => now,
+      timer,
+      stills: reduced ? stills : null,
+      label: (s) => label(s, 3),
+      draw: (f, label) => draws.push({ source: f.source, index: f.index, label, action: player.player.id })
+    })
+  }
+  const t = {
+    a,
+    turn,
+    emit,
+    src,
+    draws,
+    clock: start(manifest),
+    get player() {
+      return player
+    },
+    /** What the player would be given now; the arbiter's own check, as the next update makes it. */
+    presented: () => src!.snapshot(now).primary,
+    /** The page's swap: a new player on the same adapter and arbiter, and its hatch. */
+    swap(m: any) {
+      t.clock.stop()
+      src!.request('swap')
+      t.clock = start(m)
+    }
+  }
+  return t
 }
 
 // A static hold with no end: the permission's entry plays out, then nothing draws until the notice's deadline.
@@ -96,14 +96,14 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   equal(t.player.player.phaseName, 'hold', 'hold: the permission settled into its static hold')
   const held = t.draws.length
   ok(held > 2, 'hold: the entry animated')
-  equal(t.draws.at(-1)?.label, 'Failed', 'hold: the failed notice is showing')
+  equal(t.draws.at(-1)?.label, 'Needs approval · A step failed', 'hold: the failed step shows beside the ask')
   equal(timers.length, 1, 'hold: one wake pending')
   equal(timers[0]?.at, 5000, 'hold: and it is the notice deadline, not a frame')
   advance(2999)
   equal(t.draws.length, held, 'hold: nothing drew between deadlines')
   advance(1)
   equal(t.draws.length, held + 1, 'hold: the deadline drew once')
-  equal(t.draws.at(-1)?.label, '', 'hold: with the notice gone')
+  equal(t.draws.at(-1)?.label, 'Needs approval', 'hold: with the notice gone')
   equal(timers.length, 0, 'hold: then no wake at all')
   advance(60_000)
   equal(t.draws.length, held + 1, 'hold: and nothing more draws')
@@ -130,25 +130,25 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   t.clock.stop()
 }
 
-// Reduced motion: hatch and petting complete on their own sample ends, with no event, poke or frame wake.
+// Reduced motion: hatch completes on its own sample end, with no event, poke or frame wake. Petting has no arbiter
+// row until M13; its reduced-motion check comes with it.
 {
   const t = pet({ reduced: true, arbiter: true })
   const still = (id: string): string => `${stills.actions[id].frame.source}/${stills.actions[id].frame.index}`
   const seen = (): string[] => t.draws.map((d) => `${d.source}/${d.index}`)
-  for (const [action, ms] of [['hatch', 1780], ['petting', 1780]] as const) {
-    fired = 0
-    const from = t.draws.length
-    t.src!.request(action)
-    t.clock.poke()
-    equal(t.player.player.id, action, `reduced ${action}: playing`)
-    advance(ms - 1)
-    ok(t.src!.busy(), `reduced ${action}: not done before its sample ends`)
-    advance(1)
-    ok(!t.src!.busy() && t.player.player.id === 'idle', `reduced ${action}: done at its sample end`)
-    equal(fired, 1, `reduced ${action}: in one wake`)
-    ok(seen().slice(from).every((f) => f === still(action) || f === still('idle')), `reduced ${action}: drew only its still and idle's`)
-    equal(timers.length, 0, `reduced ${action}: no wake after`)
-  }
+  fired = 0
+  const from = t.draws.length
+  t.src!.request('hatch')
+  t.clock.poke()
+  equal(t.player.player.id, 'hatch', 'reduced hatch: playing')
+  advance(1779)
+  equal(t.player.player.id, 'hatch', 'reduced hatch: not done before its sample ends')
+  advance(1)
+  equal(t.player.player.id, 'idle', 'reduced hatch: done at its sample end')
+  equal(t.presented().action, 'idle', 'reduced hatch: and no longer presented')
+  equal(fired, 1, 'reduced hatch: in one wake')
+  ok(seen().slice(from).every((f) => f === still('hatch') || f === still('idle')), 'reduced hatch: drew only its still and idle\'s')
+  equal(timers.length, 0, 'reduced hatch: no wake after')
   t.clock.stop()
 }
 
@@ -170,6 +170,75 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   t.clock.stop()
 }
 
+// Work and attention arriving during a hatch wait for it, while underlying follows them; then the attention, with no
+// idle frame between (M1.6).
+{
+  const t = pet({ arbiter: true })
+  t.src!.request('hatch')
+  t.clock.poke()
+  t.turn()
+  t.emit({ type: 'tool-use-start', id: 'b1', name: 'Bash' })
+  t.emit({ type: 'permission-request', requestId: 'r1', toolName: 'Bash', toolUseId: 'b2' })
+  t.clock.poke()
+  const from = t.draws.length
+  advance(1000)
+  equal(t.player.player.id, 'hatch', 'hatch over attention: the hatch keeps playing')
+  equal(t.src!.underlying?.primary.owner, 'attention', 'hatch over attention: underlying is the permission meanwhile')
+  advance(780)
+  equal(t.player.player.id, t.src!.underlying?.primary.action, 'hatch over attention: then the permission')
+  ok(!t.draws.slice(from).some((d) => d.action === 'idle'), 'hatch over attention: no idle frame between')
+  t.clock.stop()
+}
+
+// A swap replaces the player and keeps the session: the new avatar hatches, then the work under it resumes.
+{
+  const t = pet({ arbiter: true })
+  t.turn()
+  t.emit({ type: 'tool-use-start', id: 'b1', name: 'Bash' })
+  t.clock.poke()
+  advance(500)
+  equal(t.player.player.id, 'bash', 'swap: bash before')
+  t.swap(claudia)
+  equal(t.player.player.manifest.avatarId, 'claudia', 'swap: the new avatar plays')
+  equal(t.player.player.id, 'hatch', 'swap: and hatches')
+  equal(t.src!.underlying?.primary.action, 'bash', 'swap: over the same session state')
+  const from = t.draws.length
+  for (let i = 0; i < 400 && t.player.player.id === 'hatch'; i++) advance(20)
+  equal(t.player.player.id, 'bash', 'swap: then bash resumes')
+  ok(!t.draws.slice(from).some((d) => d.action === 'idle'), 'swap: with no idle frame between')
+  t.clock.stop()
+}
+
+// A finite notice expires at its deadline with nothing else happening.
+{
+  const t = pet({ arbiter: true })
+  t.turn()
+  t.emit({ type: 'result', isError: false })
+  t.clock.poke()
+  equal(t.src!.underlying?.notices.map((n) => n.semantic).join(), 'success', 'notice: showing')
+  fired = 0
+  advance(1400)
+  equal(t.src!.underlying?.notices.length, 0, 'notice: gone at its deadline with no event')
+  equal(t.draws.at(-1)?.label, '', 'notice: and its words with it')
+  ok(fired > 0, 'notice: on the clock alone')
+  t.clock.stop()
+}
+
+// A permission with no background work keeps the attention presented, and its words come from attentionCount: the
+// adapter's statusLabel is empty for it.
+{
+  const t = pet({ arbiter: true })
+  t.turn()
+  t.emit({ type: 'permission-request', requestId: 'r1', toolName: 'Bash', toolUseId: 'b1' })
+  t.clock.poke()
+  advance(30_000)
+  const u = t.src!.underlying!
+  ok(u.attentionCount === 1 && u.backgroundCount === 0 && u.statusLabel === '', 'attention: one ask, no background, no status label')
+  equal(t.presented().owner, 'attention', 'attention: still presented')
+  equal(t.player.player.id, u.primary.action, 'attention: and playing')
+  t.clock.stop()
+}
+
 // A long sleep with the renderer's clock stopped (M1.10): the notice showing at suspend never shows after resume.
 {
   const t = pet()
@@ -177,7 +246,7 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   t.emit({ type: 'result', isError: false })
   t.clock.poke()
   advance(500)
-  equal(t.draws.at(-1)?.label, 'Completed', 'sleep: the notice shows')
+  equal(t.draws.at(-1)?.label, 'Done', 'sleep: the notice shows')
   t.clock.suspend()
   const end = t.player.player.phase().durationsMs.reduce((x, y) => x + y, 0)
   ok(timers.length === 1 && timers[0]!.at === now + end - t.player.player.elapsed, 'sleep: only the sample end stays scheduled')
@@ -202,12 +271,30 @@ function pet({ outcomeMs = 1400, reduced = false, arbiter = false } = {}) {
   advance(1500)
   equal(t.a.snapshot().notices.length, 1, 'buffered: its lease held while asleep')
   t.clock.resume()
-  equal(t.draws.at(-1)?.label, 'Completed', 'buffered: shown at resume')
+  equal(t.draws.at(-1)?.label, 'Done', 'buffered: shown at resume')
   advance(1399)
-  equal(t.draws.at(-1)?.label, 'Completed', 'buffered: for its whole lease')
+  equal(t.draws.at(-1)?.label, 'Done', 'buffered: for its whole lease')
   advance(1)
   equal(t.draws.at(-1)?.label, '', 'buffered: and gone when the lease restarted at resume ends')
   t.clock.stop()
+}
+
+// A clock started between main's suspend and resume facts (an avatar swap) starts asleep: the lease that ran out
+// before the suspend stays unpruned until resume, and an awake clock would wake on it every 0 ms.
+{
+  const t = pet()
+  t.turn()
+  t.emit({ type: 'result', isError: false })
+  t.clock.poke()
+  t.clock.suspend()
+  advance(5000)
+  t.clock.stop()
+  timers = []
+  const c = startClock({ player: new PetActivityPlayer(manifest, t.a), adapter: t.a, now: () => now, timer, label: (s) => label(s, 3), draw: () => {}, asleep: true })
+  ok(timers.length > 0 && timers.every((x) => x.at > now), 'asleep: a clock started suspended never wakes on the spent lease')
+  c.resume()
+  equal(t.a.snapshot().notices.length, 0, 'asleep: resume ends the notice showing at suspend')
+  c.stop()
 }
 
 // Teardown cancels the pending wake and later pokes do nothing.

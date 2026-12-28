@@ -29,21 +29,24 @@ export interface Manifest {
 
 export type FinishReason = 'complete' | 'cancel' | 'interrupt'
 
+/** The player's own serial, or the episode a caller names (the adapter's are strings). */
+export type Episode = number | string
+
 export class TransitionPlayer {
   constructor(manifest: Manifest)
   readonly manifest: Manifest
   readonly id: string
-  readonly episode: number
+  readonly episode: Episode
   readonly phaseName: 'entry' | 'hold' | 'sample' | 'exit'
   readonly elapsed: number
   readonly cleanup: Phase | null
-  readonly pending: { id: string; episode: number } | null
+  readonly pending: { id: string; episode: Episode } | null
   readonly dismissed: boolean
-  activate(id: string, episode: number): void
+  activate(id: string, episode: Episode): void
   phase(): Phase
   frame(): Frame
-  start(id: string, episode?: number): void
-  acknowledgeDrop(id: string, hoverEpisode: number, receiptEpisode?: number): boolean
-  finish(reason: FinishReason, episode?: number): void
+  start(id: string, episode?: Episode): void
+  acknowledgeDrop(id: string, hoverEpisode: Episode, receiptEpisode?: Episode): boolean
+  finish(reason: FinishReason, episode?: Episode): void
   advance(ms: number): void
 }

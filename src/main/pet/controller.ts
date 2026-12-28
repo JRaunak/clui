@@ -7,24 +7,30 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { stageOriginForGround } from '../../pet/vendor/upstream/roster-renderer-v1.mjs'
 import type { Frame } from '../../pet/vendor/upstream/transition-player-v2.mjs'
-import type { CompanionSize } from '../../shared/settings'
+import { COMPANION_NOMINAL as NOMINAL, type CompanionSize } from '../../shared/settings'
 import { PetChannels } from '../../shared/pet-ipc'
+import band from '../../pet/derived/alpha-band.json' with { type: 'json' }
 import { getSettingsSync } from '../settings/store'
 import { petAssets } from './assets'
-import { connect, pin, pinned, ready, unpin } from './relay'
+import { connect, pin, pinned, pinnedHandle, ready, unpin } from './relay'
 import { petContents, setPetContents } from './window'
 
-// D14's S/M/L nominal sizes; the stage is 512 units at nominal/256 CSS px per unit.
-const NOMINAL = { s: 84, m: 112, l: 140 } as const
 const MARGIN = 24
+/** Under the art: a 4 px gap, the 22 px label pill, 2 px below it (specs/M9-phrases.md §3; the pill is pet.css's). */
+const LABEL_BAND = 28
+/** The highest idle sole pet-band.test.ts allows. The lowest feet sit there, so their window reaches furthest down. */
+const SOLE_MIN = 352
+
+/** The window's height at nominal `n`: the stage from row 64 to the art's lowest row, then the label band. */
+const height = (n: number): number => Math.ceil(((band.bottom - 64) * n) / 256) + LABEL_BAND
 
 type Ground = { centerX: number; floorY: number }
 
 let win: BrowserWindow | null = null
 /** What the window shows and where its feet stand, held for the window's life so every pose shares one floor. */
 let scene: { avatar: string; size: CompanionSize; ground: Ground } | null = null
-/** Each avatar's idle sole line in stage units, from the verified bundle's registry. */
-let soles = new Map<string, number>()
+/** Each avatar's name and idle sole line in stage units, from the verified bundle's registry. */
+let roster = new Map<string, { name: string; sole: number }>()
 let hooks = false
 let loaded = false
 /** Bumped by every teardown, so a creation that started before one never shows a window. */
@@ -74,35 +80,38 @@ function keepOnScreen(): void {
 }
 
 /**
- * The window is the stage's rows 64 to 448, which every frame of every avatar draws inside (specs/M8-look.md), placed
- * so the avatar's idle sole lands on `floorY`. At all three sizes 64 units is a whole number of px.
+ * The window starts at the stage's row 64 (specs/M8-look.md) and holds the art and the label band under it, placed so
+ * the avatar's idle sole lands on `floorY`. Its size is fixed per size, label or none. At all three sizes 64 units is a
+ * whole number of px.
  */
 function bounds(avatar: string, size: CompanionSize, ground: Ground): Rectangle {
   const n = NOMINAL[size]
-  const o = stageOriginForGround(ground, soles.get(avatar)!, n)
-  return { x: Math.round(o.x), y: Math.round(o.y) + n / 4, width: 2 * n, height: (3 * n) / 2 }
+  const o = stageOriginForGround(ground, roster.get(avatar)!.sole, n)
+  return { x: Math.round(o.x), y: Math.round(o.y) + n / 4, width: 2 * n, height: height(n) }
 }
 
-async function readSoles(root: string): Promise<Map<string, number>> {
+async function readRoster(root: string): Promise<typeof roster> {
   const read = async <T>(p: string): Promise<T> => JSON.parse(await readFile(join(root, 'bundle', p), 'utf8'))
   const lock = await read<{ registry: string }>('bundle-lock.json')
-  const registry = await read<{ avatars: { id: string; idleSoleY: number }[] }>(lock.registry)
-  return new Map(registry.avatars.map((a) => [a.id, a.idleSoleY]))
+  const registry = await read<{ avatars: { id: string; name: string; idleSoleY: number }[] }>(lock.registry)
+  return new Map(registry.avatars.map((a) => [a.id, { name: a.name, sole: a.idleSoleY }]))
 }
 
 async function create(t: number): Promise<void> {
   const assets = await petAssets()
   if (t !== token) return
   if (assets.state !== 'valid') return destroyPet()
-  soles = await readSoles(assets.root).catch(() => new Map())
+  roster = await readRoster(assets.root).catch(() => new Map())
   if (t !== token) return
   const { avatar: id, size } = getSettingsSync().companion
-  const avatar = soles.has(id) ? id : 'clud'
-  if (!soles.has(avatar)) return destroyPet()
+  const avatar = roster.has(id) ? id : 'clud'
+  if (!roster.has(avatar)) return destroyPet()
   const n = NOMINAL[size]
   // ponytail: feet at the bottom right of the cursor's display; M11 sets the ground where the drag-out drops (D5).
   const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-  const ground = { centerX: a.x + a.width - MARGIN - n, floorY: a.y + a.height - Math.round((96 * n) / 256) }
+  // As high as keeps the window's bottom inside the work area for the lowest-standing avatar.
+  const floorY = a.y + a.height - Math.ceil(height(n) - ((SOLE_MIN - 64) * n) / 256)
+  const ground = { centerX: a.x + a.width - MARGIN - n, floorY }
   const w = new BrowserWindow({
     ...bounds(avatar, size, ground),
     type: 'panel',
@@ -171,6 +180,13 @@ export function petReady(pinId: string): void {
   if (id === pinId) win?.showInactive()
 }
 
+/** Who's speaking: the avatar showing and the session it's pinned to; null with no pet. */
+export function petVoice(): { name: string; handle: string } | null {
+  const name = scene && roster.get(scene.avatar)?.name
+  const handle = pinnedHandle()
+  return name && handle ? { name, handle } : null
+}
+
 /** At app ready. */
 export function startPet(): void {
   connect({ send: (m) => petContents()?.send(PetChannels.activity, m), lost: destroyPet })
@@ -190,7 +206,7 @@ export function petState() {
     shown: !!w?.isVisible(),
     hasShadow: w?.hasShadow() ?? null,
     bounds: w?.getBounds() ?? null,
-    scene: scene && { ...scene, idleSoleY: soles.get(scene.avatar) ?? null }
+    scene: scene && { ...scene, idleSoleY: roster.get(scene.avatar)?.sole ?? null }
   }
 }
 
@@ -200,15 +216,15 @@ export function petTestHooks(): void {
 }
 
 /**
- * The probe's driver: has the page play `action` on `avatar` at `size`, or draw one `frame` as authored, then moves
- * the window to that avatar and size on the same ground. The page sizes its canvas itself, so it goes first: a
+ * The probe's driver: has the page play `action` on `avatar` at `size`, draw one `frame` as authored, or with neither
+ * swap to that avatar as settings will (M17), then moves the window to that avatar and size on the same ground. The page sizes its canvas itself, so it goes first: a
  * failed admission leaves the window and scene as they were. Resolves to the page's draw state, or null with no pet
  * or an unknown avatar.
  */
 export async function petPlay(o: { avatar: string; size: CompanionSize; action?: string; frame?: Frame }): Promise<unknown> {
   const w = win
-  if (!hooks || !w || w.isDestroyed() || !scene || !soles.has(o.avatar) || !Object.hasOwn(NOMINAL, o.size)) return null
-  const play = { avatar: o.avatar, n: NOMINAL[o.size], action: o.action ?? 'idle', frame: o.frame }
+  if (!hooks || !w || w.isDestroyed() || !scene || !roster.has(o.avatar) || !Object.hasOwn(NOMINAL, o.size)) return null
+  const play = { avatar: o.avatar, n: NOMINAL[o.size], action: o.action, frame: o.frame }
   const r: { ok: boolean } = await w.webContents.executeJavaScript(`__cluiPetTest.play(${JSON.stringify(play)})`)
   if (r.ok && w === win && scene) {
     scene = { ...scene, avatar: o.avatar, size: o.size }

@@ -201,3 +201,14 @@ test('eventId is the integer seq: browser events dedupe on it and anything else 
   assert.throws(()=>t.a.browserEvent({handleId:'main',event,eventId:'e8'}),TypeError);
   assert.throws(()=>t.emit({type:'context-usage'},{eventId:0}),TypeError);
 });
+
+test("a tool's outcome cues tool-*, apart from the turn's, with upstream's pose",()=>{
+  for(const [extra,semantic,action] of [[{isError:true},'tool-failed','blocked'],[{isError:false,stopped:true},'tool-stopped','stopped'],
+    [{isError:true,notRun:'unchecked'},'tool-not-run','blocked']]){
+    const t=setup();t.a.beginTurn('main','u1');
+    t.emit({type:'tool-use-start',id:'g',name:'Grep'});t.emit({type:'tool-result',toolUseId:'g',...extra});
+    assert.deepEqual(t.a.snapshot().notices.map(n=>[n.semantic,n.action]),[[semantic,action]],semantic);
+  }
+  const t=setup();t.a.beginTurn('main','u1');t.emit({type:'result',isError:true});
+  assert.deepEqual(t.a.snapshot().notices.map(n=>n.semantic),['failed'],"the turn's own outcome keeps its semantic");
+});

@@ -1,14 +1,18 @@
 /**
- * The pet page: one avatar drawn 1:1 on device pixels on the 512 stage (specs/M8-look.md). Main sizes and places the
- * window and names the avatar and nominal size in the query. The first frame is on the canvas before the page answers
- * `ready`, so the window never shows empty; assets that fail to load or validate close it instead.
+ * The pet page: one avatar drawn 1:1 on device pixels on the 512 stage (specs/M8-look.md), and its state label in the
+ * band under the art (specs/M9-phrases.md). Main sizes and places the window and names the avatar and nominal size in
+ * the query. The first frame is on the canvas before the page answers `ready`, so the window never shows empty; assets
+ * that fail to load or validate close it instead.
  */
-import { PetActivityAdapter, PetActivityPlayer } from '../../pet/lib/activity.mjs'
+import { PetActivityAdapter, PetActivityPlayer, type Snapshot } from '../../pet/lib/activity.mjs'
 import { decodedSourceBytes, drawRosterFrame, validateStillMap, type StillEntry } from '../../pet/vendor/upstream/roster-renderer-v1.mjs'
 import type { Frame, Manifest, Source } from '../../pet/vendor/upstream/transition-player-v2.mjs'
 import type { PetApi } from '../../shared/pet-ipc'
+import { hearer, label, NEEDS_YOU, SEGMENTS, segments, STATES } from '../../shared/pet-label'
+import { COMPANION_NOMINAL, COMPANION_SIZES } from '../../shared/settings'
+import { arbiter } from './arbiter'
 import { startClock, type Clock } from './clock'
-import { reach, strips, type Strip } from './decode'
+import { follower, reach, strips, type Strip } from './decode'
 import { relay } from './relay'
 
 declare global {
@@ -18,7 +22,8 @@ declare global {
 }
 
 type Avatar = { id: string; m: Manifest; dir: string; stills: StillEntry }
-type Play = { avatar: string; n: number; action: string; frame?: Frame }
+/** With neither `action` nor `frame`, a swap to `avatar` at `n` through the arbiter, as settings will make (M17). */
+type Play = { avatar: string; n: number; action?: string; frame?: Frame }
 /** A strip to decode, all its cells or with `only` one; the two are keyed apart so they never share a slot. */
 type Sheet = Strip & { src: string; source: Source; only?: number }
 type Cells = { cells: ImageBitmap[]; close(): void }
@@ -98,12 +103,18 @@ async function cut(s: Sheet): Promise<Cells> {
 }
 
 const canvas = document.querySelector('canvas')!
+const pill = document.querySelector<HTMLElement>('.label')!
+const phrase = pill.querySelector<HTMLElement>('.phrase')!
+const count = pill.querySelector<HTMLElement>('.count')!
 const ctx = canvas.getContext('2d', { alpha: true })!
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
 let scene: { a: Avatar; n: number } | null = null
 let clock: Clock | null = null
 let player: PetActivityPlayer | null = null
+/** The pinned sessions, which outlive a swap of the player. */
+const adapter = new PetActivityAdapter()
+const arb = arbiter(adapter, () => player?.player ?? null)
 let pinnedStrips: Sheet[] = []
 let busy = 0
 let shown: Frame | null = null
@@ -112,6 +123,9 @@ let dpr = devicePixelRatio
 let fitted = ''
 let draws = 0
 let shows = 0
+/** Between main's suspend and resume facts, so a clock started then starts asleep too. */
+let asleep = false
+const hear = hearer()
 
 const waiting = new Map<string, ((ok: boolean) => void)[]>()
 
@@ -165,21 +179,47 @@ function paint(): void {
   draws++
 }
 
+/** A trailing count gets its own span, so at S the ellipsis takes the phrase and the count stays readable. */
+function caption(text: string): void {
+  const at = text.search(/ \(\d+\)$/)
+  phrase.textContent = at < 0 ? text : text.slice(0, at)
+  count.textContent = at < 0 ? '' : text.slice(at)
+  pill.hidden = !text
+}
+
+/** The label at `max` segments, from the underlying state; a phrase main should speak goes to it on the way. */
+function words(max: number): string {
+  const u = arb.underlying
+  if (!u) return ''
+  const said = hear(u)
+  if (said) window.pet.announce(said.phrase, said.attention)
+  return label(u, max)
+}
+
 function present(f: Frame): void {
   shown = f
   painted = false
+  repin()
   paint()
 }
 
+const pins = follower((actions) => {
+  if (!scene) return false
+  const next = stripsOf(scene.a, actions)
+  if (!cache.want(next)) return false
+  pinnedStrips = next
+  return true
+})
+
 /**
- * Pins what the player can still reach, once no show is admitting. It follows a reduced-motion change: going back to
- * motion, the still stays on the canvas until the strips it needs land.
+ * Pins what the player can still reach, once no show is admitting. `force` re-picks the set when the player hasn't
+ * moved: after a show, and on a reduced-motion change, where going back to motion leaves the still on the canvas until
+ * the strips it needs land.
  */
-function repin(): void {
+function repin(force = false): void {
   const p = player?.player
-  if (busy || !scene || !p) return
-  const next = stripsOf(scene.a, [p.id, ...(p.pending ? [p.pending.id] : []), 'idle'])
-  if (cache.want(next)) pinnedStrips = next
+  if (busy || !p) return
+  pins.follow(p, force)
 }
 
 async function show(o: Play): Promise<boolean> {
@@ -188,7 +228,7 @@ async function show(o: Play): Promise<boolean> {
     return (await place(o)) && painted
   } finally {
     busy--
-    repin()
+    repin(true)
   }
 }
 
@@ -197,37 +237,54 @@ async function place(o: Play): Promise<boolean> {
   const a = await avatar(o.avatar)
   const p = player?.player
   const same = !o.frame && !!p && scene?.a === a && scene.n === o.n
-  // Whatever can still play from here stays pinned: the current action's cleanup, what it hands to, then idle.
-  const live = same && p ? [p.id, ...(p.pending ? [p.pending.id] : [])] : []
-  const next = o.frame ? [cellOf(a, o.frame)] : stripsOf(a, [...live, o.action, 'idle'])
+  if (same && !o.action) return true
+  // Whatever can still play from here stays pinned. A swap hatches, then hands to the work under it.
+  const live = same && p ? pins.live(p) : []
+  const plays = o.action ? [o.action] : ['hatch', arb.underlying?.primary.action ?? 'idle']
+  const next = o.frame ? [cellOf(a, o.frame)] : stripsOf(a, [...new Set([...live, ...plays, 'idle'])])
   // A swap admits the new set while the old one stays pinned.
   if (!(await admit([...pinnedStrips, ...next])) || t !== shows) return false
   cache.want(next)
   pinnedStrips = next
-  if (same && p && clock) {
+  if (same && p && clock && o.action) {
     p.start(o.action)
     clock.poke()
     return true
   }
+  // The page loads for a pin, so its first player hatches it; every later one is a swap.
+  const host = player ? 'swap' : 'hatch'
   clock?.stop()
   clock = player = null
+  pins.reset(plays)
   scene = { a, n: o.n }
   if (o.frame) {
     present(o.frame)
     return true
   }
-  const adapter = new PetActivityAdapter()
-  player = new PetActivityPlayer(a.m, adapter)
-  // The first update moves the player onto the adapter's idle episode, which would interrupt an action started before.
+  player = new PetActivityPlayer(a.m, arb)
+  if (!o.action) arb.request(host)
+  // The first update moves the player onto the presented episode, which would interrupt an action started before.
   player.update(0)
-  if (o.action !== 'idle') player.player.start(o.action)
-  clock = startClock({ player, adapter, now: () => performance.now(), label: () => '', draw: present, stills: reduced.matches ? a.stills : null })
+  if (o.action && o.action !== 'idle') player.player.start(o.action)
+  const max = SEGMENTS[COMPANION_SIZES.find((k) => COMPANION_NOMINAL[k] === o.n) ?? 's']
+  clock = startClock({
+    player,
+    adapter,
+    now: () => performance.now(),
+    label: () => words(max),
+    draw: (f, l) => {
+      caption(l)
+      present(f)
+    },
+    stills: reduced.matches ? a.stills : null,
+    asleep
+  })
   return true
 }
 
 reduced.addEventListener('change', () => {
   clock?.reduce(reduced.matches && scene ? scene.a.stills : null)
-  repin()
+  repin(true)
 })
 
 function watchDpr(): void {
@@ -245,7 +302,7 @@ function watchDpr(): void {
 watchDpr()
 
 const q = new URLSearchParams(location.search)
-const first = show({ avatar: q.get('avatar') ?? '', n: Number(q.get('n')), action: 'idle' })
+const first = show({ avatar: q.get('avatar') ?? '', n: Number(q.get('n')) })
   .catch(() => false)
   .then((ok) => {
     if (!ok) window.close()
@@ -254,13 +311,70 @@ const first = show({ avatar: q.get('avatar') ?? '', n: Number(q.get('n')), actio
 
 if (q.has('hooks')) {
   const state = () => ({ draws, last: painted ? shown : null, dpr, n: scene?.n ?? null, avatar: scene?.a.id ?? null, reduced: reduced.matches })
+  const brief = (u: Snapshot) => ({
+    primary: { action: u.primary.action, semantic: u.primary.semantic, owner: u.primary.owner },
+    attention: u.attentionCount,
+    notices: u.notices.map((x) => x.semantic),
+    label: segments(u).join(' · ')
+  })
+  // Every change of the underlying state, as the player read it, so a probe polling over IPC misses no short state.
+  let trail: ReturnType<typeof brief>[] = []
+  const read = arb.snapshot
+  arb.snapshot = (at) => {
+    const s = read(at)
+    const b = brief(arb.underlying!)
+    if (JSON.stringify(b) !== JSON.stringify(trail.at(-1))) trail = [...trail.slice(-499), b]
+    return s
+  }
   Object.assign(window, {
     __cluiPetTest: {
       play: async (o: Play) => ({ ok: await show(o), ...state() }),
       usage: () => cache.usage(),
-      state
+      state,
+      live: () => ({
+        underlying: arb.underlying && brief(arb.underlying),
+        presented: player?.player.id ?? null,
+        sessions: [...adapter.sessions.keys()]
+      }),
+      /** Every state and attention phrase the label can draw, for the fit check at S. */
+      phrases: () => [...new Set([...Object.values(STATES).flatMap((e) => (typeof e === 'string' ? [e] : Object.values(e))), NEEDS_YOU])].filter(Boolean),
+      /** Draws `text` in the label when given, and reads the pill back. The widths are the phrase's, where the ellipsis falls. */
+      pill: (text?: string) => {
+        if (text !== undefined) caption(text)
+        const r = pill.getBoundingClientRect()
+        const c = getComputedStyle(pill)
+        return {
+          text: pill.hidden ? null : pill.textContent,
+          rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+          inner: [innerWidth, innerHeight],
+          scrollWidth: phrase.scrollWidth,
+          clientWidth: phrase.clientWidth,
+          contentRight: r.right - parseFloat(c.paddingRight) - parseFloat(c.borderRightWidth),
+          countRight: count.textContent ? count.getBoundingClientRect().right : null,
+          style: { color: c.color, background: c.backgroundColor, shadow: c.boxShadow, weight: c.fontWeight, transition: c.transitionDuration, animation: c.animationName }
+        }
+      },
+      trail: (clear = false) => {
+        const t = trail
+        if (clear) trail = []
+        return t
+      }
     }
   })
 }
 
-relay(window.pet, first)
+relay(window.pet, first, {
+  adapter,
+  repinned: () => arb.request('hatch'),
+  suspend: () => {
+    asleep = true
+    if (clock) clock.suspend()
+    else adapter.suspend()
+  },
+  resume: () => {
+    asleep = false
+    if (clock) clock.resume()
+    else adapter.resume()
+  },
+  applied: () => clock?.poke()
+})

@@ -524,6 +524,8 @@ export interface CluiApi {
   onMenuAction: (cb: (action: MenuAction, page: boolean) => void) => () => void
   /** Subscribe to fullscreen enter/leave. Returns an unsubscribe fn. */
   onFullscreenChanged: (cb: (isFullscreen: boolean) => void) => () => void
+  /** The pet's words for the live region, already gated in main; `handle` is the session it's pinned to. */
+  onPetAnnounce: (cb: (a: { text: string; handle: string }) => void) => () => void
   /** macOS "Reduce transparency", read from nativeTheme so the solid fallback doesn't rely on Chromium's media query. */
   getReducedTransparency: () => Promise<boolean>
   /** The OS appearance itself. The renderer's prefers-color-scheme follows Clui's own theme instead. */
@@ -754,6 +756,7 @@ export const IpcChannels = {
   getOsTheme: 'clui:getOsTheme',
   reducedTransparencyChanged: 'clui:reducedTransparencyChanged',
   fullscreenChanged: 'clui:fullscreenChanged',
+  petAnnounce: 'clui:petAnnounce',
   browserEvent: 'clui:browserEvent',
   browserSetBounds: 'clui:browserSetBounds',
   browserSetVisible: 'clui:browserSetVisible',

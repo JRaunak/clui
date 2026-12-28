@@ -18,7 +18,8 @@ const api: PetApi = {
     return () => ipcRenderer.removeListener(PetChannels.activity, listener)
   },
   ready: (pinId) => ipcRenderer.send(PetChannels.ready, pinId),
-  ack: (pinId, seq) => ipcRenderer.send(PetChannels.ack, pinId, seq)
+  ack: (pinId, seq) => ipcRenderer.send(PetChannels.ack, pinId, seq),
+  announce: (phrase, attention) => ipcRenderer.send(PetChannels.announce, phrase, attention)
 }
 
 contextBridge.exposeInMainWorld('pet', api)

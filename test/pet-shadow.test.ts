@@ -3,9 +3,9 @@
 // the projection loses nothing the adapter acts on. Wire shapes are the CLI's (1.9-identity-trace.md).
 import { SessionManager } from '../src/main/sessions/manager.ts'
 import { BrowserManager } from '../src/main/browser/manager.ts'
-import { apply, exportState, seedGates } from '../src/main/pet/shadow.ts'
+import { exportState, seedGates } from '../src/main/pet/shadow.ts'
 import { stamp, tap } from '../src/main/stream.ts'
-import { project, type Entry } from '../src/shared/pet.ts'
+import { apply, project, type Entry } from '../src/shared/pet.ts'
 import { PetActivityAdapter } from '../src/pet/lib/activity.mjs'
 import { equal, ok } from './support/harness.mjs'
 

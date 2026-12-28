@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { useActive, useSession, ensureModelPrefsLoaded, focusFallback } from './store'
 import { SessionsSidebar } from './components/SessionsSidebar'
 import { GateAnnouncer, SideNeedsAnnouncer } from './components/Gate'
+import { PetAnnouncer } from './components/PetAnnouncer'
 import { Customizations } from './components/Customizations'
 import { Settings } from './components/Settings'
 import { SideConfirm } from './components/SideConfirm'
@@ -433,6 +434,7 @@ export function App(): JSX.Element {
       <div data-overlay-host>
         <GateAnnouncer />
         <SideNeedsAnnouncer />
+        <PetAnnouncer />
         <GlobalSearch />
         {showCustomizations && <Customizations onClose={() => setShowCustomizations(false)} covered={floatOpen} />}
         {settingsOpen && <Settings covered={floatOpen} />}

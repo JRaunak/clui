@@ -152,6 +152,9 @@ export function pin(handle: string): string | null {
 /** The current `pinId`, which a resync replaces. */
 export const pinned = (): string | null => p?.id ?? null
 
+/** The session the pet is pinned to. */
+export const pinnedHandle = (): string | null => p?.parent ?? null
+
 /** The pet is dismissed: it closes what it holds, and the next pin waits for its `ready`. */
 export function unpin(): void {
   // Once the pet is up it holds the pin or waits on it, even when the seed found the parent already gone.

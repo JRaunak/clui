@@ -10,7 +10,7 @@
  * - A decode that lands unwanted releases its reservation and closes its bitmap. A dropped strip and `close()` close too.
  *   After `close()` nothing fires, and decodes still running close their bitmaps when they land.
  */
-import type { Frame, Manifest } from '../../pet/vendor/upstream/transition-player-v2.mjs'
+import type { Frame, Manifest, TransitionPlayer } from '../../pet/vendor/upstream/transition-player-v2.mjs'
 
 export const CAP = 96 * 2 ** 20
 const RUNNING = 2
@@ -30,6 +30,40 @@ export function reach(m: Manifest, action: string): string[] {
   const frames = [...Object.values(m.actions[action].phases).flatMap((p) => p.frames), ...Object.values(paths ?? {}).flat(2)]
   if (action === 'dismiss') frames.push(m.reviewTransitionPolicy.dismiss.terminalFrame)
   return [...new Set(frames.map((f) => f.source))]
+}
+
+type Reacher = Pick<TransitionPlayer, 'manifest' | 'id' | 'pending' | 'dismissed'>
+
+/** What the player can reach from here: its action and cancel target, what's pending, idle, and dismiss's terminal frame. */
+export function reachable(p: Reacher): string[] {
+  return [...new Set([p.id, p.manifest.actions[p.id].onCancel, ...(p.pending ? [p.pending.id] : []), ...(p.dismissed ? ['dismiss'] : []), 'idle'])]
+}
+
+/**
+ * Follows the player into `pin`, which pins a set of actions all-or-nothing. Each change keeps what the one before it
+ * reached, so an action, idle and the action again closes nothing the next round decodes: closing it on idle
+ * re-decoded the action every round (M8.5 state C, +437 MB). When the two don't fit together, only what's reachable now.
+ */
+export function follower(pin: (actions: string[]) => boolean) {
+  let key = ''
+  let held: string[] = []
+  return {
+    /** What a show of the same player keeps. */
+    live: (p: Reacher): string[] => [...new Set([...reachable(p), ...held])],
+    follow(p: Reacher, force = false): void {
+      const k = `${p.id}|${p.pending?.id}|${p.dismissed}`
+      if (k === key && !force) return
+      const now = reachable(p)
+      if (!pin([...new Set([...now, ...held])]) && !pin(now)) return
+      key = k
+      held = now
+    },
+    /** A new player, held to the actions its show admitted, so a hatch keeps what it hands to. */
+    reset(actions: string[]): void {
+      key = ''
+      held = actions
+    }
+  }
 }
 
 export function strips<B extends Bitmap, S extends Strip = Strip>(o: {

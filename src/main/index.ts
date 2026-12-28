@@ -13,9 +13,10 @@ import { imageMime, MAX_IMAGE_BYTES } from '../shared/attachments'
 import { fact, stamp } from './stream'
 import { seedGates } from './pet/shadow'
 import { ack } from './pet/relay'
-import { destroyPet, onReload, petPlay, petReady, petState, petTestHooks, pinPet, startPet } from './pet/controller'
+import { destroyPet, onReload, petPlay, petReady, petState, petTestHooks, petVoice, pinPet, startPet } from './pet/controller'
 import { petAssets } from './pet/assets'
 import { petIpc } from './pet/ipc'
+import { speech } from './pet/speech'
 import { petAssetServer } from './pet/protocol'
 import { petContents } from './pet/window'
 import { fromContents } from './trust'
@@ -788,7 +789,18 @@ function registerIpc(): void {
   const fromMainWindow = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean =>
     !!mainWindow && !mainWindow.isDestroyed() && fromContents(e, mainWindow.webContents)
   const fromPetWindow = (e: Electron.IpcMainEvent): boolean => fromContents(e, petContents())
-  petIpc(ipcMain, fromPetWindow, { ready: petReady, ack })
+  const say = speech({
+    focused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+    send: ({ text, handle }) => push(IpcChannels.petAnnounce, { text, handle })
+  })
+  petIpc(ipcMain, fromPetWindow, {
+    ready: petReady,
+    ack,
+    announce: (phrase, attention) => {
+      const v = petVoice()
+      if (v) say({ text: `${v.name}: ${phrase}`, handle: v.handle, attention })
+    }
+  })
   const handle = (
     channel: string,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors ipcMain.handle's own arg typing
