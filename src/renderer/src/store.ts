@@ -2940,6 +2940,10 @@ function placeNote(messages: ChatMessage[], note: HookNote, standalone: boolean)
 const MOD_TOAST_CAP = 3
 let modToastSeq = 0
 
+// stop_task acks even an id the CLI doesn't know, so a stop the ack confirmed can still never land. A real one lands
+// within milliseconds of the ack.
+const STOP_GRACE_MS = 10_000
+
 const stillRunning = (desc: string): { message: string; tone: 'error' } => ({
   message: `Couldn't stop "${desc.length > 60 ? `${desc.slice(0, 59)}…` : desc}". It's still running.`,
   tone: 'error'
@@ -3723,17 +3727,19 @@ export const useSession = create<SessionStore>((set, get) => ({
         }
       })
     )
-    const ok = await window.clui.stopTask(handleId, taskId)
-    if (ok) return
-    // The task may have ended on its own while the request was out; nothing failed then.
-    const now = get().sessions[handleId]?.backgroundTasks[taskId]
-    if (now?.status !== 'running') return
-    set((s) => ({
-      ...patchSlice(s, handleId, {
-        backgroundTasks: { ...(s.sessions[handleId]?.backgroundTasks ?? {}), [taskId]: { ...now, stopping: false } }
-      }),
-      notice: stillRunning(now.description)
-    }))
+    // The task may have ended on its own, or a respawn cleared the mark; nothing failed then.
+    const giveUp = (): void => {
+      const now = get().sessions[handleId]?.backgroundTasks[taskId]
+      if (now?.status !== 'running' || !now.stopping) return
+      set((s) => ({
+        ...patchSlice(s, handleId, {
+          backgroundTasks: { ...(s.sessions[handleId]?.backgroundTasks ?? {}), [taskId]: { ...now, stopping: false } }
+        }),
+        notice: stillRunning(now.description)
+      }))
+    }
+    if (await window.clui.stopTask(handleId, taskId)) setTimeout(giveUp, STOP_GRACE_MS)
+    else giveUp()
   },
 
   mcpSignIn: async (handleId, server) => {
@@ -3770,21 +3776,24 @@ export const useSession = create<SessionStore>((set, get) => ({
         const next = target.kind === 'agent' ? { ...w, agents: w.agents.map((a) => (a.agentId === id ? { ...a, stopping } : a)) } : { ...w, stopping }
         return patchSlice(s, handleId, { workflows: { ...s.sessions[handleId].workflows, [taskId]: next } })
       })
-    // The name of what's still running, null once it ended on its own and nothing failed.
-    const running = (): string | null => {
+    // What's still running, null once it ended on its own and nothing failed.
+    const running = (): { name: string; stopping?: boolean } | null => {
       const w = get().sessions[handleId]?.workflows[taskId]
       if (w?.endedStatus !== null) return null
-      if (target.kind === 'workflow') return w.name
+      if (target.kind === 'workflow') return { name: w.name, stopping: w.stopping }
       const a = w.agents.find((x) => x.agentId === id)
-      return a && runStateOf(a.state, null, a.skipped) === 'running' ? a.label : null
+      return a && runStateOf(a.state, null, a.skipped) === 'running' ? { name: a.label, stopping: a.stopping } : null
     }
-    if (running() === null) return
+    if (!running()) return
     mark(true)
-    if (await window.clui.stopTask(handleId, id)) return
-    const name = running()
-    if (name === null) return
-    mark(false)
-    set({ notice: stillRunning(name) })
+    const giveUp = (): void => {
+      const now = running()
+      if (!now?.stopping) return
+      mark(false)
+      set({ notice: stillRunning(now.name) })
+    }
+    if (await window.clui.stopTask(handleId, id)) setTimeout(giveUp, STOP_GRACE_MS)
+    else giveUp()
   },
 
   backgroundTask: async (toolUseId) => {

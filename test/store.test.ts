@@ -293,6 +293,28 @@ const st = useSession.getState
   reset({ busy: false, backgroundTasks: { t1: task } })
   await st().stopBackgroundTask('h1', 't1')
   ok(st().notice?.message !== `Couldn't stop "${'x'.repeat(59)}…". It's still running.`, 'stop task: a task that ended meanwhile raises nothing')
+
+  replies.stopTask = () => true
+  mock.timers.enable({ apis: ['setTimeout'] })
+  reset({ busy: false, backgroundTasks: { t1: task } })
+  await st().stopBackgroundTask('h1', 't1')
+  mock.timers.tick(9_999)
+  ok(cur().backgroundTasks.t1.stopping && st().notice === null, 'stop task: an acked stop holds stopping through the grace window')
+  mock.timers.tick(1)
+  ok(!cur().backgroundTasks.t1.stopping && cur().backgroundTasks.t1.status === 'running', 'stop task: an acked stop that never lands clears stopping')
+  equal(st().notice?.message, `Couldn't stop "${'x'.repeat(59)}…". It's still running.`, 'stop task: and says so')
+  reset({ busy: false, backgroundTasks: { t1: task } })
+  await st().stopBackgroundTask('h1', 't1')
+  st().applyEvent('h1', { type: 'bg-task-notification', taskId: 't1', status: 'stopped' })
+  mock.timers.tick(10_000)
+  ok(!st().notice?.message.startsWith("Couldn't stop"), 'stop task: an acked stop that lands raises no failure')
+
+  const wf = { taskId: 'w1', name: 'review', description: '', phases: [], agents: [{ index: 0, label: 'a', phaseIndex: 0, state: 'start', agentId: 'a1' }], endedStatus: null }
+  reset({ busy: false, workflows: { w1: wf } })
+  await st().stopRun('h1', { kind: 'agent', workflowId: 'w1', agentId: 'a1', stopping: false })
+  mock.timers.tick(10_000)
+  ok(!cur().workflows.w1.agents[0].stopping && st().notice?.message === 'Couldn\'t stop "a". It\'s still running.', 'stopRun: an acked agent stop that never lands clears stopping and says so')
+  mock.timers.reset()
   delete replies.stopTask
 }
 
@@ -1009,6 +1031,7 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   }
   const notice = (): string => `${st().notice?.message} ${st().notice?.tone}`
   replies.stopTask = () => true
+  mock.timers.enable({ apis: ['setTimeout'] })
   start()
   await st().stopBackgroundTask('h1', 't1')
   st().applyEvent('h1', { type: 'bg-task-updated', taskId: 't1', status: 'killed' })
@@ -1028,6 +1051,7 @@ const q = (id: string, text: string): any => ({ id, text, refs: [] })
   st().applyEvent('h1', { type: 'bg-task-updated', taskId: 't1', status: 'killed' })
   ok(cur().monitors.m1.byUser === true, 'monitor: a notification before the update still records the user')
   equal(notice(), 'Monitor stopped: feed warn', 'monitor: and toasts stopped')
+  mock.timers.reset()
   delete replies.stopTask
 }
 equal(wakeCandidates(undefined, [], { m: { taskId: 't', description: 'd', status: 'running', startMs: 0, wakes: 0, sharedWakes: 0, costUsd: 0, estimated: false } }).map((c) => `${c.id}:${c.woke}`).join(), 'm:true', 'monitor: a wake with no streamed reply goes to the running monitors')
@@ -1856,6 +1880,7 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
 // A tab's Stop goes down the matching path and only that one: stop_task for a bg agent or a workflow's task id,
 // interrupt for main's turn. A foreground agent it ends reads stopped, and a workflow stop that fails says so.
 {
+  mock.timers.enable({ apis: ['setTimeout'] })
   const fgTool = { id: 'tf', name: 'Agent', input: { description: 'Probe' }, startMs: 1 }
   reset({ busy: true, messages: [{ id: 'a', role: 'assistant', text: '', thinking: '', tools: [fgTool], blocks: [] }] })
   await st().stopRun('h1', { kind: 'turn', stopping: false })
@@ -1890,6 +1915,7 @@ ok(countWake({ m: { taskId: 't', description: 'd', status: 'running', startMs: 0
   reset({ busy: false, workflows: { w1: { ...wf, endedStatus: 'completed' } } })
   await st().stopRun('h1', { kind: 'workflow', taskId: 'w1', stopping: false })
   ok(!calls.length, 'stopRun: an ended workflow sends nothing')
+  mock.timers.reset()
   delete replies.stopTask
 }
 
