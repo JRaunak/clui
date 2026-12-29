@@ -307,19 +307,20 @@ function live(opts: Record<string, unknown> = {}) {
 
 // handle-closed from stop, stopAll and the exit, after the handle's last event.
 {
-  const closed = (h: string): string => of(h).filter((e) => e.source === 'host' && e.fact.type === 'handle-closed').map((e: any) => e.fact.generation).join()
+  const closed = (h: string): string => of(h).filter((e) => e.source === 'host' && e.fact.type === 'handle-closed').map((e: any) => `${e.fact.generation}:${e.fact.exit}`).join()
   const a = live()
   a.m.stop(a.h)
-  equal(closed(a.h), '1', 'closed: an explicit stop, which emits no exit')
+  equal(closed(a.h), '1:false', 'closed: an explicit stop, which emits no exit')
   a.m.stop(a.h)
-  equal(closed(a.h), '1', 'closed: a second stop stamps nothing')
+  equal(closed(a.h), '1:false', 'closed: a second stop stamps nothing')
   const b = live()
   b.m.stopAll()
-  equal(closed(b.h), '1', 'closed: stopAll')
+  equal(closed(b.h), '1:false', 'closed: stopAll')
   const c = live()
   c.c.emit('close', 1)
   const tail = of(c.h).slice(-2).map((e) => (e.source === 'host' ? e.fact.type : e.source === 'session' ? e.event.type : ''))
   equal(tail.join(), 'process-exit,handle-closed', 'closed: the exit, after process-exit')
+  equal(closed(c.h), '1:true', 'closed: marked as the exit')
 }
 
 // Side membership against the side's own events.

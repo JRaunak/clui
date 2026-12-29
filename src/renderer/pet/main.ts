@@ -8,7 +8,7 @@ import { PetActivityAdapter, PetActivityPlayer, type Snapshot } from '../../pet/
 import { decodedSourceBytes, drawRosterFrame, validateStillMap, type StillEntry } from '../../pet/vendor/upstream/roster-renderer-v1.mjs'
 import type { Frame, Manifest, Source } from '../../pet/vendor/upstream/transition-player-v2.mjs'
 import type { PetApi } from '../../shared/pet-ipc'
-import { hearer, label, NEEDS_YOU, SEGMENTS, segments, STATES } from '../../shared/pet-label'
+import { NEEDS_YOU, SEGMENTS, segments, STATES, teller } from '../../shared/pet-label'
 import { COMPANION_NOMINAL, COMPANION_SIZES } from '../../shared/settings'
 import { arbiter } from './arbiter'
 import { startClock, type Clock } from './clock'
@@ -127,7 +127,7 @@ let shows = 0
 let asleep = false
 /** Answers main's unpin once the dismiss has played. */
 let leave: (() => void) | null = null
-const hear = hearer()
+const tell = teller((s) => window.pet.announce(s.phrase, s.attention))
 
 const waiting = new Map<string, ((ok: boolean) => void)[]>()
 
@@ -187,15 +187,6 @@ function caption(text: string): void {
   phrase.textContent = at < 0 ? text : text.slice(0, at)
   count.textContent = at < 0 ? '' : text.slice(at)
   pill.hidden = !text
-}
-
-/** The label at `max` segments, from the underlying state; a phrase main should speak goes to it on the way. */
-function words(max: number): string {
-  const u = arb.underlying
-  if (!u) return ''
-  const said = hear(u)
-  if (said) window.pet.announce(said.phrase, said.attention)
-  return label(u, max)
 }
 
 function present(f: Frame): void {
@@ -273,9 +264,11 @@ async function place(o: Play): Promise<boolean> {
     player,
     adapter,
     now: () => performance.now(),
-    label: () => words(max),
+    label: () => tell.words(arb.underlying, max),
     draw: (f, l) => {
-      caption(l)
+      // The dismiss ends on an empty cell, and the label goes with the art.
+      const end = a.m.reviewTransitionPolicy.dismiss.terminalFrame
+      caption(f.source === end.source && f.index === end.index ? '' : l)
       present(f)
     },
     dismissed: () => {
@@ -382,9 +375,14 @@ if (q.has('hooks')) {
 
 relay(window.pet, first, {
   adapter,
-  repinned: () => arb.request('hatch'),
-  dismiss: (done) => {
+  repinned: () => {
+    tell.release()
+    arb.request('hatch')
+  },
+  // A dead CLI's outcome stays up while the pet goes; a close or the companion off says nothing more.
+  dismiss: (reason, done) => {
     leave = done
+    tell.hold(reason === 'exit')
     arb.request('dismiss')
   },
   suspend: () => {

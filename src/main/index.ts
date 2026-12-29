@@ -1612,7 +1612,7 @@ function registerIpc(): void {
       }
       html.repolicy()
       // D13: turning the companion off dismisses the pet.
-      if (('companion' in patch || clear?.includes('companion')) && !next.values.companion.enabled) unpin()
+      if (('companion' in patch || clear?.includes('companion')) && !next.values.companion.enabled) unpin('off')
       mainWindow?.webContents.send(IpcChannels.settingsChanged, next)
       return next
     }

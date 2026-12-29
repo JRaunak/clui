@@ -87,7 +87,7 @@ export const NOTICES: Readonly<Record<string, Entry>> = {
   'workflow-stopped': 'Workflow stopped',
   'workflow-started': 'Started a workflow',
   'process-ended': 'Session ended',
-  'process-ended-unknown': 'Session stopped',
+  'process-ended-unknown': 'Session lost',
   'process-failed': 'Session failed',
   'process-error': 'Session error',
   'prompt-not-run': "Prompt didn't run",
@@ -164,6 +164,31 @@ export function hearer(): (u: Snapshot) => Utterance | null {
     for (const n of u.notices) if (fresh(n.episode) && SPOKEN.has(n.semantic)) notice ??= phraseOf(n, u)
     if (u.primary.owner === 'attention' && fresh(u.primary.episode)) return { phrase: state(u), attention: true }
     return notice ? { phrase: notice, attention: false } : null
+  }
+}
+
+/**
+ * The label drawn from each snapshot, speaking what `hearer` picks on the way. `hold` freezes it for a dismiss, at what
+ * it last drew or blank, and silent either way until `release`.
+ */
+export function teller(speak: (u: Utterance) => void): { words(u: Snapshot | null, max: number): string; hold(keep: boolean): void; release(): void } {
+  const hear = hearer()
+  let drawn = ''
+  let held: string | null = null
+  return {
+    words(u, max) {
+      if (held !== null) return held
+      if (!u) return (drawn = '')
+      const said = hear(u)
+      if (said) speak(said)
+      return (drawn = label(u, max))
+    },
+    hold(keep) {
+      held = keep ? drawn : ''
+    },
+    release() {
+      held = null
+    }
   }
 }
 

@@ -100,7 +100,8 @@ setPetContents(null)
   }
   const adapter = new PetActivityAdapter()
   adapter.openSession('p')
-  const page = { adapter, repinned() {}, suspend() {}, resume() {}, applied() {}, dismiss: (done: () => void) => done() }
+  const reasons: string[] = []
+  const page = { adapter, repinned() {}, suspend() {}, resume() {}, applied() {}, dismiss: (reason: string, done: () => void) => (reasons.push(reason), done()) }
   relay(api, Promise.resolve(true), page)
   const OTHER = '1c8e7d2f-4e3b-4d6c-8f9a-2b3c4d5e6f70'
   const sync = (pinId: string, seq: number): RelayMessage => ({ type: 'sync', pinId, seq, mode: 'resync', close: [], restore: [], parent: 'p', sides: [] })
@@ -113,11 +114,12 @@ setPetContents(null)
   on.activity!(entry(PIN, 7))
   equal(out.join(), [`ready ${PIN}`, `ack ${PIN} 1`, `ack ${OTHER} 5`, `ack ${OTHER} 6`].join(), 'page: a sync under a new pinId is adopted and acked, and entries for the old pin are dropped')
   out.length = 0
-  on.activity!({ type: 'unpin', pinId: PIN })
+  on.activity!({ type: 'unpin', pinId: PIN, reason: 'close' })
   on.activity!(entry(OTHER, 8))
-  on.activity!({ type: 'unpin', pinId: OTHER })
+  on.activity!({ type: 'unpin', pinId: OTHER, reason: 'exit' })
   on.activity!(entry(OTHER, 9))
   equal(out.join(), [`ack ${OTHER} 8`, `dismissed ${OTHER}`].join(), "page: an unpin for another pin is ignored; its own is answered with dismissed under that pin, and nothing's acked after")
+  equal(reasons.join(), 'exit', 'page: the dismiss gets its unpin reason')
 
   out.length = 0
   relay(api, Promise.resolve(false), page)

@@ -1,5 +1,5 @@
 import type { PetActivityAdapter } from '../../pet/lib/activity.mjs'
-import { apply } from '../../shared/pet'
+import { apply, type UnpinReason } from '../../shared/pet'
 import type { PetApi } from '../../shared/pet-ipc'
 
 export type Page = {
@@ -10,7 +10,7 @@ export type Page = {
   suspend(): void
   resume(): void
   /** Main unpinned: play the dismiss, then call `done`. */
-  dismiss(done: () => void): void
+  dismiss(reason: UnpinReason, done: () => void): void
   /** After each message is applied, before it's acked. */
   applied(): void
 }
@@ -49,7 +49,7 @@ export function relay(api: PetApi, drawn: Promise<boolean>, page: Page): void {
     if (m.type === 'unpin') {
       for (const h of [...a.sessions.keys()]) a.closeSession(h)
       pin = null
-      page.dismiss(() => api.dismissed(m.pinId))
+      page.dismiss(m.reason, () => api.dismissed(m.pinId))
       return page.applied()
     }
     const e = m.event

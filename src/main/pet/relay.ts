@@ -5,7 +5,7 @@
  * controller (controller.ts) is the transport.
  */
 import { randomUUID } from 'node:crypto'
-import { project, type PetEvent, type RelayMessage } from '../../shared/pet'
+import { project, type PetEvent, type RelayMessage, type UnpinReason } from '../../shared/pet'
 import { tap } from '../stream'
 // Evaluated first, so the shadow's tap is registered before this module's and an export taken in it at `seq` S holds S.
 import { exportState, has } from './shadow'
@@ -158,14 +158,14 @@ function open(handle: string, ground: Ground | null): void {
 }
 
 /** The pet up drops its members and plays `dismiss` where it stands; `dismissed` or the bound ends that. */
-function dismiss(pin: Pin): void {
+function dismiss(pin: Pin, reason: UnpinReason): void {
   pin.window?.()
   pin.watchdog?.()
   p = null
   gens.clear()
   // Set before the send: a transport may answer inside it.
   leaving = { id: pin.id, cancel: timer(DISMISS_MS, close) }
-  transport?.send({ type: 'unpin', pinId: pin.id })
+  transport?.send({ type: 'unpin', pinId: pin.id, reason })
 }
 
 /**
@@ -177,7 +177,8 @@ export function pin(handle: string, ground: Ground | null = null): boolean {
   if (!has(handle)) return false
   if (p && p.cursor !== null) {
     next = { handle, ground }
-    dismiss(p)
+    // Nothing ended, so there's no outcome to hold.
+    dismiss(p, 'close')
   } else if (leaving) next = { handle, ground }
   else open(handle, ground)
   return true
@@ -190,10 +191,10 @@ export const pinned = (): string | null => p?.id ?? null
 export const pinnedHandle = (): string | null => p?.parent ?? null
 
 /** Terminal exit, session close, Hide, companion off: the pet dismisses, then closes. One not up yet closes now. */
-export function unpin(): void {
+export function unpin(reason: UnpinReason): void {
   next = null
   if (leaving) return
-  if (p && p.cursor !== null) return dismiss(p)
+  if (p && p.cursor !== null) return dismiss(p, reason)
   close()
 }
 
@@ -239,7 +240,7 @@ tap((e) => {
     return
   }
   if (f?.type === 'handle-closed') {
-    if (f.handle === pin.parent) unpin()
+    if (f.handle === pin.parent) unpin(f.exit ? 'exit' : 'close')
     else if (gens.has(f.handle)) sync(pin, 'init', [], [f.handle])
     return
   }

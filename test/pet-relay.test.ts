@@ -109,7 +109,7 @@ function start(parent: string, up = true): string {
 function close(...hs: string[]): void {
   reset()
   for (const h of hs) {
-    f({ type: 'handle-closed', handle: h, generation: 1 })
+    f({ type: 'handle-closed', handle: h, generation: 1, exit: false })
     closeShadow(h)
   }
   timers = []
@@ -170,7 +170,7 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
     () => s(P, { type: 'permission-request', requestId: 'p2', toolName: 'Bash', input: {} }, 2),
     () => {
       f({ type: 'side-removed', parent: P, side: S })
-      f({ type: 'handle-closed', handle: S, generation: 1 })
+      f({ type: 'handle-closed', handle: S, generation: 1, exit: false })
       closeShadow(S)
     },
     () => f({ type: 'side-removed', parent: P, side: S }),
@@ -288,7 +288,9 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   await m.send(h, false, async () => ({ ok: true as const, content: 'x', text: 'x' }))
   equal(pet.a.snapshot().primary.owner, 'turn', 'stop: the pinned session is busy on the pet')
   m.stop(h)
-  equal(pet.got.at(-1)?.type, 'unpin', 'stop: the pet is told to dismiss')
+  const asked = pet.got.at(-1)
+  ok(asked?.type === 'unpin' && asked.reason === 'close', 'stop: the pet is told to dismiss, as a close')
+  ok(!pet.entries().some((e) => e.source === 'session' && e.event.type === 'process-exit'), 'stop: with no exit for the page to speak')
   equal(pet.a.sessions.size, 0, 'stop: and holds nothing')
   equal(exportState(h), null, 'stop: the shadow is freed')
   equal(closes, 0, 'stop: the window stays while the dismiss plays')
@@ -316,7 +318,9 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   ready(id)
   c.emit('close', 1)
   const last = pet.got.at(-1)
-  ok(last?.type === 'unpin' && last.pinId === id, 'exit: the pet is told to dismiss')
+  ok(last?.type === 'unpin' && last.pinId === id && last.reason === 'exit', 'exit: the pet is told to dismiss, as an exit')
+  const exited = pet.got.at(-2)
+  ok(exited?.type === 'entry' && exited.event.source === 'session' && exited.event.event.type === 'process-exit', 'exit: right after the exit itself')
   ok(exportState(h) === null && pinned() === null, 'exit: the shadow and the pin are gone')
   dismissed(id)
   equal(closes, 1, 'exit: the window closes after the dismiss')
@@ -503,7 +507,7 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   equal(pet.syncs().at(-1)?.parent, C, 'latest: for the last pin')
   const now = pinned()!
   pin(A)
-  unpin()
+  unpin('off')
   dismissed(now)
   ok(opened.length === windows + 1 && closes === 1 && pinned() === null, 'hide: an unpin during the dismiss drops the pin that waited, and the window closes')
   closes = 0
@@ -514,9 +518,9 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
 {
   const P = 'rdb'
   const id = start(P)
-  unpin()
+  unpin('off')
   const last = pet.got.at(-1)
-  ok(last?.type === 'unpin' && last.pinId === id, 'bound: the pet is told to dismiss')
+  ok(last?.type === 'unpin' && last.pinId === id && last.reason === 'off', 'bound: the pet is told to dismiss, with the reason given')
   advance(9_999)
   equal(closes, 0, 'bound: not yet at 9.999 s')
   advance(1)
@@ -532,7 +536,7 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
 {
   const P = 'run'
   start(P, false)
-  unpin()
+  unpin('close')
   ok(closes === 1 && !pet.got.length && pinned() === null, 'not up: closed at once, no dismiss')
   closes = 0
   close(P)
@@ -619,7 +623,7 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
 {
   const P = 'rgo'
   const id = start(P, false)
-  f({ type: 'handle-closed', handle: P, generation: 1 })
+  f({ type: 'handle-closed', handle: P, generation: 1, exit: false })
   closeShadow(P)
   ready(id)
   ok(closes === 1 && !pet.got.length && pinned() === null, 'gone at ready: the window closes, with nothing sent')

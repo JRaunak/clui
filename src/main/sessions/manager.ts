@@ -71,7 +71,7 @@ export class SessionManager {
     session.on('fact', (f) => fact({ ...f, handle: handleId, generation: session.getGeneration() }))
     session.on('exit', () => {
       this.leaveParent(handleId)
-      this.close(handleId, session)
+      this.close(handleId, session, true)
     })
     this.sessions.set(handleId, session)
     // Quick can't be pinned.
@@ -85,9 +85,9 @@ export class SessionManager {
   }
 
   /** An explicit stop emits no exit, so stop, stopAll and the exit listener all end here. */
-  private close(handleId: string, s: ClaudeSession): void {
+  private close(handleId: string, s: ClaudeSession, exit: boolean): void {
     this.sessions.delete(handleId)
-    fact({ type: 'handle-closed', handle: handleId, generation: s.getGeneration() })
+    fact({ type: 'handle-closed', handle: handleId, generation: s.getGeneration(), exit })
     closeShadow(handleId)
     this.cleanupHandle(handleId)
   }
@@ -263,7 +263,7 @@ export class SessionManager {
     if (!s) return
     this.leaveParent(handleId)
     s.stop()
-    this.close(handleId, s)
+    this.close(handleId, s, false)
   }
 
   /** Kill everything (called on app quit / window close). */

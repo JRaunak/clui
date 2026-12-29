@@ -242,6 +242,10 @@ for (const fact of facts) {
   ok(isPetEvent(out), `host ${(fact as any).type}: output passes isPetEvent`)
   same(out, { source: 'host', seq: entry.seq, fact }, `host ${(fact as any).type} keeps its fields`)
 }
+{
+  const out: any = project({ source: 'host', seq: ++seq, fact: { type: 'handle-closed', ...scoped, exit: true } })
+  same(out.fact, { type: 'handle-closed', ...scoped }, "host handle-closed: main's exit flag stays in main")
+}
 
 // The validator takes exactly the schema: an unknown key, a wrong type or an unknown tag fails.
 {

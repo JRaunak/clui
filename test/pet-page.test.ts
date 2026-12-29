@@ -7,6 +7,7 @@ import { apply, project, type Entry, type HostFact, type RelayMessage } from '..
 import type { PetApi } from '../src/shared/pet-ipc.ts'
 import { PetActivityAdapter } from '../src/pet/lib/activity.mjs'
 import { relay, type Page } from '../src/renderer/pet/relay.ts'
+import { teller } from '../src/shared/pet-label.ts'
 import { equal, ok } from './support/harness.mjs'
 
 let now = 0
@@ -54,6 +55,7 @@ function bridge(page: Page) {
 /** `held` keeps the dismiss playing until the test calls `finish`. */
 function page() {
   const calls: string[] = []
+  const reasons: string[] = []
   let held: (() => void) | null = null
   const p: Page = {
     adapter: new PetActivityAdapter({ now: () => now }),
@@ -61,15 +63,16 @@ function page() {
       calls.push('repinned')
       order.push('hatch')
     },
-    dismiss: (done) => {
+    dismiss: (reason, done) => {
       calls.push('dismiss')
+      reasons.push(reason)
       held = done
     },
     suspend: () => void calls.push('suspend'),
     resume: () => void calls.push('resume'),
     applied: () => void calls.push('applied')
   }
-  return { p, calls, finish: () => held?.() }
+  return { p, calls, reasons, finish: () => held?.() }
 }
 
 reset()
@@ -114,7 +117,7 @@ connect({
   s(P, { type: 'tool-use-start', id: 't2', name: 'Bash' })
   s(P, { type: 'permission-request', requestId: 'p1', toolName: 'Bash', input: {}, toolUseId: 't2' })
 
-  const { p, calls, finish } = page()
+  const { p, calls, reasons, finish } = page()
   to = bridge(p)
   pin(P)
   const id = pinned()!
@@ -171,13 +174,67 @@ connect({
   equal(calls.filter((c) => c === 'repinned').length, 1, 'page: one hatch')
   equal([...p.adapter.sessions.keys()].join(), Q, 'page: holding only the new pin')
   equal(to.acks.at(-1)?.pinId, next, 'page: acked under the new pin')
-  unpin()
+  unpin('off')
   finish()
   ok(p.adapter.sessions.size === 0 && closes === 1, 'page: unpin closes the members, and the window once the dismiss ends')
+  equal(reasons.join(), 'close,off', 'page: a re-pin dismisses as a close, and the unpin keeps its reason')
   for (const h of [P, S, Q]) {
-    f({ type: 'handle-closed', handle: h, generation: 1 })
+    f({ type: 'handle-closed', handle: h, generation: 1, exit: false })
     closeShadow(h)
   }
+}
+
+// The pill through a dismiss, with the page's clock as a poke after each message: a dead CLI's outcome, spoken once
+// when its exit lands, stays up until the dismiss ends; a user close or the companion off clears it at the start and
+// says nothing.
+{
+  const run = (reason: 'exit' | 'close' | 'off') => {
+    const H = `pg-${reason}`
+    const said: string[] = []
+    const drawn: string[] = []
+    const tell = teller((u) => void said.push(u.phrase))
+    const draw = (): void => void drawn.push(tell.words(p.p.adapter.snapshot(now), 1))
+    const p = page()
+    p.p.applied = draw
+    p.p.dismiss = (r, done) => {
+      tell.hold(r === 'exit')
+      p.reasons.push(r)
+      p.finish = done
+    }
+    to = bridge(p.p)
+    openShadow(H)
+    pin(H)
+    ready(pinned()!)
+    f({ type: 'dispatch-accepted', handle: H, generation: 1, uuid: 'u1' })
+    s(H, { type: 'message-start' })
+    closes = 0
+    if (reason === 'exit') {
+      s(H, { type: 'process-exit', code: 0 })
+      f({ type: 'handle-closed', handle: H, generation: 1, exit: true })
+    } else if (reason === 'close') f({ type: 'handle-closed', handle: H, generation: 1, exit: false })
+    else unpin('off')
+    const at = drawn.length
+    now += 5000
+    draw()
+    p.finish()
+    closeShadow(H)
+    return { said, drawn, at, reasons: p.reasons, tell }
+  }
+
+  const exit = run('exit')
+  equal(exit.reasons.join(), 'exit', 'pill: a dead CLI unpins with exit')
+  equal(exit.drawn.at(exit.at - 2), 'Session ended', 'pill: the exit shows its outcome')
+  equal(exit.drawn.slice(exit.at - 1).join(' | '), 'Session ended | Session ended', 'pill: and holds it from the unpin through the dismiss, past its lease')
+  equal(exit.said.join(), 'Session ended', 'pill: spoken once, when the exit lands')
+
+  for (const r of ['close', 'off'] as const) {
+    const x = run(r)
+    equal(x.reasons.join(), r, `pill: ${r} unpins with ${r}`)
+    ok(!!x.drawn.at(x.at - 2), `pill: ${r} had a label up`)
+    equal(x.drawn.slice(x.at - 1).join(' | '), ' | ', `pill: ${r} clears at the start of the dismiss`)
+    equal(x.said.length, 0, `pill: ${r} says nothing`)
+  }
+  closes = 0
 }
 
 // Ack only after apply: an entry's ack already sees it applied, a message that throws is never acked, and a stale

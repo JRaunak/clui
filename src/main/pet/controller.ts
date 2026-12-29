@@ -74,7 +74,10 @@ function keepOnScreen(): void {
   const a = screen.getDisplayMatching(b).workArea
   const x = Math.min(Math.max(b.x, a.x), a.x + a.width - b.width)
   const y = Math.min(Math.max(b.y, a.y), a.y + a.height - b.height)
-  if (x !== b.x || y !== b.y) win.setPosition(x, y)
+  if (x === b.x && y === b.y) return
+  win.setPosition(x, y)
+  // A later re-place starts from where the pet stands.
+  if (scene) scene = { ...scene, ground: groundOf({ ...b, x, y }, sole(scene.avatar), NOMINAL[scene.size]) }
 }
 
 /**
@@ -82,11 +85,18 @@ function keepOnScreen(): void {
  * the avatar's idle sole lands on `floorY`. Its size is fixed per size, label or none. At all three sizes 64 units is a
  * whole number of px.
  */
-function bounds(avatar: string, size: CompanionSize, ground: Ground): Rectangle {
-  const n = NOMINAL[size]
-  const o = stageOriginForGround(ground, roster.get(avatar)!.sole, n)
+export function bounds(ground: Ground, sole: number, n: number): Rectangle {
+  const o = stageOriginForGround(ground, sole, n)
   return { x: Math.round(o.x), y: Math.round(o.y) + n / 4, width: 2 * n, height: height(n) }
 }
+
+/** The feet of a window at `r`, which `bounds` places back at `r`. */
+export function groundOf(r: Rectangle, sole: number, n: number): Ground {
+  const o = stageOriginForGround({ centerX: 0, floorY: 0 }, sole, n)
+  return { centerX: r.x - o.x, floorY: r.y - n / 4 - o.y }
+}
+
+const sole = (avatar: string): number => roster.get(avatar)!.sole
 
 async function readRoster(root: string): Promise<typeof roster> {
   const read = async <T>(p: string): Promise<T> => JSON.parse(await readFile(join(root, 'bundle', p), 'utf8'))
@@ -111,7 +121,7 @@ async function create(t: number, ground: Ground | null): Promise<void> {
   const floorY = a.y + a.height - Math.ceil(height(n) - ((SOLE_MIN - 64) * n) / 256)
   const feet = ground ?? { centerX: a.x + a.width - MARGIN - n, floorY }
   const w = new BrowserWindow({
-    ...bounds(avatar, size, feet),
+    ...bounds(feet, sole(avatar), n),
     type: 'panel',
     transparent: true,
     backgroundColor: '#00000000',
@@ -167,7 +177,7 @@ function openPet(pinId: string, ground: Ground | null): void {
   win.hide()
   if (ground && scene) {
     scene = { ...scene, ground }
-    win.setBounds(bounds(scene.avatar, scene.size, ground))
+    win.setBounds(bounds(ground, sole(scene.avatar), NOMINAL[scene.size]))
     keepOnScreen()
   }
   if (loaded) win.webContents.send(PetChannels.pin, pinId)
@@ -228,7 +238,7 @@ export async function petPlay(o: { avatar: string; size: CompanionSize; action?:
   const r: { ok: boolean } = await w.webContents.executeJavaScript(`__cluiPetTest.play(${JSON.stringify(play)})`)
   if (r.ok && w === win && scene) {
     scene = { ...scene, avatar: o.avatar, size: o.size }
-    w.setBounds(bounds(o.avatar, o.size, scene.ground))
+    w.setBounds(bounds(scene.ground, sole(o.avatar), NOMINAL[o.size]))
   }
   return r
 }

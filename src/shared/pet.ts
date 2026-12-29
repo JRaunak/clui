@@ -29,7 +29,8 @@ export function artifactOf(t: SurfaceTarget, preview: boolean): SurfaceArtifact 
 export type HostFact =
   | (DispatchFact & Scoped)
   | ({ type: 'attention-outcome' } & AttentionOutcome & Scoped)
-  | ({ type: 'handle-closed' } & Scoped)
+  /** `exit`: the CLI died, as against an explicit stop. Main's alone: the pet never sees it. */
+  | ({ type: 'handle-closed'; exit: boolean } & Scoped)
   | ({ type: 'stop-intent' | 'stop-revoked'; taskId: string } & Scoped)
   | ({ type: 'surface-reply'; requestId: string; outcome: OpenOutcome; kind: SurfaceTarget['kind']; artifact: SurfaceArtifact } & Scoped)
   | { type: 'side-added' | 'side-removed'; parent: string; side: string }
@@ -410,6 +411,9 @@ export const PET_SCHEME = 'clui-pet'
 
 export type Restore = { handle: string; state: ExportedState }
 
+/** Why the pet goes: its CLI died, the session or the pet was closed, or the companion was turned off. */
+export type UnpinReason = 'exit' | 'close' | 'off'
+
 /**
  * `sync`: close each of `close`, restore each of `restore` in order (the parent first) with `mode`, then
  * `select(parent, sides)`. Entries follow with a higher `seq`. The pet acks a sync or entry by `seq` under its `pinId`.
@@ -417,4 +421,4 @@ export type Restore = { handle: string; state: ExportedState }
 export type RelayMessage =
   | { type: 'sync'; pinId: string; seq: number; mode: 'init' | 'resync'; close: string[]; restore: Restore[]; parent: string; sides: string[] }
   | { type: 'entry'; pinId: string; event: PetEvent }
-  | { type: 'unpin'; pinId: string }
+  | { type: 'unpin'; pinId: string; reason: UnpinReason }

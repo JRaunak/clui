@@ -26,4 +26,7 @@ export class WebContentsView {}
 export const Menu = {}
 // The Office pre-flight module imports it for thumbnails; tests check the pixel test on raw bitmaps.
 export const nativeImage = {}
-export default { app, safeStorage, session, protocol, shell, WebContentsView, Menu, nativeImage }
+// The pet controller imports them; tests check only its placement math.
+export const screen = {}
+export class BrowserWindow {}
+export default { app, safeStorage, session, protocol, shell, WebContentsView, Menu, nativeImage, screen, BrowserWindow }

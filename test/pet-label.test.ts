@@ -2,7 +2,7 @@
 // (src/main/pet/speech.ts), and the label colours in pet.css (specs/M9-phrases.md).
 import { readFileSync } from 'node:fs'
 import { PetActivityAdapter, type Snapshot } from '../src/pet/lib/activity.mjs'
-import { hearer, isPhrase, label, NOTICES, phraseOf, segments, SPOKEN, STATES } from '../src/shared/pet-label.ts'
+import { hearer, isPhrase, label, NOTICES, phraseOf, segments, SPOKEN, STATES, teller } from '../src/shared/pet-label.ts'
 import { speech, type Said } from '../src/main/pet/speech.ts'
 import { contrast } from '../src/renderer/src/lib/mermaid.ts'
 import { equal, ok } from './support/harness.mjs'
@@ -164,6 +164,30 @@ function pet() {
   t.emit({ type: 'permission-request', requestId: 'p1', toolName: 'Bash', toolUseId: 'x', input: {} })
   equal(hear(t.snap())?.attention, true, 'hear: an attention arriving with a notice wins')
   equal(hear(t.snap()), null, 'hear: the notice it beat stays unsaid')
+}
+
+// A dismiss's hold: kept, the last label stays while the state under it empties; blank, nothing shows and a spoken
+// notice that lands meanwhile stays unsaid. A release goes back to the state and its speech.
+{
+  const t = pet()
+  const said: string[] = []
+  const tell = teller((u) => void said.push(u.phrase))
+  t.emit({ type: 'result', isError: false })
+  equal(tell.words(t.snap(), 1), 'Done', 'tell: the label, spoken on the way')
+  tell.hold(true)
+  t.a.closeSession('main')
+  equal(tell.words(t.snap(), 1), 'Done', 'tell: kept through a hold while the state empties')
+  equal(tell.words(null, 1), 'Done', 'tell: and with no state at all')
+  tell.release()
+  const u = pet()
+  u.emit({ type: 'tool-use-start', id: 'g', name: 'Grep' })
+  ok(!!tell.words(u.snap(), 1), 'tell: released, it draws the state again')
+  tell.hold(false)
+  u.emit({ type: 'result', isError: false })
+  equal(tell.words(u.snap(), 1), '', 'tell: a blank hold draws nothing')
+  equal(said.join(), 'Done', 'tell: and speaks nothing')
+  tell.release()
+  equal(tell.words(u.snap(), 1), 'Done', 'tell: released, the state shows again')
 }
 
 // Main's gate: one a second, the newest held, attention never displaced by a notice, nothing while Clui is behind.
