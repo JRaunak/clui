@@ -254,19 +254,24 @@ ok(!supportsUltracodeToggle('claude-haiku-4-5'), 'supportsUltracodeToggle: haiku
   writeFileSync(SP, JSON.stringify({ schemaVersion: 1, memoryDismissed: { '/m/MEMORY.md': 3 } }))
   equal(JSON.stringify((await (await fresh()).getResolvedSettings()).values.memoryDismissed), '{}', 'memory: a malformed stored map is dropped')
 }
-// companion: off by default, and a stored value that isn't exactly the shape is dropped whole.
+// companion: off by default, and a stored value that isn't exactly the shape is dropped whole. One from before `hinted`
+// existed keeps its choices and hasn't seen the hint; a patch that leaves `hinted` out keeps the current one.
 {
-  equal(JSON.stringify(DEFAULT_SETTINGS.companion), '{"enabled":false,"avatar":"clud","size":"m"}', 'companion: the default is off, clud, medium')
+  equal(JSON.stringify(DEFAULT_SETTINGS.companion), '{"enabled":false,"avatar":"clud","size":"m","hinted":false}', 'companion: the default is off, clud, medium, not hinted')
   ok(
-    ![null, [], { enabled: 1, avatar: 'clud', size: 'm' }, { enabled: true, avatar: '../x', size: 'm' }, { enabled: true, avatar: 'Clud', size: 'm' }, { enabled: true, avatar: 'clud', size: 'xl' }, { enabled: true, avatar: 'clud' }, { enabled: true, avatar: 'clud', size: 's', extra: 1 }].some(isCompanion),
+    ![null, [], { enabled: 1, avatar: 'clud', size: 'm', hinted: false }, { enabled: true, avatar: '../x', size: 'm', hinted: false }, { enabled: true, avatar: 'Clud', size: 'm', hinted: false }, { enabled: true, avatar: 'clud', size: 'xl', hinted: false }, { enabled: true, avatar: 'clud', size: 'm' }, { enabled: true, avatar: 'clud', size: 'm', hinted: 1 }, { enabled: true, avatar: 'clud', size: 's', hinted: false, extra: 1 }].some(isCompanion),
     'companion: malformed values are rejected'
   )
   writeFileSync(SP, JSON.stringify({ schemaVersion: 1, companion: { enabled: true, avatar: 'cinder', size: 'xl' } }))
   equal(JSON.stringify((await (await fresh()).getResolvedSettings()).values.companion), JSON.stringify(DEFAULT_SETTINGS.companion), 'companion: a malformed stored value is dropped')
+  writeFileSync(SP, JSON.stringify({ schemaVersion: 1, companion: { enabled: true, avatar: 'cinder', size: 'l' } }))
+  equal(JSON.stringify((await (await fresh()).getResolvedSettings()).values.companion), '{"enabled":true,"avatar":"cinder","size":"l","hinted":false}', 'companion: one stored before hinted keeps its choices, not hinted')
   writeFileSync(SP, JSON.stringify({ schemaVersion: 1 }))
   const m = await fresh()
-  await m.updateSettings({ companion: { enabled: true, avatar: 'cinder', size: 'l' } })
-  equal(JSON.stringify(onDisk().companion), '{"enabled":true,"avatar":"cinder","size":"l"}', 'companion: a change saves')
+  await m.updateSettings({ companion: { enabled: true, avatar: 'cinder', size: 'l', hinted: true } })
+  equal(JSON.stringify(onDisk().companion), '{"enabled":true,"avatar":"cinder","size":"l","hinted":true}', 'companion: a change saves')
+  await m.updateSettings({ companion: { enabled: false, avatar: 'cinder', size: 'l' } as never })
+  equal(JSON.stringify(onDisk().companion), '{"enabled":false,"avatar":"cinder","size":"l","hinted":true}', 'companion: a patch without hinted keeps it')
 }
 // The appended prompt. The hashes pin its exact text, so a change to it is deliberate.
 {

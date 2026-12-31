@@ -13,7 +13,23 @@ import { imageMime, MAX_IMAGE_BYTES } from '../shared/attachments'
 import { fact, stamp } from './stream'
 import { has as hasShadow, seedGates } from './pet/shadow'
 import { ack, dismissed, pin, unpin } from './pet/relay'
-import { destroyPet, onReload, petPlay, petReady, petState, petTestHooks, petVoice, startPet } from './pet/controller'
+import {
+  destroyPet,
+  destroyToken,
+  dragBegin,
+  dragDrop,
+  dragMove,
+  dragOutside,
+  onReload,
+  petPlay,
+  petReady,
+  petState,
+  petTestHooks,
+  petVoice,
+  popOut,
+  startPet,
+  tokenState
+} from './pet/controller'
 import { petAssets } from './pet/assets'
 import { petIpc } from './pet/ipc'
 import { speech } from './pet/speech'
@@ -32,6 +48,7 @@ import {
   type PermissionModeChoice,
   type PermissionVerdict,
   type ChangeRefResult,
+  type PetPopOut,
   type PickedAttachments,
   type StartSessionOptions,
   type StartSideOptions,
@@ -615,6 +632,11 @@ function registerIpc(): void {
         destroy: destroyPet,
         state: petState,
         play: petPlay,
+        // `count` is every token window alive, so a teardown that missed one shows.
+        token: () => ({
+          ...tokenState(),
+          count: BrowserWindow.getAllWindows().filter((w) => new URL(w.webContents.getURL() || 'about:blank').pathname.endsWith('/token.html')).length
+        }),
         // An opaque window under the pet, for compositor checks against a known colour. One level below the
         // pet's, since the inactive harness app can't order a normal-level window above the frontmost app's. Kept
         // and moved between captures: a new window takes most of a second to first paint. A panel, like the pet:
@@ -814,6 +836,33 @@ function registerIpc(): void {
       return fn(e, ...args)
     })
   }
+
+  // Drag-out and the row menu's pop out (specs/M11-drag.md). A first pop out that lands ends the sidebar's hint.
+  const popped = async (r: Promise<PetPopOut>): Promise<PetPopOut> => {
+    const out = await r
+    const c = getSettingsSync().companion
+    if (out !== 'pinned' || c.hinted) return out
+    mainWindow?.webContents.send(IpcChannels.settingsChanged, await updateSettings({ companion: { ...c, hinted: true } }))
+    return out
+  }
+  const isHandle = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 128
+  const isCoord = (v: unknown): v is number => Number.isFinite(v) && Math.abs(v as number) <= 1e6
+  handle(IpcChannels.petDragBegin, (_e, h: unknown) => (isHandle(h) ? dragBegin(h) : 'dormant'))
+  ipcMain.on(IpcChannels.petDragMove, (e, x: unknown, y: unknown) => {
+    if (fromMainWindow(e) && isCoord(x) && isCoord(y)) dragMove({ x, y })
+  })
+  ipcMain.on(IpcChannels.petDragOutside, (e, outside: unknown) => {
+    if (fromMainWindow(e) && typeof outside === 'boolean') dragOutside(outside)
+  })
+  handle(IpcChannels.petDragDrop, (_e, x: unknown, y: unknown) => {
+    if (isCoord(x) && isCoord(y)) return popped(dragDrop({ x, y }))
+    destroyToken()
+    return 'cancelled'
+  })
+  ipcMain.on(IpcChannels.petDragCancel, (e) => {
+    if (fromMainWindow(e)) destroyToken()
+  })
+  handle(IpcChannels.petPopOut, (_e, h: unknown) => (isHandle(h) ? popped(popOut(h)) : 'ended'))
 
   // `start` only seeds where the dialog opens, never a read, so the type and length checks are the whole gate.
   handle(IpcChannels.pickWorkspace, async (_e, start?: unknown) => {
@@ -1694,7 +1743,7 @@ if (!gotSingleInstanceLock) {
     // Native menus, dialogs and every webContents' prefers-color-scheme follow Clui's theme, not the OS's.
     nativeTheme.themeSource = getSettingsSync().theme
     registerIpc()
-    startPet()
+    startPet((h) => !!sessionManager?.optionsOf(h)?.ephemeral)
     // The renderer's clock stops while the Mac sleeps, so main says when it did.
     powerMonitor.on('suspend', () => fact({ type: 'suspend' }))
     powerMonitor.on('resume', () => fact({ type: 'resume' }))

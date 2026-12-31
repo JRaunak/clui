@@ -395,5 +395,21 @@ relay(window.pet, first, {
     if (clock) clock.resume()
     else adapter.resume()
   },
+  // The pose up and anything it held go as they stand; the hatch is the page's first one again.
+  cut: () => {
+    if (!scene) return Promise.resolve(false)
+    tell.release()
+    arb.clear()
+    clock?.stop()
+    clock = player = null
+    pinnedStrips = []
+    const hatched = show({ avatar: scene.a.id, n: scene.n })
+    const t = shows
+    // A newer show supersedes this one; a cut that fails on its own leaves nothing to show, as a first show's does.
+    return hatched.then((ok) => {
+      if (!ok && t === shows) window.close()
+      return ok
+    })
+  },
   applied: () => clock?.poke()
 })

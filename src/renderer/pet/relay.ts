@@ -11,6 +11,8 @@ export type Page = {
   resume(): void
   /** Main unpinned: play the dismiss, then call `done`. */
   dismiss(reason: UnpinReason, done: () => void): void
+  /** A new pin over one still up or dismissing: drop its pose and hatch afresh; true once frame 0 is drawn. */
+  cut(): Promise<boolean>
   /** After each message is applied, before it's acked. */
   applied(): void
 }
@@ -20,16 +22,26 @@ export type Page = {
  * holds, so the window never shows empty. A sync closes, restores in order (the parent first) and selects; entries
  * follow in `seq` order, as main sends them. An ack names only what has been applied: a message that throws is never
  * acked, and main's watchdog tears the pet down. An unpin closes everything and answers `dismissed` once the dismiss
- * has played; the next pin's sync then hatches.
+ * has played; the next pin's sync then hatches. A pin with no unpin before it, or during the dismiss, is a cut: the
+ * page closes everything and answers `ready` only once the hatch's first frame is drawn.
  */
 export function relay(api: PetApi, drawn: Promise<boolean>, page: Page): void {
   const a = page.adapter
   let pin: string | null = null
   let shown: string | null = null
+  /** The pin whose dismiss is playing. */
+  let leaving: string | null = null
 
   api.onPin((id) => {
+    const cut = !!shown && (pin === shown || !!leaving)
     pin = id
-    void drawn.then((ok) => ok && api.ready(id))
+    if (cut) {
+      for (const h of [...a.sessions.keys()]) a.closeSession(h)
+      leaving = null
+      // The cut hatches already, so this pin's sync isn't a re-pin.
+      shown = id
+    }
+    void (cut ? page.cut() : drawn).then((ok) => ok && pin === id && api.ready(id))
   })
 
   api.onActivity((m) => {
@@ -49,7 +61,13 @@ export function relay(api: PetApi, drawn: Promise<boolean>, page: Page): void {
     if (m.type === 'unpin') {
       for (const h of [...a.sessions.keys()]) a.closeSession(h)
       pin = null
-      page.dismiss(m.reason, () => api.dismissed(m.pinId))
+      leaving = m.pinId
+      // A cut dismiss answers nothing.
+      page.dismiss(m.reason, () => {
+        if (leaving !== m.pinId) return
+        leaving = null
+        api.dismissed(m.pinId)
+      })
       return page.applied()
     }
     const e = m.event

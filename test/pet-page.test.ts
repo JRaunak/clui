@@ -1,7 +1,7 @@
 // Boundary: the pet page's side of the relay (src/renderer/pet/relay.ts) fed by main's real relay and shadows, through
 // a stand-in for the preload bridge. The page restores and applies into its own adapter and acks only what it applied.
 import { closeShadow, openShadow } from '../src/main/pet/shadow.ts'
-import { ack, connect, dismissed, pin, pinned, ready, reset, unpin } from '../src/main/pet/relay.ts'
+import { ack, connect, cut, dismissed, pin, pinned, ready, reset, unpin } from '../src/main/pet/relay.ts'
 import { fact, stamp, tap } from '../src/main/stream.ts'
 import { apply, project, type Entry, type HostFact, type RelayMessage } from '../src/shared/pet.ts'
 import type { PetApi } from '../src/shared/pet-ipc.ts'
@@ -67,6 +67,11 @@ function page() {
       calls.push('dismiss')
       reasons.push(reason)
       held = done
+    },
+    cut: () => {
+      calls.push('cut')
+      order.push('hatch')
+      return Promise.resolve(true)
     },
     suspend: () => void calls.push('suspend'),
     resume: () => void calls.push('resume'),
@@ -179,6 +184,43 @@ connect({
   ok(p.adapter.sessions.size === 0 && closes === 1, 'page: unpin closes the members, and the window once the dismiss ends')
   equal(reasons.join(), 'close,off', 'page: a re-pin dismisses as a close, and the unpin keeps its reason')
   for (const h of [P, S, Q]) {
+    f({ type: 'handle-closed', handle: h, generation: 1, exit: false })
+    closeShadow(h)
+  }
+}
+
+// A drag-out's drop cuts: the page gets a new pin with no unpin, drops the old members, hatches, and only then answers
+// ready; the sync after isn't a second hatch. A cut during a dismiss drops the dismiss's answer.
+{
+  const A = 'pc-a'
+  const B = 'pc-b'
+  const { p, calls, finish } = page()
+  to = bridge(p)
+  for (const h of [A, B]) openShadow(h)
+  pin(A)
+  await tick()
+  equal([...p.adapter.sessions.keys()].join(), A, 'cut: the pet holds the pin up')
+  order.length = 0
+  calls.length = 0
+  cut(B, { centerX: 400, floorY: 600 })
+  await tick()
+  equal(order.join(' > '), 'open > hatch > ready > sync', 'cut: order, with no unpin or dismiss')
+  equal([...p.adapter.sessions.keys()].join(), B, 'cut: holding only the new pin')
+  ok(calls.filter((c) => c === 'cut').length === 1 && !calls.includes('repinned') && !calls.includes('dismiss'), 'cut: one hatch, the cut')
+
+  unpin('exit')
+  ok(calls.at(-2) === 'dismiss' && p.adapter.sessions.size === 0, 'cut: an unpin dismisses')
+  order.length = 0
+  closes = 0
+  cut(A, { centerX: 500, floorY: 600 })
+  await tick()
+  equal(order.join(' > '), 'open > hatch > ready > sync', 'cut: mid-dismiss, the page hatches at once')
+  finish()
+  ok(!order.includes('dismissed') && closes === 0 && [...p.adapter.sessions.keys()].join() === A, "cut: the cut dismiss's late end answers nothing")
+  unpin('off')
+  finish()
+  closes = 0
+  for (const h of [A, B]) {
     f({ type: 'handle-closed', handle: h, generation: 1, exit: false })
     closeShadow(h)
   }

@@ -409,6 +409,9 @@ export const isPetEvent = (v: unknown): v is PetEvent => tagged('source', SOURCE
 /** Serves the installed pets tree: `clui-pet://bundle/<path>` (manifests, strips) and `clui-pet://thumbs/<id>.png`. */
 export const PET_SCHEME = 'clui-pet'
 
+/** CSS px a press travels before it's a drag rather than a click: a sidebar row's drag-out and the pet's own drag. */
+export const DRAG_THRESHOLD = 6
+
 export type Restore = { handle: string; state: ExportedState }
 
 /** Why the pet goes: its CLI died, the session or the pet was closed, or the companion was turned off. */

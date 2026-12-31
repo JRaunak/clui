@@ -17,13 +17,16 @@ import {
   IconHand,
   IconWarn,
   IconSendToTray,
-  IconGhost
+  IconGhost,
+  IconPin
 } from './Icon'
 import { ToastStack, useBrowserToasts } from './Toast'
 import { useGuardedAsync } from '../lib/useGuardedAsync'
 import { Menu, type MenuItem } from './Menu'
 import { runTagged, viaOf, type Via } from '../lib/motion'
 import { getStage } from '../lib/stage'
+import { useSettings } from '../lib/settings'
+import { useDragOut, usePetThumb, type DragEnd } from '../lib/useDragOut'
 
 /** A row in the merged sidebar list. On-disk sessions and live sessions are merged by CLI session id;
  *  live-only sessions get synthesized rows so they show up immediately. */
@@ -72,6 +75,13 @@ function basename(p: string): string {
 /** Most undo toasts kept at once; a further delete commits the oldest immediately. */
 const STACK_CAP = 3
 
+const SAID: Record<Exclude<DragEnd, 'pinned' | null>, string> = {
+  ended: 'The session ended before it could pop out',
+  cancelled: 'Pop out cancelled',
+  quick: 'Quick sessions can’t pop out as a companion',
+  dormant: 'Resume this session to pop it out as a companion'
+}
+
 interface PendingDelete {
   id: string
   projectSlug: string
@@ -95,10 +105,27 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
   // Ids committed to on-disk delete but not yet dropped by refreshSessions(); kept hidden so rows
   // don't flash back between leaving the toast and leaving `groups`.
   const [committingIds, setCommittingIds] = useState<Set<string>>(() => new Set())
-  // sr-only announcement for the latest delete; coalesces rapid ones to the most recent.
+  // sr-only announcement for the sidebar's latest delete or pop out; coalesces rapid ones to the most recent.
   const [announce, setAnnounce] = useState({ text: '', at: 0 })
-  // Toggling suffix so two same-titled deletes still differ as text; an unchanged aria-live node is silent.
+  // Toggling suffix so two same-titled announcements still differ as text; an unchanged aria-live node is silent.
   const announceSeq = useRef(0)
+  const say = useCallback((text: string) => setAnnounce({ text: `${text}${'\u200b'.repeat(++announceSeq.current % 2)}`, at: Date.now() }), [])
+  const [notes, setNotes] = useState<{ id: string; title: string; at: number }[]>([])
+
+  const companion = useSettings((s) => s?.values.companion)
+  const thumb = usePetThumb(companion?.enabled ? companion.avatar : null)
+  const popped = useCallback(
+    (end: DragEnd, title: string) => {
+      if (!end) return
+      say(end === 'pinned' ? `Popped out as companion: ${title}` : SAID[end])
+      if (end !== 'ended') return
+      const at = Date.now()
+      setNotes((cur) => [...cur, { id: `pop-${at}`, title: SAID.ended, at }])
+    },
+    [say]
+  )
+  const drag = useDragOut(thumb, popped)
+  const popOut = (handleId: string, title: string): void => void window.clui.petPopOut(handleId).then((r) => popped(r, title))
 
   const activeHandleId = useSession((s) => s.activeHandleId)
   const activateSession = useSession((s) => s.activateSession)
@@ -166,9 +193,9 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
         next = next.slice(0, STACK_CAP)
       }
       setPending(next)
-      setAnnounce({ text: `Deleted ${title}. Undo available.${'\u200b'.repeat(++announceSeq.current % 2)}`, at: pd.at })
+      say(`Deleted ${title}. Undo available.`)
     },
-    [commitDelete, closeSession, setPending]
+    [commitDelete, closeSession, setPending, say]
   )
 
   const expireDelete = useCallback(
@@ -403,7 +430,8 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
         ...pending.map((p) => ({ kind: 'undo' as const, id: p.id, title: p.title, suffix: '· deleted', at: p.at, onExpire: () => expireDelete(p.id) })),
         ...browserToasts.items,
         ...evictedTabs.map((c) => ({ kind: 'undo' as const, id: c.id, title: surfaceLabel(c.tab), suffix: `closed, ${SURFACE_TAB_CAP} tab limit`, actionLabel: 'Reopen', at: c.at, onExpire: () => expireEvicted(c.id) })),
-        ...modToasts.map((t) => ({ kind: 'mod' as const, ...t, onExpire: () => dismissModToast(t.id) }))
+        ...modToasts.map((t) => ({ kind: 'mod' as const, ...t, onExpire: () => dismissModToast(t.id) })),
+        ...notes.map((n) => ({ kind: 'note' as const, ...n, onExpire: () => setNotes((cur) => cur.filter((x) => x.id !== n.id)) }))
       ]}
       durationMs={UNDO_MS}
       announce={[modAnnounce, browserToasts.announce, evictedAnnounce].reduce((a, b) => (b.at > a.at ? b : a), announce).text}
@@ -426,9 +454,11 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
               session={s}
               active={Boolean(s.handleId) && s.handleId === activeHandleId}
               onOpen={(e) => openMerged(s, exists, viaOf(e))}
+              onPointerDown={drag.bind(s)}
             />
           ))}
         </div>
+        {drag.ghost}
         {stack}
       </>
     )
@@ -475,6 +505,19 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
                   </span>
                 </>
               )}
+            </div>
+          )}
+          {thumb && companion && !companion.hinted && (
+            <div data-ui="pop-out-hint" className="flex flex-col items-start gap-1 pt-1">
+              <p className="text-meta text-dim">
+                Drag a live session out of Clui to pop it out as a companion, or choose Pop out as companion from its menu.
+              </p>
+              <button
+                className="-ml-1.5 flex min-h-6 min-w-6 items-center justify-center rounded px-1.5 text-label font-medium text-content transition-colors hover:bg-bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                onClick={() => void window.clui.updateSettings({ companion: { ...companion, hinted: true } })}
+              >
+                Got it
+              </button>
             </div>
           )}
         </div>
@@ -567,6 +610,8 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
                           s.id && g.exists && !s.ephemeral ? () => void forkSession(s.cwd, s.id!) : undefined
                         }
                         onChanged={refreshSessions}
+                        onPointerDown={drag.bind(s)}
+                        onPopOut={thumb && s.live && !s.ephemeral && s.handleId ? () => popOut(s.handleId!, s.title) : undefined}
                       />
                     ))}
                   </div>
@@ -581,6 +626,7 @@ export function SessionsSidebar({ collapsed: railMode = false }: { collapsed?: b
           })}
         </div>
       </div>
+      {drag.ghost}
       {stack}
     </>
   )
@@ -594,7 +640,9 @@ function SessionRow({
   onDelete,
   onExport,
   onFork,
-  onChanged
+  onChanged,
+  onPointerDown,
+  onPopOut
 }: {
   session: MergedSession
   active: boolean
@@ -607,6 +655,10 @@ function SessionRow({
   /** Fork this session to a new branch. Needs a session id. */
   onFork?: () => void
   onChanged: () => Promise<void>
+  /** Starts a drag-out; absent when the companion can't be offered. */
+  onPointerDown?: (e: React.PointerEvent<HTMLElement>) => void
+  /** Pins this session as the companion at the default spot. Only for a row that can pin. */
+  onPopOut?: () => void
 }): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(session.title)
@@ -659,6 +711,7 @@ function SessionRow({
         if (editing || (e.target as HTMLElement).closest('button, input, a, [popover]')) return
         onOpen(e)
       }}
+      onPointerDown={editing ? undefined : onPointerDown}
     >
       {active && <span className="absolute inset-y-1 left-0 w-[3px] rounded-full bg-accent" aria-hidden="true" />}
 
@@ -688,6 +741,7 @@ function SessionRow({
           ) : (
             <button
               ref={titleBtnRef}
+              data-drags-row
               className={`min-w-0 flex-1 cursor-pointer truncate rounded text-left text-xs ${titleTone}`}
               // Rename is the kebab or F2, never a title click: on a dormant row the click resumes.
               onClick={onOpen}
@@ -699,7 +753,7 @@ function SessionRow({
                 }
               }}
               aria-describedby={st ? lineId : undefined}
-              title={`${session.title}${session.live ? '\n(live: click to view, no reload)' : '\n(click to resume)'}`}
+              title={`${session.title}${session.live ? '\n(live: click to view, no reload)' : '\n(click to resume)'}${onPopOut ? '\nDrag outside Clui to pop out as a companion' : ''}`}
             >
               {session.title}
             </button>
@@ -753,6 +807,7 @@ function SessionRow({
           <RowMenu
             title={session.title}
             items={[
+              onPopOut && { key: 'pop-out', label: 'Pop out as companion', icon: <IconPin className="h-4 w-4" />, onClick: onPopOut },
               onFork && { key: 'fork', label: 'Branch session', icon: <IconGitFork className="h-4 w-4" />, onClick: onFork },
               onExport && { key: 'export', label: 'Export to Markdown', icon: <IconDownload className="h-4 w-4" />, onClick: onExport },
               onRename && { key: 'rename', label: 'Rename', icon: <IconEdit className="h-4 w-4" />, onClick: onRename, hint: 'F2', keys: 'F2' },
@@ -835,11 +890,13 @@ function monogram(title: string): string {
 function SessionMonogram({
   session,
   active,
-  onOpen
+  onOpen,
+  onPointerDown
 }: {
   session: MergedSession
   active: boolean
   onOpen: (e: React.MouseEvent) => void
+  onPointerDown?: (e: React.PointerEvent<HTMLElement>) => void
 }): JSX.Element {
   const st = session.status
   const project = basename(session.cwd)
@@ -876,6 +933,7 @@ function SessionMonogram({
         aria-current={active || undefined}
         title={label}
         onClick={onOpen}
+        onPointerDown={onPointerDown}
       >
         {monogram(session.title)}
         {st?.kind === 'needs' && (

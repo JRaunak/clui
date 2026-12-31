@@ -1,0 +1,12 @@
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+canvas {
+  display: block;
+  position: fixed;
+  image-rendering: pixelated;
+}

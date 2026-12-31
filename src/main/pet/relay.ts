@@ -1,8 +1,8 @@
 /**
  * The pin and its transport to the pet (ARCHITECTURE "Snapshot and cursor", "Transport"): membership from the side
  * facts, snapshot-then-forward in one synchronous step, presence coalescing, the queue bound with resync, the ack
- * watchdog, and the pin model (D4, D8): a pet that's up dismisses before anything else pins. The pet window's
- * controller (controller.ts) is the transport.
+ * watchdog, and the pin model (D4, D8): a pet that's up dismisses before anything else pins, except at a drag-out's
+ * drop, which cuts it. The pet window's controller (controller.ts) is the transport.
  */
 import { randomUUID } from 'node:crypto'
 import { project, type PetEvent, type RelayMessage, type UnpinReason } from '../../shared/pet'
@@ -181,6 +181,19 @@ export function pin(handle: string, ground: Ground | null = null): boolean {
     dismiss(p, 'close')
   } else if (leaving) next = { handle, ground }
   else open(handle, ground)
+  return true
+}
+
+/**
+ * A drag-out's drop (specs/M11-drag.md §5): the pet up, or its dismiss under way, goes in this tick with no animation
+ * and nothing held or said, and `handle` hatches at `ground` in the same window. False as for `pin`.
+ */
+export function cut(handle: string, ground: Ground): boolean {
+  if (!has(handle)) return false
+  leaving?.cancel()
+  leaving = next = null
+  gens.clear()
+  open(handle, ground)
   return true
 }
 

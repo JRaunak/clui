@@ -206,6 +206,12 @@ const api: CluiApi = {
     ipcRenderer.on(IpcChannels.petAnnounce, listener)
     return () => ipcRenderer.removeListener(IpcChannels.petAnnounce, listener)
   },
+  petDragBegin: (handleId) => ipcRenderer.invoke(IpcChannels.petDragBegin, handleId),
+  petDragMove: (x, y) => ipcRenderer.send(IpcChannels.petDragMove, x, y),
+  petDragOutside: (outside) => ipcRenderer.send(IpcChannels.petDragOutside, outside),
+  petDragDrop: (x, y) => ipcRenderer.invoke(IpcChannels.petDragDrop, x, y),
+  petDragCancel: () => ipcRenderer.send(IpcChannels.petDragCancel),
+  petPopOut: (handleId) => ipcRenderer.invoke(IpcChannels.petPopOut, handleId),
   onReducedTransparencyChanged: (cb: (on: boolean) => void) => {
     const listener = (_e: unknown, on: boolean): void => cb(on)
     ipcRenderer.on(IpcChannels.reducedTransparencyChanged, listener)

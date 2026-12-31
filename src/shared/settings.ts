@@ -114,12 +114,14 @@ export interface Companion {
   enabled: boolean
   avatar: string
   size: CompanionSize
+  /** The sidebar's one-time pop-out hint is done: dismissed, or a first pop out landed. */
+  hinted: boolean
 }
 
 export function isCompanion(v: unknown): v is Companion {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false
-  const { enabled, avatar, size } = v as Record<string, unknown>
-  return Object.keys(v).length === 3 && typeof enabled === 'boolean' && typeof avatar === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(avatar) && (COMPANION_SIZES as unknown[]).includes(size)
+  const { enabled, avatar, size, hinted } = v as Record<string, unknown>
+  return Object.keys(v).length === 4 && typeof enabled === 'boolean' && typeof avatar === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(avatar) && (COMPANION_SIZES as unknown[]).includes(size) && typeof hinted === 'boolean'
 }
 
 /** The slider's range: 200K to 1M in 100K steps. The floor is the smallest model window, so those models always
@@ -715,7 +717,7 @@ export const DEFAULT_SETTINGS: CluiSettings = {
   autoCompactWindow: 1_000_000,
   fallbackModel: true,
   memoryDismissed: {},
-  companion: { enabled: false, avatar: 'clud', size: 'm' }
+  companion: { enabled: false, avatar: 'clud', size: 'm', hinted: false }
 }
 
 // Ordered by the risk ramp (safest concrete mode → riskiest), with System Default

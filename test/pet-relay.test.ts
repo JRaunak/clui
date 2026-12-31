@@ -4,7 +4,7 @@
 // watchdog and the 10 s dismiss bound run on `now`.
 import { SessionManager } from '../src/main/sessions/manager.ts'
 import { closeShadow, exportState, openShadow } from '../src/main/pet/shadow.ts'
-import { ack, connect, dismissed, pin, pinned, ready, reset, unpin, type Ground } from '../src/main/pet/relay.ts'
+import { ack, connect, cut, dismissed, pin, pinned, ready, reset, unpin, type Ground } from '../src/main/pet/relay.ts'
 import { fact, stamp, tap } from '../src/main/stream.ts'
 import { apply, project, type Entry, type HostFact, type PetEvent, type RelayMessage } from '../src/shared/pet.ts'
 import { PetActivityAdapter } from '../src/pet/lib/activity.mjs'
@@ -511,6 +511,55 @@ const result = (uuids: string[], isError = false) => ({ type: 'result', sessionI
   dismissed(now)
   ok(opened.length === windows + 1 && closes === 1 && pinned() === null, 'hide: an unpin during the dismiss drops the pin that waited, and the window closes')
   closes = 0
+  close(A, B, C)
+}
+
+// A drag-out's drop cuts (specs/M11-drag.md §5): the pet up goes in the same tick with no dismiss, the window opens at
+// once under a new pinId, and a dismiss under way, its bound and the pin it held go with it.
+{
+  const A = 'rca'
+  const B = 'rcb'
+  const C = 'rcc'
+  const G: Ground = { centerX: 300, floorY: 600 }
+  const H: Ground = { centerX: 900, floorY: 500 }
+  const id = start(A)
+  openShadow(B)
+  openShadow(C)
+  ok(!cut('rc-none', G) && pinned() === id && !pet.got.some((m) => m.type === 'unpin'), 'cut: a handle with no shadow is refused, and the pet stays')
+  const windows = opened.length
+  ok(cut(B, G), 'cut: accepted')
+  const first = opened.at(-1)!
+  ok(opened.length === windows + 1 && first.ground === G && first.pinId === pinned() && first.pinId !== id, 'cut: the window opens at the new ground under a new pinId, in the same tick')
+  ok(!pet.got.some((m) => m.type === 'unpin'), 'cut: nothing is told to dismiss')
+  const sent = pet.got.length
+  s(A, { type: 'message-start' })
+  equal(pet.got.length, sent, "cut: the old member's events no longer reach the pet")
+  ready(id)
+  equal(pet.got.length, sent, 'cut: a ready for the cut pin seeds nothing')
+  ready(first.pinId)
+  const sync = pet.syncs().at(-1)!
+  ok(sync.pinId === first.pinId && sync.mode === 'init' && sync.parent === B && sync.restore.map((r) => r.handle).join() === B, 'cut: its ready restores the new member, init')
+
+  // The pinned session itself: cut, then hatch where it's dropped.
+  ok(cut(B, H) && opened.at(-1)!.ground === H && pinned() !== first.pinId && !pet.got.some((m) => m.type === 'unpin'), 'cut: the pinned session itself cuts and reopens at the drop')
+  ready(pinned()!)
+  equal(pet.syncs().at(-1)?.parent, B, 'cut: and its ready restores it')
+
+  // A dead session's dismiss under way, with a pin waiting on it: the cut takes neither.
+  const dying = pinned()!
+  pin(C)
+  pin(A)
+  const asked = pet.got.at(-1)
+  ok(asked?.type === 'unpin' && asked.pinId === dying && pinned() === null, 'cut: a dismiss is under way, with a pin waiting')
+  ok(cut(C, G) && opened.at(-1)!.pinId === pinned(), 'cut: the dismiss is cut, and the window opens at once')
+  const live = pinned()!
+  const open = opened.length
+  dismissed(dying)
+  ok(opened.length === open && pinned() === live, 'cut: its late dismissed opens nothing, and the waiting pin is gone')
+  advance(10_000)
+  equal(closes, 0, "cut: the dismiss's bound is cancelled")
+  ready(live)
+  equal(pet.syncs().at(-1)?.parent, C, 'cut: the pin is the cut one')
   close(A, B, C)
 }
 

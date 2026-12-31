@@ -1,0 +1,233 @@
+{
+ "lockSha": "d93c16042fd37424f3eb857a52cb5cbe05817f51cd5b35b0c6a5e3189b213004",
+ "tokens": {
+  "clud": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    512,
+    512
+   ],
+   "draw": [
+    0,
+    0,
+    512,
+    512
+   ],
+   "box": [
+    174,
+    192,
+    164,
+    182
+   ]
+  },
+  "claudia": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    512,
+    512
+   ],
+   "draw": [
+    0,
+    0,
+    512,
+    512
+   ],
+   "box": [
+    164,
+    183,
+    178,
+    198
+   ]
+  },
+  "cleo": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    512,
+    512
+   ],
+   "draw": [
+    0,
+    0,
+    512,
+    512
+   ],
+   "box": [
+    172,
+    184,
+    167,
+    183
+   ]
+  },
+  "cinder": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    512,
+    512
+   ],
+   "draw": [
+    0,
+    0,
+    512,
+    512
+   ],
+   "box": [
+    190,
+    232,
+    132,
+    133
+   ]
+  },
+  "axolot": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    512,
+    512
+   ],
+   "draw": [
+    0,
+    0,
+    512,
+    512
+   ],
+   "box": [
+    186,
+    229,
+    141,
+    128
+   ]
+  },
+  "kleaf": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    256,
+    256
+   ],
+   "draw": [
+    128,
+    128,
+    256,
+    256
+   ],
+   "box": [
+    194,
+    252,
+    120,
+    110
+   ]
+  },
+  "flamevine": {
+   "src": "sprites/spawn-token.webp",
+   "cell": [
+    147,
+    147
+   ],
+   "draw": [
+    183,
+    262,
+    147,
+    147
+   ],
+   "box": [
+    183,
+    262,
+    147,
+    147
+   ]
+  },
+  "echo": {
+   "src": "sprites/spawn-token.webp",
+   "cell": [
+    147,
+    147
+   ],
+   "draw": [
+    183,
+    262,
+    147,
+    147
+   ],
+   "box": [
+    183,
+    262,
+    147,
+    147
+   ]
+  },
+  "dino": {
+   "src": "sprites/spawn-token.webp",
+   "cell": [
+    147,
+    147
+   ],
+   "draw": [
+    183,
+    262,
+    147,
+    147
+   ],
+   "box": [
+    183,
+    262,
+    147,
+    147
+   ]
+  },
+  "labubu": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    512,
+    512
+   ],
+   "draw": [
+    0,
+    0,
+    512,
+    512
+   ],
+   "box": [
+    277,
+    268,
+    126,
+    104
+   ]
+  },
+  "detective-conan": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    256,
+    256
+   ],
+   "draw": [
+    128,
+    128,
+    256,
+    256
+   ],
+   "box": [
+    186,
+    183,
+    153,
+    181
+   ]
+  },
+  "t-800": {
+   "src": "sprites/hatch.webp",
+   "cell": [
+    512,
+    512
+   ],
+   "draw": [
+    0,
+    0,
+    512,
+    512
+   ],
+   "box": [
+    198,
+    326,
+    112,
+    80
+   ]
+  }
+ }
+}

@@ -1206,6 +1206,18 @@ body {
   }
 }
 
+/* A sidebar row's drag-out past its threshold. Unlayered, so the drag's cursor beats every cursor utility under the
+   pointer. */
+.drag-out,
+.drag-out * {
+  user-select: none;
+  cursor: grabbing;
+}
+.drag-out.drag-refused,
+.drag-out.drag-refused * {
+  cursor: not-allowed;
+}
+
 /* Tooltips fade only; they close by unmounting. */
 .tip {
   pointer-events: none;

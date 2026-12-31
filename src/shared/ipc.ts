@@ -259,6 +259,12 @@ export interface CliInfo {
   source: 'settings' | 'login-shell' | 'common-path' | 'not-found'
 }
 
+/** Why a session can't pop out as the companion: Quick, not live, or the companion is off or its assets unusable. */
+export type PetRefusal = 'quick' | 'dormant' | 'off'
+/** A pop out's end: the pet is hatching, the session ended first, or there was nothing to pin (the drag already ended,
+ *  or the companion went off). */
+export type PetPopOut = 'pinned' | 'ended' | 'cancelled'
+
 export interface CluiApi {
   /** Pick a folder via the native dialog, opening at `start` when it's a directory. Returns null if cancelled. */
   pickWorkspace: (start?: string) => Promise<string | null>
@@ -526,6 +532,22 @@ export interface CluiApi {
   onFullscreenChanged: (cb: (isFullscreen: boolean) => void) => () => void
   /** The pet's words for the live region, already gated in main; `handle` is the session it's pinned to. */
   onPetAnnounce: (cb: (a: { text: string; handle: string }) => void) => () => void
+  /**
+   * A row's drag-out past its threshold (specs/M11-drag.md): null when it may pop out, with a hidden token ready, or
+   * why not. Then `petDragMove` and `petDragOutside` as the pointer goes, and one of `petDragDrop` (released outside
+   * Clui) or `petDragCancel` (released inside, Escape, lost capture). Main ends the drag itself on app deactivation, a
+   * reload and display removal; later calls for it are no-ops and a drop answers `cancelled`.
+   */
+  petDragBegin: (handleId: string) => Promise<PetRefusal | null>
+  /** Fire-and-forget, at most once per animation frame: the pointer in screen points (`screenX`, `screenY`). */
+  petDragMove: (x: number, y: number) => void
+  /** Fire-and-forget, on each crossing of the window's content bounds. */
+  petDragOutside: (outside: boolean) => void
+  /** Released outside at screen point (x, y): pins there. A first `pinned` sets `companion.hinted`. */
+  petDragDrop: (x: number, y: number) => Promise<PetPopOut>
+  petDragCancel: () => void
+  /** The row menu's pop out, at the default spot. A first `pinned` sets `companion.hinted`. */
+  petPopOut: (handleId: string) => Promise<PetPopOut>
   /** macOS "Reduce transparency", read from nativeTheme so the solid fallback doesn't rely on Chromium's media query. */
   getReducedTransparency: () => Promise<boolean>
   /** The OS appearance itself. The renderer's prefers-color-scheme follows Clui's own theme instead. */
@@ -757,6 +779,12 @@ export const IpcChannels = {
   reducedTransparencyChanged: 'clui:reducedTransparencyChanged',
   fullscreenChanged: 'clui:fullscreenChanged',
   petAnnounce: 'clui:petAnnounce',
+  petDragBegin: 'clui:petDragBegin',
+  petDragMove: 'clui:petDragMove',
+  petDragOutside: 'clui:petDragOutside',
+  petDragDrop: 'clui:petDragDrop',
+  petDragCancel: 'clui:petDragCancel',
+  petPopOut: 'clui:petPopOut',
   browserEvent: 'clui:browserEvent',
   browserSetBounds: 'clui:browserSetBounds',
   browserSetVisible: 'clui:browserSetVisible',

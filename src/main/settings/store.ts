@@ -66,8 +66,13 @@ function isValidValue(key: SettingsKey, v: unknown): boolean {
   return true
 }
 
-/** A value repaired before validation: an off-step or out-of-range window snaps into the slider's range. */
-const normalize = (key: SettingsKey, v: unknown): unknown => (key === 'autoCompactWindow' ? sanitizeAutoCompactWindow(v) : v)
+/** A value repaired before validation: an off-step or out-of-range window snaps into the slider's range, and a
+ *  companion without `hinted` (stored before it existed, or a patch that leaves it out) keeps `was`'s. */
+function normalize(key: SettingsKey, v: unknown, was: CluiSettings): unknown {
+  if (key === 'autoCompactWindow') return sanitizeAutoCompactWindow(v)
+  if (key === 'companion' && v && typeof v === 'object' && !Array.isArray(v) && !('hinted' in v)) return { ...v, hinted: was.companion.hinted }
+  return v
+}
 
 /** Last-resolved snapshot. Written on every load/update so the sync read is honest. */
 let cache: ResolvedSettings | null = null
@@ -175,7 +180,7 @@ function parseStored(raw: string): StoredSettings {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
   const out: StoredSettings = {}
   for (const key of Object.keys(DEFAULT_SETTINGS) as SettingsKey[]) {
-    const v = normalize(key, (parsed as Record<string, unknown>)[key])
+    const v = normalize(key, (parsed as Record<string, unknown>)[key], DEFAULT_SETTINGS)
     if (v === undefined || !isValidValue(key, v)) continue
     Object.assign(out, { [key]: v })
   }
@@ -305,7 +310,7 @@ export async function updateSettings(
     for (const key of Object.keys(DEFAULT_SETTINGS) as SettingsKey[]) {
       if (!(key in patch)) continue
       if (cleared.has(key)) continue
-      const v = normalize(key, patch[key])
+      const v = normalize(key, patch[key], cache?.values ?? DEFAULT_SETTINGS)
       if (v === undefined || !isValidValue(key, v)) continue
       delete next[key]
       // `next` has the key removed, so this is the value the user would see after a

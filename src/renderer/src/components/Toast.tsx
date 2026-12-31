@@ -95,17 +95,19 @@ export const Toast = forwardRef<HTMLDivElement, ToastCardProps>(function Toast(
         <>
           <span id={labelId} className="flex min-w-0 flex-1 items-baseline gap-1">
             <span className="min-w-0 truncate font-medium text-content">{toast.title}</span>
-            {toast.suffix && <span className="shrink-0 text-dim">{toast.suffix}</span>}
+            {toast.kind === 'undo' && toast.suffix && <span className="shrink-0 text-dim">{toast.suffix}</span>}
           </span>
-          <button
-            id={`${labelId}-action`}
-            aria-labelledby={`${labelId}-action ${labelId}`}
-            className="shrink-0 rounded-md bg-accent px-2.5 py-1 text-label font-semibold text-on-accent transition-colors hover:bg-accent-hover"
-            onClick={onAction}
-            tabIndex={exiting ? -1 : undefined}
-          >
-            {toast.actionLabel ?? 'Undo'}
-          </button>
+          {toast.kind === 'undo' && (
+            <button
+              id={`${labelId}-action`}
+              aria-labelledby={`${labelId}-action ${labelId}`}
+              className="shrink-0 rounded-md bg-accent px-2.5 py-1 text-label font-semibold text-on-accent transition-colors hover:bg-accent-hover"
+              onClick={onAction}
+              tabIndex={exiting ? -1 : undefined}
+            >
+              {toast.actionLabel ?? 'Undo'}
+            </button>
+          )}
         </>
       )}
       {/* Neutral (not accent) countdown so the sole accent stays on Undo; hidden under reduced-motion
@@ -155,6 +157,8 @@ export type StackToast = { at: number; onExpire: () => void } & (
       actionLabel?: string
     }
   | { kind: 'mod'; id: string; plugin: string; text: string; count: number; durationMs: number }
+  /** A plain line with nothing to act on; its time running out is its only end. */
+  | { kind: 'note'; id: string; title: string }
 )
 
 export type UndoCard = Extract<StackToast, { kind: 'undo' }>

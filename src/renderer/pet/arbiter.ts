@@ -23,6 +23,8 @@ export type Host = keyof typeof ROWS
 export type Arbiter = Pick<PetActivityAdapter, 'now' | 'endings'> & {
   snapshot(at?: number): Snapshot
   request(kind: Host): void
+  /** Forgets the host action and the snapshot, for a cut: the next player starts from nothing. */
+  clear(): void
   /** The adapter's snapshot from the latest update; null before the first. */
   readonly underlying: Snapshot | null
 }
@@ -43,6 +45,10 @@ export function arbiter(a: PetActivityAdapter, player: () => TransitionPlayer | 
     request(kind) {
       if (want && ROWS[want.kind].rank > ROWS[kind].rank && !(kind === 'hatch' && player()?.dismissed)) return
       want = { kind, action: ROWS[kind].action, episode: `host/${kind}/${++n}` }
+      seen = false
+    },
+    clear() {
+      want = underlying = null
       seen = false
     },
     snapshot(at) {
