@@ -18,7 +18,7 @@ import {
   IconWarn,
   IconSendToTray,
   IconGhost,
-  IconPin
+  IconCompanion
 } from './Icon'
 import { ToastStack, useBrowserToasts } from './Toast'
 import { useGuardedAsync } from '../lib/useGuardedAsync'
@@ -805,7 +805,7 @@ function SessionRow({
           <RowMenu
             title={session.title}
             items={[
-              onPopOut && { key: 'pop-out', label: 'Pop out as companion', icon: <IconPin className="h-4 w-4" />, onClick: onPopOut },
+              onPopOut && { key: 'pop-out', label: 'Pop out as companion', icon: <IconCompanion className="h-4 w-4" />, onClick: onPopOut },
               onFork && { key: 'fork', label: 'Branch session', icon: <IconGitFork className="h-4 w-4" />, onClick: onFork },
               onExport && { key: 'export', label: 'Export to Markdown', icon: <IconDownload className="h-4 w-4" />, onClick: onExport },
               onRename && { key: 'rename', label: 'Rename', icon: <IconEdit className="h-4 w-4" />, onClick: onRename, hint: 'F2', keys: 'F2' },

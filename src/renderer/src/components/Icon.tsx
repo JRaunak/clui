@@ -431,6 +431,18 @@ export function IconPin(p: IconProps): JSX.Element {
   )
 }
 
+/** A window with a person beside it: the session leaves Clui as the desktop companion. Not IconExternal's arrow,
+ *  which means handing off to another app. */
+export function IconCompanion(p: IconProps): JSX.Element {
+  return (
+    <Svg {...p}>
+      <rect x="2.5" y="3" width="10.5" height="11" rx="2" />
+      <circle cx="18.5" cy="12.5" r="2" />
+      <path d="M14.5 21v-.5a4 4 0 0 1 8 0v.5" />
+    </Svg>
+  )
+}
+
 /** A dashed square with a pointer over its corner: annotate an element of the page. */
 export function IconTarget(p: IconProps): JSX.Element {
   return (
