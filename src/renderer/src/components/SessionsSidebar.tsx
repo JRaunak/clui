@@ -77,9 +77,7 @@ const STACK_CAP = 3
 
 const SAID: Record<Exclude<DragEnd, 'pinned' | null>, string> = {
   ended: 'The session ended before it could pop out',
-  cancelled: 'Pop out cancelled',
-  quick: 'Quick sessions can’t pop out as a companion',
-  dormant: 'Resume this session to pop it out as a companion'
+  cancelled: 'Pop out cancelled'
 }
 
 interface PendingDelete {

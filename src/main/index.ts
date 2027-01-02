@@ -847,7 +847,7 @@ function registerIpc(): void {
   }
   const isHandle = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 128
   const isCoord = (v: unknown): v is number => Number.isFinite(v) && Math.abs(v as number) <= 1e6
-  handle(IpcChannels.petDragBegin, (_e, h: unknown) => (isHandle(h) ? dragBegin(h) : 'dormant'))
+  handle(IpcChannels.petDragBegin, (_e, h: unknown) => (isHandle(h) ? dragBegin(h) : 'gone'))
   ipcMain.on(IpcChannels.petDragMove, (e, x: unknown, y: unknown) => {
     if (fromMainWindow(e) && isCoord(x) && isCoord(y)) dragMove({ x, y })
   })
@@ -1743,7 +1743,7 @@ if (!gotSingleInstanceLock) {
     // Native menus, dialogs and every webContents' prefers-color-scheme follow Clui's theme, not the OS's.
     nativeTheme.themeSource = getSettingsSync().theme
     registerIpc()
-    startPet((h) => !!sessionManager?.optionsOf(h)?.ephemeral)
+    startPet()
     // The renderer's clock stops while the Mac sleeps, so main says when it did.
     powerMonitor.on('suspend', () => fact({ type: 'suspend' }))
     powerMonitor.on('resume', () => fact({ type: 'resume' }))

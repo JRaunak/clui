@@ -259,8 +259,9 @@ export interface CliInfo {
   source: 'settings' | 'login-shell' | 'common-path' | 'not-found'
 }
 
-/** Why a session can't pop out as the companion: Quick, not live, or the companion is off or its assets unusable. */
-export type PetRefusal = 'quick' | 'dormant' | 'off'
+/** Why a session can't pop out as the companion: it has no live pinnable process (Quick, ended, unknown), or the
+ *  companion is off or its assets unusable. */
+export type PetRefusal = 'gone' | 'off'
 /** A pop out's end: the pet is hatching, the session ended first, or there was nothing to pin (the drag already ended,
  *  or the companion went off). */
 export type PetPopOut = 'pinned' | 'ended' | 'cancelled'

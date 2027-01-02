@@ -42,8 +42,6 @@ let hooks = false
 let loaded = false
 /** Bumped by every teardown, so a creation that started before one never shows a window. */
 let token = 0
-/** Whether a session is Quick, which never pins (set by startPet). */
-let quick: (handle: string) => boolean = () => false
 
 type Drag = {
   handle: string
@@ -265,8 +263,7 @@ export function petReady(pinId: string): void {
 /** Why `handle` can't pop out now, or null. Main asks at begin and at drop, since the renderer's view can be stale. */
 async function refusal(handle: string): Promise<PetRefusal | null> {
   if (!getSettingsSync().companion.enabled || (await petAssets()).state !== 'valid') return 'off'
-  if (has(handle)) return null
-  return quick(handle) ? 'quick' : 'dormant'
+  return has(handle) ? null : 'gone'
 }
 
 /** Shows the token where it lands while the pointer is outside Clui or it waits on its pet, once its page has drawn. */
@@ -414,9 +411,8 @@ export function petVoice(): { name: string; handle: string } | null {
   return name && handle ? { name, handle } : null
 }
 
-/** At app ready. `isQuick` says whether a session is Quick, for the pop out's refusal. */
-export function startPet(isQuick: (handle: string) => boolean): void {
-  quick = isQuick
+/** At app ready. */
+export function startPet(): void {
   connect({ send: (m) => petContents()?.send(PetChannels.activity, m), open: openPet, close: () => destroyPet(true) })
   // Cmd-Tab or another app coming forward cancels a drag-out, whatever the renderer heard (ARCHITECTURE "Drag-out").
   app.on('did-resign-active', destroyToken)

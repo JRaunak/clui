@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { PetPopOut } from '../../../shared/ipc'
 import { DRAG_THRESHOLD, PET_SCHEME } from '../../../shared/pet'
-import { IconNoEntry } from '../components/Icon'
 import { cssMs, cssVar, reducedMotion } from './motion'
 
 /** What a sidebar row knows about whether it can pop out. */
@@ -13,14 +12,11 @@ export interface DragRow {
   ephemeral: boolean
 }
 
-type Refusal = 'quick' | 'dormant'
-/** How a drag ended for the user; null when nothing is said (Clui lost focus, or the companion is off). */
-export type DragEnd = PetPopOut | Refusal | null
+/** How a drag ended for the user; null when nothing is said (Clui lost focus, or main wouldn't start the drag). */
+export type DragEnd = PetPopOut | null
 
-const REFUSED: Record<Refusal, string> = { quick: 'Quick sessions can’t pop out', dormant: 'Resume this session first' }
 const GHOST_H = 28
 const GAP = 12
-const INSET = 8
 
 const outside = (p: { clientX: number; clientY: number }): boolean =>
   p.clientX < 0 || p.clientY < 0 || p.clientX >= innerWidth || p.clientY >= innerHeight
@@ -52,18 +48,19 @@ export function usePetThumb(avatar: string | null): string | null {
 
 /**
  * A sidebar row's drag-out to pop its session out as the companion (specs/M11-drag.md §2 to §6), for both the
- * expanded row and the rail tile. `bind` is the row's onPointerDown, undefined when the companion can't be offered.
+ * expanded row and the rail tile. `bind` is the row's onPointerDown, undefined with the companion off or for a row
+ * that can't pop out (Quick, dormant), so that row stays a plain click.
  * Main owns the token past the window's edge; this owns the threshold, the ghost inside, and the ends.
  */
 export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: string) => void) {
   const ghostRef = useRef<HTMLDivElement>(null)
-  const [ghost, setGhost] = useState<{ title: string; refusal: Refusal | null }>({ title: '', refusal: null })
+  const [label, setLabel] = useState('')
   const abort = useRef<(() => void) | null>(null)
   const endRef = useRef(onEnd)
   endRef.current = onEnd
   useEffect(() => () => abort.current?.(), [])
 
-  const down = (e: React.PointerEvent<HTMLElement>, row: DragRow): void => {
+  const down = (e: React.PointerEvent<HTMLElement>, handleId: string, title: string): void => {
     if (e.button !== 0 || e.ctrlKey || abort.current) return
     const hit = (e.target as Element).closest('button, input, a, [popover]')
     if (hit && hit !== e.currentTarget && !hit.hasAttribute('data-drags-row')) return
@@ -76,49 +73,30 @@ export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: st
     const html = document.documentElement
     // `held`: the drag is over but the button is still down, so its release mustn't click.
     let phase: 'pending' | 'drag' | 'held' = 'pending'
-    let refusal: Refusal | null = row.ephemeral ? 'quick' : row.live && row.handleId ? null : 'dormant'
     let out = false
     let last: PointerEvent | null = null
     let frame = 0
-    let width = 0
 
     const place = (p: PointerEvent): void => {
-      let x = p.clientX + GAP
-      let y = p.clientY - GHOST_H / 2
-      // A refused ghost has no token past the edge, so it stays parked inside, still saying why.
-      if (refusal) {
-        x = Math.min(Math.max(x, INSET), innerWidth - width - INSET)
-        y = Math.min(Math.max(y, INSET), innerHeight - GHOST_H - INSET)
-      }
-      el.style.transform = `translate(${x}px, ${y}px)`
-    }
-    const show = (r: Refusal | null): void => {
-      refusal = r
-      flushSync(() => setGhost({ title: row.title, refusal: r }))
-      width = el.offsetWidth
-      html.classList.toggle('drag-refused', !!r)
-      el.style.visibility = out && !r ? 'hidden' : ''
-      if (last) place(last)
+      el.style.transform = `translate(${p.clientX + GAP}px, ${p.clientY - GHOST_H / 2}px)`
     }
     const tick = (): void => {
       frame = 0
       if (!last) return
-      if (!refusal) {
-        const o = outside(last)
-        if (o !== out) {
-          out = o
-          window.clui.petDragOutside(o)
-          el.style.visibility = o ? 'hidden' : ''
-        }
-        window.clui.petDragMove(last.screenX, last.screenY)
+      const o = outside(last)
+      if (o !== out) {
+        out = o
+        window.clui.petDragOutside(o)
+        el.style.visibility = o ? 'hidden' : ''
       }
+      window.clui.petDragMove(last.screenX, last.screenY)
       place(last)
     }
-    const fade = (home: boolean): void => {
+    const fade = (): void => {
       const from = el.style.transform
       const r = src.getBoundingClientRect()
       // Back to the row only while it's on screen: gone, scrolled out or collapsed, the ghost fades where it is.
-      const slide = home && !reducedMotion() && src.isConnected && src.contains(document.elementFromPoint(r.left + GAP, r.top + r.height / 2))
+      const slide = !reducedMotion() && src.isConnected && src.contains(document.elementFromPoint(r.left + GAP, r.top + r.height / 2))
       const to = slide ? `translate(${r.left + GAP}px, ${r.top + r.height / 2 - GHOST_H / 2}px)` : from
       const a = el.animate([{ transform: from, opacity: 1 }, { transform: to, opacity: 0 }], {
         duration: cssMs(slide ? '--dur-base' : '--dur-fast'),
@@ -136,21 +114,18 @@ export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: st
     }
     const stop = (): void => {
       cancelAnimationFrame(frame)
-      html.classList.remove('drag-out', 'drag-refused')
+      html.classList.remove('drag-out')
     }
     // Inside: the release, Escape, a lost capture. Outside, Escape cuts with no animation.
     const cancel = (): void => {
       stop()
       phase = 'held'
-      if (refusal) fade(false)
-      else {
-        window.clui.petDragCancel()
-        if (out) drop()
-        else fade(true)
-      }
-      endRef.current('cancelled', row.title)
+      window.clui.petDragCancel()
+      if (out) drop()
+      else fade()
+      endRef.current('cancelled', title)
     }
-    const start = (): void => {
+    const start = (p: PointerEvent): void => {
       if (!src.isConnected) return finish()
       phase = 'drag'
       // On the root, not the row: a session ending mid-drag remounts its row, and the drop has to say it ended.
@@ -159,19 +134,19 @@ export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: st
       html.classList.add('drag-out')
       drop()
       el.showPopover()
-      show(refusal)
+      flushSync(() => setLabel(title))
+      // A drag that last ended outside left the ghost hidden.
+      el.style.visibility = ''
+      place(p)
       // After the begin below in IPC order, so main has the drag when the first point lands.
       frame = requestAnimationFrame(tick)
-      if (!row.handleId) return
-      // Main's answer wins over the guess: the renderer's view of the session can be stale.
-      void window.clui.petDragBegin(row.handleId).then((r) => {
-        if (phase !== 'drag') return
-        if (r === 'off') {
-          stop()
-          phase = 'held'
-          drop()
-          endRef.current(null, row.title)
-        } else if (r !== refusal) show(r)
+      // The renderer's view can be stale (the session ended mid-press): main's refusal drops the drag unsaid.
+      void window.clui.petDragBegin(handleId).then((r) => {
+        if (phase !== 'drag' || !r) return
+        stop()
+        phase = 'held'
+        drop()
+        endRef.current(null, title)
       })
     }
 
@@ -186,7 +161,7 @@ export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: st
       if (phase === 'pending') {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_THRESHOLD) return
         last = ev
-        return start()
+        return start(ev)
       }
       if (phase !== 'drag') return
       last = ev
@@ -200,12 +175,9 @@ export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: st
       setTimeout(() => removeEventListener('click', swallow, true))
       if (phase === 'drag') {
         stop()
-        if (refusal) {
-          fade(false)
-          endRef.current(refusal, row.title)
-        } else if (outside(ev)) {
+        if (outside(ev)) {
           drop()
-          void window.clui.petDragDrop(ev.screenX, ev.screenY).then((r) => endRef.current(r, row.title))
+          void window.clui.petDragDrop(ev.screenX, ev.screenY).then((r) => endRef.current(r, title))
         } else cancel()
       }
       finish()
@@ -251,7 +223,8 @@ export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: st
     abort.current = end
   }
 
-  const bind = thumb ? (row: DragRow) => (e: React.PointerEvent<HTMLElement>) => down(e, row) : () => undefined
+  const bind = ({ handleId, title, live, ephemeral }: DragRow) =>
+    thumb && live && handleId && !ephemeral ? (e: React.PointerEvent<HTMLElement>) => down(e, handleId, title) : undefined
 
   const view = (
     <div
@@ -259,20 +232,10 @@ export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: st
       popover="manual"
       aria-hidden="true"
       data-ui="drag-ghost"
-      data-refused={ghost.refusal ?? undefined}
       className="glass-thick pointer-events-none fixed top-0 right-auto bottom-auto left-0 m-0 flex h-7 max-w-60 items-center gap-2 overflow-hidden rounded-md px-2.5 py-0"
     >
-      {ghost.refusal ? (
-        <>
-          <IconNoEntry className="h-3.5 w-3.5 shrink-0 text-dim" />
-          <span className="min-w-0 truncate text-xs text-content">{REFUSED[ghost.refusal]}</span>
-        </>
-      ) : (
-        <>
-          {thumb && <img src={thumb} alt="" width={20} height={20} className="h-5 w-5 shrink-0" />}
-          <span className="min-w-0 truncate text-xs text-content">{ghost.title}</span>
-        </>
-      )}
+      {thumb && <img src={thumb} alt="" width={20} height={20} className="h-5 w-5 shrink-0" />}
+      <span className="min-w-0 truncate text-xs text-content">{label}</span>
     </div>
   )
 

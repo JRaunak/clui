@@ -1213,10 +1213,6 @@ body {
   user-select: none;
   cursor: grabbing;
 }
-.drag-out.drag-refused,
-.drag-out.drag-refused * {
-  cursor: not-allowed;
-}
 
 /* Tooltips fade only; they close by unmounting. */
 .tip {
