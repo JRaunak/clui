@@ -3,7 +3,7 @@
   "status": "visually-reviewed",
   "coordinateSpace": "512x512 logical stage; source cell centered without scaling",
   "groundDefinition": "Lower pixel boundary after the last alpha>=128 sole row inside either of two manually reviewed foot ROIs. Y is a pixel boundary, not a pixel center.",
-  "referenceSelection": "qa/pets-v2-repair-v1/delivery/references/runtime-roster.json",
+  "referenceSelection": "qa/pets-v3-repair-v2/delivery/references/runtime-roster.json",
   "evidence": "qa/roster-repairs-pets57-v1/anchoring/idle-sole-review.png",
   "evidenceSha256": "90288ec36255eafa0d075617ed3a7c141748945bceff612ac7e1ee1eba18b279",
   "avatars": {
@@ -524,7 +524,7 @@
         512
       ],
       "groundY": 374,
-      "idleAlphaSha256": "5d4703c308d73f99d115d3b691458a42303ba0ddec262c5e4ddca52c9f933e6f"
+      "idleAlphaSha256": "9441417be9640ca4cf7f3157d08bc020a3f5b469f893b836ab7d917874cdc61e"
     }
   },
   "scope": "One bare-idle whole-stage floor origin per avatar. Never recenter/rescale frames. Spawn-token scene hotspot uses its own placement rule; do not apply both offsets. Goku position 11 uses the reviewed anchor from its 512-cell delivery.",

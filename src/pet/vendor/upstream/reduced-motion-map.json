@@ -2835,7 +2835,7 @@
       }
     },
     "flamevine": {
-      "package": "packages/flamevine-runtime-q100-pets-v2-token-v1",
+      "package": "packages/flamevine-runtime-q100-pets-v3-rim-v1",
       "manifestSha256": "2727a98b375b9aa6c3d5e6ad4db0a8f22a9401778c07f54776decb28b60f9222",
       "visuallyVerified": true,
       "actions": {
@@ -3306,7 +3306,7 @@
       }
     },
     "echo": {
-      "package": "packages/echo-runtime-q100-pets-v2-token-v1",
+      "package": "packages/echo-runtime-q100-pets-v3-rim-v1",
       "manifestSha256": "00e234d003f26df3d4fa38905818e76b568e389d24553f76f3d7da289ff4edb1",
       "visuallyVerified": true,
       "actions": {
@@ -3777,7 +3777,7 @@
       }
     },
     "dino": {
-      "package": "packages/dino-runtime-q100-pets-v2-token-v1",
+      "package": "packages/dino-runtime-q100-pets-v3-rim-v1",
       "manifestSha256": "3e436d208e779c8cee003fc27a9f76eddfc6b70b4c57defddb1890524fb82398",
       "visuallyVerified": true,
       "actions": {
@@ -5190,9 +5190,9 @@
       }
     },
     "goku": {
-      "package": "packages/goku-runtime-q100-pets-v2-v1",
+      "package": "packages/goku-runtime-q100-pets-v3-v2",
       "visuallyVerified": true,
-      "manifestSha256": "a0c264c9b017c481497c6370ad1f3babc2b634cf976f17b8424e1ea8e90d5c14",
+      "manifestSha256": "0c01765639e2360b7d3914d84dac41715cabf3876e2007c200a011d335f55718",
       "actions": {
         "idle": {
           "frame": {
