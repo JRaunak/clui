@@ -10,7 +10,7 @@ import { equal, ok } from './support/harness.mjs'
 
 const json = (path: string): any => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
 const manifest = json('./fixtures/pets/packages/clud-runtime-q100-pets57-v2/manifest.json')
-const claudia = json('./fixtures/pets/packages/claudia-runtime-q100-pets57-v2/manifest.json')
+const claudia = json('./fixtures/pets/packages/claudia-runtime-q100-pets-v2-selected-v1/manifest.json')
 const stills: Stills = json('../src/pet/vendor/upstream/reduced-motion-map.json').avatars.clud
 
 let now = 0

@@ -3,7 +3,7 @@
   "status": "visually-reviewed",
   "coordinateSpace": "512x512 logical stage; source cell centered without scaling",
   "groundDefinition": "Lower pixel boundary after the last alpha>=128 sole row inside either of two manually reviewed foot ROIs. Y is a pixel boundary, not a pixel center.",
-  "referenceSelection": "qa/roster-audit-pets56-v1/selected-packages.json",
+  "referenceSelection": "qa/pets-v2-repair-v1/delivery/references/runtime-roster.json",
   "evidence": "qa/roster-repairs-pets57-v1/anchoring/idle-sole-review.png",
   "evidenceSha256": "90288ec36255eafa0d075617ed3a7c141748945bceff612ac7e1ee1eba18b279",
   "avatars": {
@@ -467,52 +467,6 @@
       "alphaThreshold": 128,
       "visuallyVerified": true
     },
-    "detective-conan": {
-      "groundY": 364,
-      "soleBoundaryPoints": [
-        [
-          238.5,
-          364
-        ],
-        [
-          277.0,
-          364
-        ]
-      ],
-      "frame": {
-        "source": "idle",
-        "index": 0
-      },
-      "sourceCell": [
-        256,
-        256
-      ],
-      "stageOffset": [
-        128,
-        128
-      ],
-      "idleAlphaSha256": "9dab775380b65cf5a52ab4c1d3233d4d36ab7d9f599e67a31d84294fa9b653d0",
-      "runtimeIdleRgbaSha256": "c1c237b750a569a36f3be1134819637331e1be47c12b5da32ea3043edc7ee150",
-      "masterIdleRgbaSha256": "5871771007dd845ece933b93c26309b0ba123804e70a9deee8bac0b3e907a8bc",
-      "runtimeIdleStripSha256": "b2afbfeb5a4bef67d3f9f6b39ca80ced1574c45645999bb7df7995d8dbbca61d",
-      "runtimeManifestSha256": "30946cd690f08aad4242b08b8597651f7d1f2d4e852989ed89c5faa92a253a35",
-      "manuallyReviewedFootRois": [
-        [
-          235,
-          340,
-          254,
-          372
-        ],
-        [
-          262,
-          340,
-          284,
-          372
-        ]
-      ],
-      "alphaThreshold": 128,
-      "visuallyVerified": true
-    },
     "t-800": {
       "groundY": 371,
       "soleBoundaryPoints": [
@@ -558,9 +512,22 @@
       ],
       "alphaThreshold": 128,
       "visuallyVerified": true
+    },
+    "goku": {
+      "visuallyVerified": true,
+      "frame": {
+        "source": "idle-reference",
+        "index": 0
+      },
+      "sourceCell": [
+        512,
+        512
+      ],
+      "groundY": 374,
+      "idleAlphaSha256": "5d4703c308d73f99d115d3b691458a42303ba0ddec262c5e4ddca52c9f933e6f"
     }
   },
-  "scope": "One bare-idle whole-stage floor origin per avatar. Never recenter/rescale frames. Spawn-token scene hotspot uses its own placement rule; do not apply both offsets.",
+  "scope": "One bare-idle whole-stage floor origin per avatar. Never recenter/rescale frames. Spawn-token scene hotspot uses its own placement rule; do not apply both offsets. Goku position 11 uses the reviewed anchor from its 512-cell delivery.",
   "limits": [
     "This is a verified bare-idle floor reference, not a claim that all action poses have their soles at groundY.",
     "Pickup, hops, seating, skating, arrivals and departures retain their registered intentional vertical motion.",

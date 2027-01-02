@@ -1,8 +1,8 @@
 {
-  "tag": "clui-pets-assets-v1",
-  "installDir": "v1",
-  "registryId": "pets-v1",
-  "url": "https://github.com/JRaunak/clui/releases/download/clui-pets-assets-v1/clui-pets-v1.zip",
-  "size": 83054194,
-  "sha256": "d93c16042fd37424f3eb857a52cb5cbe05817f51cd5b35b0c6a5e3189b213004"
+  "tag": "clui-pets-assets-v2",
+  "installDir": "v2",
+  "registryId": "pets-v2",
+  "url": "https://github.com/JRaunak/clui/releases/download/clui-pets-assets-v2/clui-pets-v2.zip",
+  "size": 84206165,
+  "sha256": "8b545e11f047491b5b507e679b5ae21d93e7087b63a554ac3ce8c589036e2ec3"
 }

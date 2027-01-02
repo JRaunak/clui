@@ -1,6 +1,6 @@
 {
-  "registry": "pets-v1",
-  "provenance": "Pets60 delivery re-cut as registry pets-v1 on 2026-12-23; upstream CluiPets authoring checkout, archived as cluipets-source-2026-12-23.tgz sha256 09410192245b0e767182563e350936a33adb7748c3268b615b0d48762ec1049f",
+  "registry": "pets-v2",
+  "provenance": "CluiPets pets-v2 delivery (pets-v2-repair-v1), released as clui-pets-assets-v2; the from-source suites are unchanged from the Pets60 authoring checkout, archived as cluipets-source-2026-12-23.tgz sha256 09410192245b0e767182563e350936a33adb7748c3268b615b0d48762ec1049f",
   "files": {
     "src/pet/vendor/upstream/activity-adapter-v1.mjs": {
       "from": "bundle",
@@ -29,18 +29,18 @@
     },
     "src/pet/vendor/upstream/reduced-motion-map.json": {
       "from": "bundle",
-      "path": "qa/roster-repairs-pets57-v1/reduced-motion/reduced-motion-map.json",
-      "sha256": "02a0582bb97fb889773297e0801a769595b63e05d968e80ff9ba12ad123e2d2e"
+      "path": "qa/pets-v2-repair-v1/delivery/maps/reduced-motion-map.json",
+      "sha256": "ec70e1bccaa41496ee359b00237693f2b5723b0404fa7d8d1c572979bb7587c4"
     },
     "src/pet/vendor/upstream/idle-sole-anchors.json": {
       "from": "bundle",
-      "path": "qa/roster-repairs-pets57-v1/anchoring/idle-sole-anchors.json",
-      "sha256": "dd4ab76ca0a0efd8916e5fad98e0fb700fe024938ea2c87e02cdd841011c9f48"
+      "path": "qa/pets-v2-repair-v1/delivery/maps/idle-sole-anchors.json",
+      "sha256": "83eaebe566eac8c4f795fb4c8aa9cc7ee845b8e2275dcfcbf6782502552ee5cb"
     },
     "test/fixtures/pets/references/runtime-roster.json": {
       "from": "bundle",
       "path": "references/runtime-roster.json",
-      "sha256": "334fd3290094ccd9e5eb7c4e507a8b1866cd032deff32a0644b754302c980487"
+      "sha256": "84a06772cf98be698292f012ab4352885e9977c22628b41f6cc0570d56e3301a"
     },
     "test/fixtures/pets/packages/clud-runtime-q100-pets57-v2/manifest.json": {
       "from": "bundle",
@@ -67,9 +67,9 @@
       "path": "integration/consumer-imports.test.mjs",
       "sha256": "84f240b64d65b9ec40003c9e3b8d0832533e8af43f6c5a5a9f5394aec22f05e3"
     },
-    "test/fixtures/pets/packages/claudia-runtime-q100-pets57-v2/manifest.json": {
+    "test/fixtures/pets/packages/claudia-runtime-q100-pets-v2-selected-v1/manifest.json": {
       "from": "bundle",
-      "path": "packages/claudia-runtime-q100-pets57-v2/manifest.json",
+      "path": "packages/claudia-runtime-q100-pets-v2-selected-v1/manifest.json",
       "sha256": "7f44a4221c27888252b57f1709867ab2efd0a3c4807835faa85541f53dcde679"
     }
   }

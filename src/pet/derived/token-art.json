@@ -1,5 +1,5 @@
 {
- "lockSha": "d93c16042fd37424f3eb857a52cb5cbe05817f51cd5b35b0c6a5e3189b213004",
+ "lockSha": "8b545e11f047491b5b507e679b5ae21d93e7087b63a554ac3ce8c589036e2ec3",
  "tokens": {
   "clud": {
    "src": "sprites/hatch.webp",
@@ -191,23 +191,23 @@
     104
    ]
   },
-  "detective-conan": {
+  "goku": {
    "src": "sprites/hatch.webp",
    "cell": [
-    256,
-    256
+    512,
+    512
    ],
    "draw": [
-    128,
-    128,
-    256,
-    256
+    0,
+    0,
+    512,
+    512
    ],
    "box": [
-    186,
-    183,
-    153,
-    181
+    66,
+    163,
+    181,
+    210
    ]
   },
   "t-800": {

@@ -42,7 +42,8 @@ const COALESCE_MS = 100
 const QUEUE = 1024
 const ACK_MS = 10_000
 /**
- * The longest dismiss on the roster is 6.04 s (Conan's file-search exit cleanup, 3.6 s, then the dismiss, 2.44 s).
+ * The longest dismiss on the roster is 4.96 s (the browser exit cleanup of axolot, cinder and kleaf, 3.02 s, then
+ * their dismiss, 1.94 s).
  * Past this the page is taken as hung and the window goes with no animation, like a lost ack.
  */
 const DISMISS_MS = 10_000

@@ -480,7 +480,7 @@
       }
     },
     "claudia": {
-      "package": "packages/claudia-runtime-q100-pets57-v2",
+      "package": "packages/claudia-runtime-q100-pets-v2-selected-v1",
       "manifestSha256": "7f44a4221c27888252b57f1709867ab2efd0a3c4807835faa85541f53dcde679",
       "visuallyVerified": true,
       "actions": {
@@ -951,7 +951,7 @@
       }
     },
     "cleo": {
-      "package": "packages/cleo-runtime-q100-pets57-v2",
+      "package": "packages/cleo-runtime-q100-pets-v2-selected-v1",
       "manifestSha256": "fff14c60906d7e4b14e08f899c365cef2eed23f04d64b4934dc1403d3275072e",
       "visuallyVerified": true,
       "actions": {
@@ -1422,7 +1422,7 @@
       }
     },
     "cinder": {
-      "package": "packages/cinder-runtime-q100-pets57-v3",
+      "package": "packages/cinder-runtime-q100-pets-v2-repair-v1",
       "manifestSha256": "13b45393a795ed87fd42edb2d06a943535be865996e683af78f54570eb9f4659",
       "visuallyVerified": true,
       "actions": {
@@ -1893,7 +1893,7 @@
       }
     },
     "axolot": {
-      "package": "packages/axolot-runtime-q100-pets57-v3",
+      "package": "packages/axolot-runtime-q100-pets-v2-repair-v1",
       "manifestSha256": "df16562c7176feef89b87a5c06c7f452d7da0e5f8b4db61a48da96d13f2601ef",
       "visuallyVerified": true,
       "actions": {
@@ -2835,8 +2835,8 @@
       }
     },
     "flamevine": {
-      "package": "packages/flamevine-runtime-q100-pets38-v1",
-      "manifestSha256": "d77bb35ad8ee547797adcc06ae54c039d283c597d3bfc01971a3f335cdda0b28",
+      "package": "packages/flamevine-runtime-q100-pets-v2-token-v1",
+      "manifestSha256": "2727a98b375b9aa6c3d5e6ad4db0a8f22a9401778c07f54776decb28b60f9222",
       "visuallyVerified": true,
       "actions": {
         "idle": {
@@ -3306,8 +3306,8 @@
       }
     },
     "echo": {
-      "package": "packages/echo-runtime-q100-pets38-v1",
-      "manifestSha256": "bf3e41acee7d887dba919d82293b13edbc9616a27800d00ee2b719dd4fe1a1ec",
+      "package": "packages/echo-runtime-q100-pets-v2-token-v1",
+      "manifestSha256": "00e234d003f26df3d4fa38905818e76b568e389d24553f76f3d7da289ff4edb1",
       "visuallyVerified": true,
       "actions": {
         "idle": {
@@ -3777,8 +3777,8 @@
       }
     },
     "dino": {
-      "package": "packages/dino-runtime-q100-pets38-v1",
-      "manifestSha256": "5ffdd475355bb109e02cf8ead4a1eeca389f7897524f4f7fb5cc8fdced8f77fb",
+      "package": "packages/dino-runtime-q100-pets-v2-token-v1",
+      "manifestSha256": "3e436d208e779c8cee003fc27a9f76eddfc6b70b4c57defddb1890524fb82398",
       "visuallyVerified": true,
       "actions": {
         "idle": {
@@ -4248,7 +4248,7 @@
       }
     },
     "labubu": {
-      "package": "packages/labubu-runtime-q100-pets57-v1",
+      "package": "packages/labubu-runtime-q100-pets-v2-selected-v1",
       "manifestSha256": "0f39e6321a32ed9824914844c09150f506208f28d858e5dc002466f0a22c1d55",
       "visuallyVerified": true,
       "actions": {
@@ -4715,477 +4715,6 @@
           },
           "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
           "review": "qa/roster-repairs-pets57-v1/other-visuals/clarity-final/labubu/review.json"
-        }
-      }
-    },
-    "detective-conan": {
-      "package": "packages/detective-conan-runtime-q100-pets57-v4",
-      "manifestSha256": "f6c79e8cf44acad25529f763d7d9edd1badbc1754784de22f48a5bd736db4625",
-      "visuallyVerified": true,
-      "actions": {
-        "idle": {
-          "frame": {
-            "source": "idle",
-            "index": 0
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "hatch": {
-          "frame": {
-            "source": "idle",
-            "index": 0
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "picked-up": {
-          "frame": {
-            "source": "picked-up",
-            "index": 4
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "landing": {
-          "frame": {
-            "source": "idle",
-            "index": 0
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "browser": {
-          "frame": {
-            "source": "browser",
-            "index": 1
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "stopped": {
-          "frame": {
-            "source": "stopped",
-            "index": 2
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "compaction": {
-          "frame": {
-            "source": "compaction-hold",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "greeting": {
-          "frame": {
-            "source": "greeting",
-            "index": 1
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "success": {
-          "frame": {
-            "source": "success",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "thinking": {
-          "frame": {
-            "source": "thinking",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "responding": {
-          "frame": {
-            "source": "responding",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "sleep": {
-          "frame": {
-            "source": "sleep",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "cursor": {
-          "frame": {
-            "source": "cursor",
-            "index": 2
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "petting": {
-          "frame": {
-            "source": "petting",
-            "index": 2
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "stretch": {
-          "frame": {
-            "source": "stretch",
-            "index": 2
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "read-document": {
-          "frame": {
-            "source": "coherence-read-document-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "read-book": {
-          "frame": {
-            "source": "read-book",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "read-scroll": {
-          "frame": {
-            "source": "read-scroll",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "write-edit": {
-          "frame": {
-            "source": "write-edit",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "generic-tool": {
-          "frame": {
-            "source": "generic-tool",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "content-search": {
-          "frame": {
-            "source": "content-search",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "tool-search": {
-          "frame": {
-            "source": "tool-search",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "login": {
-          "frame": {
-            "source": "coherence-login-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "skill": {
-          "frame": {
-            "source": "coherence-skill-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "prepare-document": {
-          "frame": {
-            "source": "coherence-prepare-document-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "prepare-visual": {
-          "frame": {
-            "source": "coherence-prepare-visual-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "prepare-sheet": {
-          "frame": {
-            "source": "coherence-prepare-sheet-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "prepare-preview": {
-          "frame": {
-            "source": "coherence-prepare-preview-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "enter-plan": {
-          "frame": {
-            "source": "enter-plan",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "exit-plan": {
-          "frame": {
-            "source": "coherence-exit-plan-pets57",
-            "index": 0
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "diff": {
-          "frame": {
-            "source": "diff",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "surface-inspect": {
-          "frame": {
-            "source": "coherence-surface-inspect-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "ask-question": {
-          "frame": {
-            "source": "ask-question",
-            "index": 2
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "sheet": {
-          "frame": {
-            "source": "sheet",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "schedule": {
-          "frame": {
-            "source": "coherence-schedule-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "permission": {
-          "frame": {
-            "source": "coherence-permission-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "permission-check": {
-          "frame": {
-            "source": "coherence-permission-check-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "tasks": {
-          "frame": {
-            "source": "coherence-tasks-pets57",
-            "index": 4
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "blocked": {
-          "frame": {
-            "source": "coherence-blocked-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "retry": {
-          "frame": {
-            "source": "coherence-retry-pets57",
-            "index": 4
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "image-doc": {
-          "frame": {
-            "source": "coherence-image-doc-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "present": {
-          "frame": {
-            "source": "coherence-present-pets57",
-            "index": 4
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "dismiss": {
-          "frame": {
-            "source": "idle",
-            "index": 0
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "workflow": {
-          "frame": {
-            "source": "workflow",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "worktree": {
-          "frame": {
-            "source": "worktree",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "wait-mixed": {
-          "frame": {
-            "source": "coherence-wait-mixed-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "send-message": {
-          "frame": {
-            "source": "coherence-send-message-pets57",
-            "index": 5
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "receive-message": {
-          "frame": {
-            "source": "coherence-receive-message-pets57",
-            "index": 4
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "exit-plan-approval": {
-          "frame": {
-            "source": "coherence-exit-plan-approval-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "bash": {
-          "frame": {
-            "source": "bash",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "drop-hover": {
-          "frame": {
-            "source": "drop-hover",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "drop-file": {
-          "frame": {
-            "source": "drop-file",
-            "index": 0
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "drop-image": {
-          "frame": {
-            "source": "drop-image",
-            "index": 0
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "drop-folder": {
-          "frame": {
-            "source": "drop-folder",
-            "index": 0
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "file-search": {
-          "frame": {
-            "source": "cabinet-work-coherence-pets57",
-            "index": 2
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "launch-agent": {
-          "frame": {
-            "source": "coherence-launch-agent-pets57",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "launch-agent-fg": {
-          "frame": {
-            "source": "coherence-launch-agent-fg-pets57",
-            "index": 4
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
-        },
-        "mcp": {
-          "frame": {
-            "source": "mcp",
-            "index": 3
-          },
-          "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
-          "review": "qa/roster-repairs-pets57-v1/other-visuals/conan-clarity-final/review.json"
         }
       }
     },
@@ -5657,6 +5186,419 @@
           },
           "reason": "Representative action pose inspected in the cited clarity review. Event ownership, interruption and dismissal remain with the controller.",
           "review": "qa/roster-repairs-pets57-v1/other-visuals/clarity-final-v3/t-800/review.json"
+        }
+      }
+    },
+    "goku": {
+      "package": "packages/goku-runtime-q100-pets-v2-v1",
+      "visuallyVerified": true,
+      "manifestSha256": "a0c264c9b017c481497c6370ad1f3babc2b634cf976f17b8424e1ea8e90d5c14",
+      "actions": {
+        "idle": {
+          "frame": {
+            "source": "idle-reference",
+            "index": 0
+          },
+          "reason": "Canonical idle"
+        },
+        "hatch": {
+          "frame": {
+            "source": "hatch",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "picked-up": {
+          "frame": {
+            "source": "picked-up",
+            "index": 4
+          },
+          "reason": "Visible active pose"
+        },
+        "landing": {
+          "frame": {
+            "source": "landing",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "browser": {
+          "frame": {
+            "source": "browser",
+            "index": 1
+          },
+          "reason": "Visible active pose"
+        },
+        "stopped": {
+          "frame": {
+            "source": "stopped",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "compaction": {
+          "frame": {
+            "source": "compaction-hold",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "greeting": {
+          "frame": {
+            "source": "greeting",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "success": {
+          "frame": {
+            "source": "success",
+            "index": 1
+          },
+          "reason": "Visible active pose"
+        },
+        "thinking": {
+          "frame": {
+            "source": "thinking",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "responding": {
+          "frame": {
+            "source": "responding",
+            "index": 2
+          },
+          "reason": "Visible active pose"
+        },
+        "sleep": {
+          "frame": {
+            "source": "sleep",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "cursor": {
+          "frame": {
+            "source": "cursor",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "petting": {
+          "frame": {
+            "source": "petting",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "stretch": {
+          "frame": {
+            "source": "stretch",
+            "index": 2
+          },
+          "reason": "Visible active pose"
+        },
+        "read-document": {
+          "frame": {
+            "source": "read-document",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "read-book": {
+          "frame": {
+            "source": "read-book",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "read-scroll": {
+          "frame": {
+            "source": "read-scroll",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "write-edit": {
+          "frame": {
+            "source": "write-edit",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "generic-tool": {
+          "frame": {
+            "source": "generic-tool",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "content-search": {
+          "frame": {
+            "source": "content-search",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "tool-search": {
+          "frame": {
+            "source": "tool-search",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "login": {
+          "frame": {
+            "source": "login",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "skill": {
+          "frame": {
+            "source": "skill",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "prepare-document": {
+          "frame": {
+            "source": "prepare-document",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "prepare-visual": {
+          "frame": {
+            "source": "prepare-visual",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "prepare-sheet": {
+          "frame": {
+            "source": "prepare-sheet",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "prepare-preview": {
+          "frame": {
+            "source": "prepare-preview",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "enter-plan": {
+          "frame": {
+            "source": "enter-plan",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "exit-plan": {
+          "frame": {
+            "source": "exit-plan",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "diff": {
+          "frame": {
+            "source": "diff",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "surface-inspect": {
+          "frame": {
+            "source": "surface-inspect",
+            "index": 2
+          },
+          "reason": "Visible active pose"
+        },
+        "ask-question": {
+          "frame": {
+            "source": "ask-question",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "sheet": {
+          "frame": {
+            "source": "sheet",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "schedule": {
+          "frame": {
+            "source": "schedule",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "permission": {
+          "frame": {
+            "source": "permission",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "permission-check": {
+          "frame": {
+            "source": "permission-check",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "tasks": {
+          "frame": {
+            "source": "tasks",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "blocked": {
+          "frame": {
+            "source": "blocked",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "retry": {
+          "frame": {
+            "source": "retry",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "image-doc": {
+          "frame": {
+            "source": "image-doc",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "present": {
+          "frame": {
+            "source": "present",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "dismiss": {
+          "frame": {
+            "source": "dismiss",
+            "index": 5
+          },
+          "reason": "Visible active pose"
+        },
+        "workflow": {
+          "frame": {
+            "source": "workflow",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "worktree": {
+          "frame": {
+            "source": "worktree",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "wait-mixed": {
+          "frame": {
+            "source": "wait-mixed",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "send-message": {
+          "frame": {
+            "source": "send-message",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "receive-message": {
+          "frame": {
+            "source": "receive-message",
+            "index": 2
+          },
+          "reason": "Visible active pose"
+        },
+        "exit-plan-approval": {
+          "frame": {
+            "source": "exit-plan-approval",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "bash": {
+          "frame": {
+            "source": "bash",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "drop-hover": {
+          "frame": {
+            "source": "drop-hover",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "drop-file": {
+          "frame": {
+            "source": "drop-file",
+            "index": 2
+          },
+          "reason": "Visible active pose"
+        },
+        "drop-image": {
+          "frame": {
+            "source": "drop-image",
+            "index": 2
+          },
+          "reason": "Visible active pose"
+        },
+        "drop-folder": {
+          "frame": {
+            "source": "drop-folder",
+            "index": 2
+          },
+          "reason": "Visible active pose"
+        },
+        "file-search": {
+          "frame": {
+            "source": "file-search",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "launch-agent": {
+          "frame": {
+            "source": "launch-agent",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "launch-agent-fg": {
+          "frame": {
+            "source": "launch-agent-fg",
+            "index": 3
+          },
+          "reason": "Visible active pose"
+        },
+        "mcp": {
+          "frame": {
+            "source": "mcp",
+            "index": 3
+          },
+          "reason": "Visible active pose"
         }
       }
     }
