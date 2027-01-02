@@ -232,7 +232,7 @@ export function useDragOut(thumb: string | null, onEnd: (end: DragEnd, title: st
       popover="manual"
       aria-hidden="true"
       data-ui="drag-ghost"
-      className="glass-thick pointer-events-none fixed top-0 right-auto bottom-auto left-0 m-0 flex h-7 max-w-60 items-center gap-2 overflow-hidden rounded-md px-2.5 py-0"
+      className="glass-thick pointer-events-none fixed top-0 right-auto bottom-auto left-0 m-0 open:flex h-7 max-w-60 items-center gap-2 overflow-hidden rounded-md px-2.5 py-0"
     >
       {thumb && <img src={thumb} alt="" width={20} height={20} className="h-5 w-5 shrink-0" />}
       <span className="min-w-0 truncate text-xs text-content">{label}</span>
